@@ -217,19 +217,20 @@ const __aiSocialRuntime = (() => {
       : null
     if (!container && !(n.allow_badge_only && badge)) return null
 
-    if (badge) {
-      if (n.require_badge_visible) {
+    const shadowTarget = badge || (n.check_shadow ? container : null)
+    if (shadowTarget) {
+      if (badge && n.require_badge_visible) {
         return !!(badge.offsetWidth > 0 && (badge.innerText || '').trim() !== '0')
       }
       if (n.check_shadow) {
-        if (typeof badge.count === 'number' && !Number.isNaN(badge.count)) return badge.count > 0
-        const shadowText = (badge.shadowRoot?.textContent || '').trim()
+        if (typeof shadowTarget.count === 'number' && !Number.isNaN(shadowTarget.count)) return shadowTarget.count > 0
+        const shadowText = (shadowTarget.shadowRoot?.textContent || '').trim()
         if (/^[1-9]\d*\+?$/.test(shadowText)) return true
         if (shadowText === '0') return false
-        const lightText = (badge.innerText || badge.textContent || '').trim()
+        const lightText = (shadowTarget.innerText || shadowTarget.textContent || '').trim()
         if (/^[1-9]\d*\+?$/.test(lightText)) return true
         if (lightText === '0') return false
-        const init = badge.getAttribute('initial-count')
+        const init = shadowTarget.getAttribute('initial-count')
         if (init != null && init !== '') return Number(init) > 0
       }
     }
@@ -272,6 +273,50 @@ const __aiSocialRuntime = (() => {
       : (cur === want)
     if (location.origin !== origin || !pathOK) return null
 
+    if (p.api && !elements) {
+      const apiBase = (p.api.prod_api_origin && origin === spec.origin) ? p.api.prod_api_origin : origin
+      try {
+        const res = await fetch(apiBase + p.api.api_url, { credentials: 'include' })
+        if (!res.ok) return null
+        const body = await res.json()
+        const rawItems = getPath(body, p.api.items_path)
+        if (!Array.isArray(rawItems)) return null
+        const dedupe = p.dedupe !== false
+        const seen = new Set()
+        const out = []
+        for (const it of rawItems) {
+          if (!it || typeof it !== 'object') continue
+          const idVal = getPath(it, p.api.id_path)
+          const id = idVal == null ? '' : String(idVal).trim()
+          if (!id) continue
+          if (dedupe && seen.has(id)) continue
+          seen.add(id)
+          const rawTitle = getPath(it, p.api.title_path)
+          let title = shorten(rawTitle == null ? '' : String(rawTitle), p.title_max_len)
+          if (!title && p.title_fallback_prefix) title = p.title_fallback_prefix + id + ']'
+          const pubVal = p.api.published_path ? getPath(it, p.api.published_path) : ''
+          const visVal = p.api.visibility_path ? getPath(it, p.api.visibility_path) : ''
+          const stVal = p.api.status_path ? getPath(it, p.api.status_path) : ''
+          const metrics = {}
+          for (const [k, mp] of Object.entries(p.api.metric_paths || {})) {
+            const mv = getPath(it, mp)
+            if (mv != null && String(mv).trim() !== '') metrics[k] = String(mv).trim()
+          }
+          out.push({
+            id,
+            title,
+            published: pubVal == null ? '' : String(pubVal).trim(),
+            visibility: visVal == null ? '' : String(visVal).trim(),
+            status: stVal == null ? '' : String(stVal).trim(),
+            metrics
+          })
+        }
+        return out
+      } catch {
+        return null
+      }
+    }
+
     const scope = p.container_selector ? document.querySelector(p.container_selector) : document
     if (!scope) return null
 
@@ -307,10 +352,13 @@ const __aiSocialRuntime = (() => {
     const cleanMetricCount = (el, fallbackZero) => {
       if (!el) return ''
       const firstToken = (el.innerText || '').trim().split(/\s+/)[0] || ''
-      if (firstToken) return firstToken
+      if (firstToken && /^[\d,]+(?:\.\d+)?[KMB万亿]?$/i.test(firstToken)) return firstToken
       const aria = (el.getAttribute('aria-label') || '').trim()
-      const m = aria.match(/^([\d,]+(?:\.\d+)?[KMB万亿]?)\b/i)
-      if (m) return m[1]
+      const mStart = aria.match(/^([\d,]+(?:\.\d+)?[KMB万亿]?)(?:\b|[^\d.])/i)
+      if (mStart) return mStart[1]
+      const mLabel = aria.match(/([\d,]+(?:\.\d+)?[KMB万亿]?)\s*(?:条评论|次分享|次转发|赞|喜欢|心情|浏览|reactions?|likes?|comments?|shares?|replies?|reposts?|views?)/i)
+      if (mLabel) return mLabel[1]
+      if (firstToken && !fallbackZero) return firstToken
       return fallbackZero ? '0' : ''
     }
 
@@ -449,6 +497,15 @@ const __aiSocialRuntime = (() => {
       }
 
       out.push({ id, title, published, visibility, status, metrics })
+    }
+    if (!out.length) {
+      const busySel = p.busy_selector || '[role="progressbar"], [aria-busy="true"], tp-yt-paper-progress'
+      if ([...scope.querySelectorAll(busySel)].some(isVisible)) return null
+      const scopeText = (scope instanceof Document ? document.body?.innerText : scope.innerText) || ''
+      const emptyEl = !!(p.empty_selector && scope.querySelector(p.empty_selector))
+      const reqOK = !p.empty_require_selector || !!scope.querySelector(p.empty_require_selector)
+      const emptyText = !!(p.empty_text_regex && reqOK && new RegExp(p.empty_text_regex, 'i').test(scopeText))
+      if (!emptyEl && !emptyText) return null
     }
     return out
   }

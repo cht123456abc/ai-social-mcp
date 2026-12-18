@@ -239,3 +239,41 @@ func TestSiteGenRenderAndReplace(t *testing.T) {
 		t.Fatalf("unexpected inline replace: ok=%v got=%q", ok, replaced)
 	}
 }
+
+func TestMinimalSpecDefaultsAndNoMetricsGating(t *testing.T) {
+	t.Parallel()
+	minimal := specpkg.Spec{
+		Platform: "tinydemo",
+		Origin:   "https://www.tinydemo.example",
+		List:     "/posts",
+		Identity: specpkg.IdentitySpec{
+			IDSources: []specpkg.ValueSource{{Type: "attr", Selector: "header", Attr: "data-user"}},
+		},
+		Posts: specpkg.PostsSpec{
+			ItemSelector: "article",
+			ID:           []specpkg.ValueSource{{Type: "attr", Attr: "data-id"}},
+			Title:        []specpkg.ValueSource{{Type: "text", Selector: "h2"}},
+		},
+	}
+	if err := specpkg.Validate(minimal); err != nil {
+		t.Fatalf("minimal spec should pass Validate via WithDefaults: %v", err)
+	}
+	eff := minimal.WithDefaults()
+	if eff.Home != "/" || len(eff.AllowedDomains) != 1 || eff.AllowedDomains[0] != "tinydemo.example" {
+		t.Fatalf("unexpected defaults: home=%q domains=%v", eff.Home, eff.AllowedDomains)
+	}
+	if eff.Identity.VerifyIframeSelector == "" || len(eff.Identity.VerifyPaths) == 0 || !strings.Contains(eff.Identity.VerifyPaths[0], "recover") {
+		t.Fatalf("expected universal recover/captcha verify defaults: %+v", eff.Identity)
+	}
+	site, err := sitespkg.Compile(minimal)
+	if err != nil {
+		t.Fatalf("compile minimal: %v", err)
+	}
+	if !site.NoMetrics {
+		t.Fatal("expected NoMetrics=true when spec declares no metrics")
+	}
+	meta := sitespkg.MetaFromSpec(minimal)
+	if meta.VerifyHome != "https://www.tinydemo.example/" || len(meta.AllowedDomains) != 1 {
+		t.Fatalf("MetaFromSpec did not apply defaults: %+v", meta)
+	}
+}

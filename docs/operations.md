@@ -1,5 +1,15 @@
 # 脱敏验证记录
 
+## 2026-12-18 · v2.2.0 极速适配闭环升级（Schema 瘦身 5 倍、`capture/verify` 自诊断闭环、热会话/环境硬修与 5 原型 E2E）
+
+- **改动**：
+  - **约定大于配置与能力门控**：[sites/spec.go](../sites/spec.go) 新增 `Spec.WithDefaults()`（引擎自动补全通用 `/recover`/`/checkpoint`/`/two_step_verification` 验证拦截、captcha iframe、登录/空态正则、默认 `home`/`allowed_domains`/`docs`，新站点 JSON 由 ~155 行压至 ~25–40 行）与纯数据 `posts.api` 列表模式；[internal/creator/driver.go](../internal/creator/driver.go) 与 [internal/sites/compile.go](../internal/sites/compile.go) 按 `HasMetrics()` 自动门控 `get_note_stats`；[internal/sites/runtime.js](../internal/sites/runtime.js) 修复骨架卡片无有效 ID 时提前返回空数组 `[]` 截断轮询的缺陷，并修复 `check_shadow` 仅查 `badge_selector` 漏查 `container` 的问题。
+  - **`capture` / `verify` / `promote` 全链路硬修与自诊断**：[capture.js](../internal/onboard/capture.js) 与 [capture.go](../internal/onboard/capture.go) 升级卡片深度解剖（`text_blocks` / `buttons` / `aria_shape` / `httponly_cookie_names` / 骨架过滤与延迟水合等待）、多标签页登录自动接管、内联 `draft` 与 0.5s 现场 `draft_dry_run` 试跑；[verify.go](../internal/onboard/verify.go) 修复 `closeWarmChrome` / `_reap` 的 `go-rod` 浅拷贝空指针 `SIGSEGV`（改为 PID 追踪 + 等待进程完全退出，杜绝 `SingletonLock` 残留）、新增脱敏字段回显与失败页 `diag` 快照；[promote.go](../internal/onboard/promote.go) 修复 `goEnv()` 与 `env.sh` 对齐（`GOCACHE=.local/cache` + `TMPDIR`/`GOTMPDIR=.local/tmp`），macOS 免前置 `. ./env.sh` 一次通过 `-race`；[SKILL.md](../.agents/skills/ai-social-maintenance/SKILL.md) 内联 25 行极简 Schema 速查卡与零读源码/零写探针铁律。
+- **离线 5 原型 E2E、失忆子 Agent 盲测与线上实机复验**（`bin/ai-social-mcp` `v2.2.0`，21 MB，3 直接依赖，10 工具）：
+  - 离线：`go vet ./...` 与全仓 `go test -race -count=1 ./...` 全部通过（54s），含 [e2e_test.go](../internal/onboard/e2e_test.go) 5 大真实平台原型（混淆 SPA 懒加载+骨架+`aria-label` 热会话复用、Shadow DOM、HttpOnly Cookie、纯 `posts.api`、无指标与空账号）、`TestCloseWarmChromeClosesWithoutPanic`、`TestCaptureMultiTabLoginDetection`、`TestCaptureVerifyPathsRejectsRecoverAnd2FA` 及 `TestPromoteGoEnvStandaloneWithoutEnvSh`。
+  - 失忆子 Agent 盲测（隔离陌生 Mock 站 `mockpulse`，含混淆类名、HttpOnly Cookie、骨架屏与中文 `aria-label` 指标）：**3 轮工具调用 / 46 秒跑通 `HOT_VERIFY PASS`**（`capture 1.68s` + 热复用 `verify 1.84s`），0 读源码、0 写 Python 脚本、峰值上下文 25.8k tokens。
+  - 线上实机（`./bin/ai-social-mcp onboard verify -platform facebook -builtin -extra weibo -version 2.2.0`，37s）：`collision_guard (facebook): PASS`、`version=2.2.0`、`tools=10`、`weibo.inspect`（0s）、`facebook.inspect`（6.88s）、`facebook.me`（1.23s）、`facebook.list`（5.03s，count=1）、`facebook.unread`（1.04s）、`write_guard`、`cdp_default_off`、`social_browser` 截图与 `AI_SOCIAL_CDP=1` 全部通过。
+
 ## 2026-12-18 Facebook 内置只读声明式站点接入（v2.1.0）
 
 - **改动**：新增声明式站点包 `sites/facebook/site.json`，自动联动内置注册、域名白名单、`docs/facebook.md` 与能力表，核心引擎 0 侵入。

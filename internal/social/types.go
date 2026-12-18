@@ -54,7 +54,8 @@ var BuiltinPlatforms = func() []PlatformMeta {
 			HasWrites:      true,
 		},
 	}
-	for _, spec := range sites.BuiltinSpecs() {
+	for _, rawSpec := range sites.BuiltinSpecs() {
+		spec := rawSpec.WithDefaults()
 		base = append(base, PlatformMeta{
 			Name:           spec.Platform,
 			EnvPrefix:      spec.EffectiveEnvPrefix(),

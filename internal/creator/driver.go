@@ -21,6 +21,7 @@ type Site struct {
 	Private                                                          bool
 	Frame                                                            bool
 	Delete                                                           bool
+	NoMetrics                                                        bool
 }
 type Driver struct {
 	*browser.Session
@@ -98,8 +99,11 @@ func (d *Driver) hasWrites() bool {
 func (d *Driver) supportedActions() []string {
 	actions := append([]string{
 		"check_login_status", "release_session", "browser_cdp",
-		"get_my_profile", "list_feeds", "get_feed_detail", "search_feeds", "get_note_stats",
+		"get_my_profile", "list_feeds", "get_feed_detail", "search_feeds",
 	}, social.BrowserOps()...)
+	if !d.NoMetrics {
+		actions = append(actions, "get_note_stats")
+	}
 	if d.QRSelector != "" {
 		actions = append(actions, "get_login_qrcode")
 	}

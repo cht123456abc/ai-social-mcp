@@ -8,7 +8,7 @@
 
 单一 Go 二进制统一驱动 **<!-- SITE_LIST_ZH:START -->小红书 · 抖音 · 微信视频号 · B站 · X · YouTube · Reddit · Facebook<!-- SITE_LIST_ZH:END -->**，并支持任意新平台通过 **内置智能层零代码开箱接入** 与 **免编译声明式热固化（`<data_dir>/sites/<slug>.json`）**；以 **「确定层业务工具 + 内置极简智能层 `social_browser` + 单二进制 `onboard` 引擎」** 兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.1.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.2.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -90,7 +90,7 @@ flowchart LR
 
 ## 快速开始与配置
 
-当前正式版 **v2.1.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.2.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 

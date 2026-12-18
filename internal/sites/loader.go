@@ -87,12 +87,13 @@ func LoadLocalDir(dir string, isBuiltin func(string) bool) ([]LocalSite, error) 
 
 // MetaFromSpec converts a declarative Spec into social.PlatformMeta.
 func MetaFromSpec(spec specpkg.Spec) social.PlatformMeta {
+	d := spec.WithDefaults()
 	return social.PlatformMeta{
-		Name:           spec.Platform,
-		EnvPrefix:      spec.EffectiveEnvPrefix(),
-		Source:         spec.Platform + "-rod",
-		VerifyHome:     spec.VerifyHomeURL(),
-		AllowedDomains: append([]string(nil), spec.AllowedDomains...),
+		Name:           d.Platform,
+		EnvPrefix:      d.EffectiveEnvPrefix(),
+		Source:         d.Platform + "-rod",
+		VerifyHome:     d.VerifyHomeURL(),
+		AllowedDomains: append([]string(nil), d.AllowedDomains...),
 		HasWrites:      false,
 	}
 }

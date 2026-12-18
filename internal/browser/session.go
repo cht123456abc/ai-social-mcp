@@ -27,6 +27,7 @@ const DefaultCDPLease = 15 * time.Minute
 type CDPInfo struct {
 	CDPURL       string
 	WSURL        string
+	PID          int
 	Headed       bool
 	External     bool
 	LeaseSeconds int
@@ -272,9 +273,14 @@ func (d *Session) StartCDP(headed bool, lease time.Duration) (CDPInfo, error) {
 	if d.TTL < lease {
 		d.TTL = lease
 	}
+	pid := 0
+	if !d.external && d.launcher != nil {
+		pid = d.launcher.PID()
+	}
 	return CDPInfo{
 		CDPURL:       cdpHTTPURL(d.wsURL),
 		WSURL:        d.wsURL,
+		PID:          pid,
 		Headed:       d.headed,
 		External:     d.external,
 		LeaseSeconds: int(lease.Seconds()),

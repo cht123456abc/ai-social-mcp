@@ -166,10 +166,22 @@ type MetricPairsSpec struct {
 	ValueSelector string `json:"value_selector"`
 }
 
+type PostsAPISpec struct {
+	APIURL         string            `json:"api_url"`                   // relative API path e.g. /api/v1/posts
+	ProdAPIOrigin  string            `json:"prod_api_origin,omitempty"` // optional cross-subdomain https origin on prod
+	ItemsPath      string            `json:"items_path"`                // dot path to items array e.g. data.items
+	IDPath         string            `json:"id_path"`                   // dot path per item
+	TitlePath      string            `json:"title_path"`                // dot path per item
+	PublishedPath  string            `json:"published_path,omitempty"`
+	VisibilityPath string            `json:"visibility_path,omitempty"`
+	StatusPath     string            `json:"status_path,omitempty"`
+	MetricPaths    map[string]string `json:"metric_paths,omitempty"` // metric_name -> dot path
+}
+
 type PostsSpec struct {
 	PathMatch            string           `json:"path_match,omitempty"` // exact (default) | prefix
 	ContainerSelector    string           `json:"container_selector,omitempty"`
-	ItemSelector         string           `json:"item_selector"`
+	ItemSelector         string           `json:"item_selector,omitempty"`
 	ExcludeAttr          string           `json:"exclude_attr,omitempty"`
 	BusySelector         string           `json:"busy_selector,omitempty"`
 	EmptySelector        string           `json:"empty_selector,omitempty"`
@@ -177,8 +189,9 @@ type PostsSpec struct {
 	EmptyRequireSelector string           `json:"empty_require_selector,omitempty"`
 	TitleMaxLen          int              `json:"title_max_len,omitempty"`
 	Dedupe               *bool            `json:"dedupe,omitempty"`
-	ID                   []ValueSource    `json:"id"`
-	Title                []ValueSource    `json:"title"`
+	API                  *PostsAPISpec    `json:"api,omitempty"`
+	ID                   []ValueSource    `json:"id,omitempty"`
+	Title                []ValueSource    `json:"title,omitempty"`
 	TitleFallbacks       []SelectorLabel  `json:"title_fallbacks,omitempty"`
 	TitleFallbackPrefix  string           `json:"title_fallback_prefix,omitempty"`
 	Published            []ValueSource    `json:"published,omitempty"`
@@ -186,6 +199,116 @@ type PostsSpec struct {
 	Status               *StatusSpec      `json:"status,omitempty"`
 	Metrics              []MetricSpec     `json:"metrics,omitempty"`
 	MetricPairs          *MetricPairsSpec `json:"metric_pairs,omitempty"`
+}
+
+const (
+	defaultVerifyPathRE   = `^/(captcha|verify|verification|challenge|checkpoint|two_step_verification|two_factor|recover|login/checkpoint|login/identify|blocked|account/access)\b`
+	defaultVerifyIframe   = `iframe[src*="hcaptcha"],iframe[src*="arkoselabs"],iframe[src*="funcaptcha"],iframe[src*="recaptcha"]:not([src*="size=invisible"]),iframe[src*="challenges.cloudflare.com"]`
+	defaultVerifyTextRE   = `安全验证|请完成验证|接收短信验证码|确认你的身份|双重验证|输入验证码|Verify your identity|Confirm your identity|Two-factor authentication|Enter login code|Are you a robot|Verify it.?s you`
+	defaultLoginPathRE    = `^/(login|signin|sign-in|sign_in|register|signup|i/flow/login|ServiceLogin|v3/signin)\b`
+	defaultBusySelector   = `[role="progressbar"], [aria-busy="true"], tp-yt-paper-progress`
+	defaultEmptySelector  = `[data-testid="emptyState"],[data-testid="empty-state"],.empty-state,.no-content`
+	defaultEmptyTextRegex = `暂无作品|暂无帖子|暂无稿件|没有可显示的帖子|没有可显示的内容|No posts yet|No posts available|No content available`
+)
+
+// HasMetrics reports whether this declarative Spec extracts per-post engagement metrics.
+func (s Spec) HasMetrics() bool {
+	return len(s.Posts.Metrics) > 0 || s.Posts.MetricPairs != nil || (s.Posts.API != nil && len(s.Posts.API.MetricPaths) > 0)
+}
+
+func baseDomainHost(rawOrigin string) string {
+	u, err := url.Parse(strings.TrimSpace(rawOrigin))
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	parts := strings.Split(host, ".")
+	if len(parts) >= 2 {
+		return parts[len(parts)-2] + "." + parts[len(parts)-1]
+	}
+	return host
+}
+
+func appendUniqueStr(list []string, item string) []string {
+	for _, existing := range list {
+		if existing == item {
+			return list
+		}
+	}
+	return append(list, item)
+}
+
+func mergeRegex(custom, fallback string) string {
+	c := strings.TrimSpace(custom)
+	if c == "" {
+		return fallback
+	}
+	if strings.Contains(c, fallback) {
+		return c
+	}
+	return c + "|" + fallback
+}
+
+// WithDefaults fills universal Convention-over-Configuration defaults so new site
+// specs only need to declare platform-specific differences (~25-35 lines of JSON).
+func (s Spec) WithDefaults() Spec {
+	out := s
+	if strings.TrimSpace(out.Home) == "" {
+		out.Home = "/"
+	}
+	if strings.TrimSpace(out.DisplayName) == "" && out.Platform != "" {
+		out.DisplayName = strings.ToUpper(out.Platform[:1]) + out.Platform[1:]
+	}
+	if strings.TrimSpace(out.DisplayNameEN) == "" {
+		out.DisplayNameEN = out.DisplayName
+	}
+	if strings.TrimSpace(out.EnvPrefix) == "" && out.Platform != "" {
+		out.EnvPrefix = out.EffectiveEnvPrefix()
+	}
+	if len(out.AllowedDomains) == 0 {
+		var doms []string
+		if d := baseDomainHost(out.Origin); d != "" {
+			doms = appendUniqueStr(doms, d)
+		}
+		if d := baseDomainHost(out.LoginOrigin); d != "" {
+			doms = appendUniqueStr(doms, d)
+		}
+		out.AllowedDomains = doms
+	}
+
+	// Universal identity security guards (never miss /recover, /checkpoint, or CAPTCHA iframes)
+	id := out.Identity
+	if out.LoginOrigin != "" {
+		id.CrossOriginIsLogin = true
+	}
+	id.VerifyPaths = appendUniqueStr(append([]string(nil), id.VerifyPaths...), defaultVerifyPathRE)
+	if strings.TrimSpace(id.VerifyIframeSelector) == "" {
+		id.VerifyIframeSelector = defaultVerifyIframe
+	}
+	if id.VerifyIframeMinHeight <= 0 {
+		id.VerifyIframeMinHeight = 100
+	}
+	id.VerifyTextRegex = mergeRegex(id.VerifyTextRegex, defaultVerifyTextRE)
+	id.LoginPaths = appendUniqueStr(append([]string(nil), id.LoginPaths...), defaultLoginPathRE)
+	out.Identity = id
+
+	// Universal posts defaults
+	p := out.Posts
+	if strings.TrimSpace(p.PathMatch) == "" {
+		p.PathMatch = "exact"
+	}
+	if strings.TrimSpace(p.BusySelector) == "" {
+		p.BusySelector = defaultBusySelector
+	}
+	if strings.TrimSpace(p.EmptySelector) == "" {
+		p.EmptySelector = defaultEmptySelector
+	}
+	p.EmptyTextRegex = mergeRegex(p.EmptyTextRegex, defaultEmptyTextRegex)
+	if p.TitleMaxLen <= 0 {
+		p.TitleMaxLen = 200
+	}
+	out.Posts = p
+	return out
 }
 
 // EffectiveEnvPrefix returns EnvPrefix or derives AI_SOCIAL_<UPPER(Platform)>.
@@ -198,7 +321,11 @@ func (s Spec) EffectiveEnvPrefix() string {
 
 // VerifyHomeURL returns the canonical home URL for live verification.
 func (s Spec) VerifyHomeURL() string {
-	return strings.TrimRight(s.Origin, "/") + s.Home
+	home := strings.TrimSpace(s.Home)
+	if home == "" {
+		home = "/"
+	}
+	return strings.TrimRight(s.Origin, "/") + home
 }
 
 // EffectiveLoginAdvice returns explicit LoginAdvice or a sensible default.
@@ -231,6 +358,7 @@ func ValidSlug(s string) bool {
 
 // Validate checks Spec structure, URL schemes, domain allowlists, and regex safety.
 func Validate(s Spec) error {
+	s = s.WithDefaults()
 	if !ValidSlug(s.Platform) {
 		return fmt.Errorf("invalid platform slug %q: use lowercase letters, digits, underscore (start with letter, max 32)", s.Platform)
 	}
@@ -265,14 +393,31 @@ func Validate(s Spec) error {
 	if len(s.Identity.IDSources) == 0 {
 		return errors.New("identity.id_sources must not be empty")
 	}
-	if strings.TrimSpace(s.Posts.ItemSelector) == "" {
-		return errors.New("posts.item_selector must not be empty")
+	if s.Posts.PathMatch != "exact" && s.Posts.PathMatch != "prefix" {
+		return fmt.Errorf("posts.path_match %q must be \"exact\" or \"prefix\"", s.Posts.PathMatch)
 	}
-	if len(s.Posts.ID) == 0 {
-		return errors.New("posts.id must not be empty")
-	}
-	if len(s.Posts.Title) == 0 {
-		return errors.New("posts.title must not be empty")
+	if s.Posts.API != nil {
+		if !strings.HasPrefix(s.Posts.API.APIURL, "/") {
+			return fmt.Errorf("posts.api.api_url %q must start with '/'", s.Posts.API.APIURL)
+		}
+		if s.Posts.API.ProdAPIOrigin != "" {
+			if err := validateHTTPSOrigin("posts.api.prod_api_origin", s.Posts.API.ProdAPIOrigin); err != nil {
+				return err
+			}
+		}
+		if strings.TrimSpace(s.Posts.API.ItemsPath) == "" || strings.TrimSpace(s.Posts.API.IDPath) == "" || strings.TrimSpace(s.Posts.API.TitlePath) == "" {
+			return errors.New("posts.api requires non-empty items_path, id_path, and title_path")
+		}
+	} else {
+		if strings.TrimSpace(s.Posts.ItemSelector) == "" {
+			return errors.New("posts.item_selector must not be empty when posts.api is unset")
+		}
+		if len(s.Posts.ID) == 0 {
+			return errors.New("posts.id must not be empty when posts.api is unset")
+		}
+		if len(s.Posts.Title) == 0 {
+			return errors.New("posts.title must not be empty when posts.api is unset")
+		}
 	}
 	for _, src := range s.Identity.IDSources {
 		if err := validateSource("identity.id_sources", src); err != nil {
@@ -297,6 +442,16 @@ func Validate(s Spec) error {
 	for _, src := range s.Posts.Published {
 		if err := validateSource("posts.published", src); err != nil {
 			return err
+		}
+	}
+	for _, m := range s.Posts.Metrics {
+		if strings.TrimSpace(m.Name) == "" {
+			return errors.New("posts.metrics entry requires non-empty name")
+		}
+		switch m.Mode {
+		case "", "text", "first_line", "first_token_or_aria", "percent_ratio", "positive_int", "attr":
+		default:
+			return fmt.Errorf("posts.metrics[%s]: unsupported mode %q", m.Name, m.Mode)
 		}
 	}
 	return nil

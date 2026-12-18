@@ -43,7 +43,11 @@ func RenderSiteDoc(spec specpkg.Spec) string {
 	if len(caps) == 0 {
 		caps = []string{
 			fmt.Sprintf("`social_inspect` / `social_account(status / me / release)`：核验登录态与不可变账号标识。"),
-			fmt.Sprintf("`social_posts(list / detail)`、`social_search`、`social_analytics(note)`：读取本人作品列表（`%s`）、详情与单篇互动指标。", spec.List),
+		}
+		if spec.HasMetrics() {
+			caps = append(caps, fmt.Sprintf("`social_posts(list / detail)`、`social_search`、`social_analytics(note)`：读取本人作品列表（`%s`）、详情与单篇互动指标。", spec.List))
+		} else {
+			caps = append(caps, fmt.Sprintf("`social_posts(list / detail)`、`social_search`：读取本人作品列表（`%s`）与详情。", spec.List))
 		}
 		if spec.Notice != nil {
 			caps = append(caps, "`social_notifications(unread)`：识别未读通知指示。")
@@ -148,7 +152,11 @@ func RenderZHPlatformTable(specs []specpkg.Spec) string {
 		}
 		metrics := d.MetricsSummary
 		if metrics == "" {
-			metrics = "✅ 单篇指标"
+			if s.HasMetrics() {
+				metrics = "✅ 单篇指标"
+			} else {
+				metrics = "—"
+			}
 		}
 		cols = append(cols, col{
 			Header: name, Inspect: "✅", Login: login, Profile: "✅",

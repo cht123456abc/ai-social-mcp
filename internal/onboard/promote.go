@@ -66,13 +66,30 @@ func loadSpecsFromRepoDir(repoRoot string) ([]specpkg.Spec, error) {
 	return out, nil
 }
 
+func mergeEnv(base, overrides []string) []string {
+	keys := make(map[string]bool, len(overrides))
+	for _, kv := range overrides {
+		if k, _, ok := strings.Cut(kv, "="); ok {
+			keys[k] = true
+		}
+	}
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, kv := range base {
+		if k, _, ok := strings.Cut(kv, "="); ok && keys[k] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, overrides...)
+}
+
 func runCmd(dir string, extraEnv []string, name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if len(extraEnv) > 0 {
-		cmd.Env = append(os.Environ(), extraEnv...)
+		cmd.Env = mergeEnv(os.Environ(), extraEnv)
 	}
 	return cmd.Run()
 }
@@ -90,11 +107,25 @@ func goEnv(repoRoot string) []string {
 	if !fileExists(localGoRoot) {
 		return nil
 	}
+	tmpDir := filepath.Join(repoRoot, ".local", "tmp")
+	goCache := filepath.Join(repoRoot, ".local", "cache")
+	xdgConfig := filepath.Join(repoRoot, ".local", "config")
+	_ = os.MkdirAll(tmpDir, 0755)
+	_ = os.MkdirAll(goCache, 0755)
+	_ = os.MkdirAll(xdgConfig, 0755)
 	return []string{
 		"GOROOT=" + localGoRoot,
 		"GOPATH=" + filepath.Join(repoRoot, ".local", "gopath"),
-		"GOCACHE=" + filepath.Join(repoRoot, ".local", "gocache"),
+		"GOCACHE=" + goCache,
 		"GOMODCACHE=" + filepath.Join(repoRoot, ".local", "gopath", "pkg", "mod"),
+		"GOENV=off",
+		"GOTOOLCHAIN=local",
+		"GOTELEMETRY=off",
+		"GOWORK=off",
+		"TMPDIR=" + tmpDir,
+		"GOTMPDIR=" + tmpDir,
+		"XDG_CONFIG_HOME=" + xdgConfig,
+		"XDG_CACHE_HOME=" + goCache,
 		"PATH=" + filepath.Join(localGoRoot, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
 	}
 }

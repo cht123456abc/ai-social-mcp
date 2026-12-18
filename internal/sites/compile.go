@@ -21,6 +21,7 @@ func Compile(spec specpkg.Spec) (creator.Site, error) {
 	if err := specpkg.Validate(spec); err != nil {
 		return creator.Site{}, err
 	}
+	spec = spec.WithDefaults()
 	specJSON, err := json.Marshal(spec)
 	if err != nil {
 		return creator.Site{}, fmt.Errorf("marshal spec %s: %w", spec.Platform, err)
@@ -44,6 +45,7 @@ func Compile(spec specpkg.Spec) (creator.Site, error) {
 		Identity:         idScript,
 		Notice:           noticeScript,
 		Read:             readScript,
+		NoMetrics:        !spec.HasMetrics(),
 	}, nil
 }
 

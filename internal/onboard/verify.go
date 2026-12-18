@@ -34,8 +34,10 @@ type verifyEvidence struct {
 func runReap(args []string) error {
 	fs := flag.NewFlagSet("_reap", flag.ContinueOnError)
 	var wsURL string
+	var pid int
 	var after time.Duration
 	fs.StringVar(&wsURL, "ws", "", "loopback ws url")
+	fs.IntVar(&pid, "pid", 0, "optional chrome pid")
 	fs.DurationVar(&after, "after", 100*time.Second, "delay before closing")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -44,20 +46,41 @@ func runReap(args []string) error {
 		return nil
 	}
 	time.Sleep(after)
-	b := rod.New().ControlURL(wsURL).NoDefaultDevice()
-	if err := b.Timeout(3 * time.Second).Connect(); err == nil {
-		_ = b.Timeout(3 * time.Second).Close()
-	}
+	closeWarmChrome(wsURL, pid)
 	return nil
 }
 
-func closeWarmChrome(wsURL string) {
+func closeWarmChrome(wsURL string, pid int) {
 	if wsURL == "" || browser.ValidateLoopbackCDP(wsURL) != nil {
 		return
 	}
-	b := rod.New().ControlURL(wsURL).NoDefaultDevice()
-	if err := b.Timeout(3 * time.Second).Connect(); err == nil {
-		_ = b.Timeout(3 * time.Second).Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	b := rod.New().Context(ctx).ControlURL(wsURL).NoDefaultDevice()
+	if err := b.Connect(); err == nil {
+		_ = b.Close()
+	}
+	cancel()
+
+	// Wait for Chrome to actually close its debug socket and exit so SingletonLock
+	// and profile cache flushes finish cleanly before returning.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if !isWarmWSAlive(wsURL) && (pid <= 0 || !browser.ProcessAlive(pid)) {
+			time.Sleep(100 * time.Millisecond)
+			return
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+	if pid > 0 && (isWarmWSAlive(wsURL) || browser.ProcessAlive(pid)) {
+		browser.TerminatePID(pid)
+		killDeadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(killDeadline) {
+			if !isWarmWSAlive(wsURL) && !browser.ProcessAlive(pid) {
+				time.Sleep(100 * time.Millisecond)
+				return
+			}
+			time.Sleep(60 * time.Millisecond)
+		}
 	}
 }
 
@@ -90,13 +113,32 @@ func runVerify(args []string) error {
 	return runHotVerify(platform, specPath)
 }
 
+type hotVerifyOptions struct {
+	Platform           string
+	SpecPath           string
+	dataDirOverride    string
+	chromePath         string
+	originOverride     string
+	allowLoopbackSmart bool
+}
+
 // runHotVerify validates a local declarative site JSON and executes a fast live
 // read-only E2E verification directly in-process (reusing warm Chrome if available).
 func runHotVerify(platform, specPath string) error {
+	return runHotVerifyOpts(hotVerifyOptions{Platform: platform, SpecPath: specPath})
+}
+
+func runHotVerifyOpts(opts hotVerifyOptions) error {
+	platform := opts.Platform
+	specPath := opts.SpecPath
 	t0 := time.Now()
-	dataDir, err := ResolveDataDir()
-	if err != nil {
-		return err
+	dataDir := opts.dataDirOverride
+	var err error
+	if dataDir == "" {
+		dataDir, err = ResolveDataDir()
+		if err != nil {
+			return err
+		}
 	}
 	if specPath == "" {
 		specPath = filepath.Join(dataDir, "sites", platform+".json")
@@ -119,17 +161,29 @@ func runHotVerify(platform, specPath string) error {
 	if err != nil {
 		return err
 	}
+	if opts.originOverride != "" {
+		site.Origin = opts.originOverride
+		site.LoginOrigin = opts.originOverride
+	}
 	social.RegisterLocalPlatform(sitespkg.MetaFromSpec(spec))
 
-	warmWS := loadWarmWS(dataDir, platform)
+	warmSt := loadWarmState(dataDir, platform)
+	warmWS := warmSt.WSURL
 	defer func() {
 		if warmWS != "" {
-			closeWarmChrome(warmWS)
+			closeWarmChrome(warmWS, warmSt.PID)
 			clearWarmWS(dataDir, platform)
 		}
 	}()
 
-	d := creator.New(site, dataDir, os.Getenv("AI_SOCIAL_CHROME"), false)
+	chromePath := opts.chromePath
+	if chromePath == "" {
+		chromePath = os.Getenv("AI_SOCIAL_CHROME")
+	}
+	d := creator.New(site, dataDir, chromePath, false)
+	if opts.allowLoopbackSmart {
+		d.AllowLoopbackSmartURL = true
+	}
 	if warmWS != "" {
 		d.SetExternalCDP(warmWS)
 	}
@@ -146,12 +200,36 @@ func runHotVerify(platform, specPath string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
+	printListDiag := func(handle string) {
+		if d.Page == nil {
+			return
+		}
+		lp := site.List
+		if strings.Contains(lp, "{handle}") && handle != "" {
+			lp = strings.ReplaceAll(lp, "{handle}", strings.TrimPrefix(strings.TrimSpace(handle), "@"))
+		}
+		if lp != "" && !strings.Contains(lp, "{handle}") {
+			if info, err := d.Page.Timeout(2 * time.Second).Info(); err != nil || !strings.Contains(info.URL, lp) {
+				_ = d.Page.Timeout(8 * time.Second).Navigate(strings.TrimRight(site.Origin, "/") + lp)
+				time.Sleep(300 * time.Millisecond)
+			}
+		}
+		if diag, err := evalCapturePhase(d.Page, "list", site.Origin, site.Home, spec.Identity.CookieName); err == nil {
+			if raw, err := json.Marshal(diag); err == nil {
+				fmt.Printf("%s.diag: %s\n", platform, string(raw))
+			}
+		}
+	}
+
 	var parts []string
 	tStep := time.Now()
 	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform}, Op: social.Inspect})
 	insDur := time.Since(tStep).Round(10 * time.Millisecond)
-	fmt.Printf("%s.inspect (%s): source=%s logged_in=%v writes=%v has_handle=%v caps=%d\n",
-		platform, insDur, ins.Source, ins.Data["logged_in"], ins.Data["writes_enabled"], ins.Data["handle"] != "", len(ins.Capabilities))
+	handleStr, _ := ins.Data["handle"].(string)
+	nickStr, _ := ins.Data["nickname"].(string)
+	fmt.Printf("%s.inspect (%s): source=%s logged_in=%v writes=%v has_handle=%v handle_len=%d has_nickname=%v nickname_len=%d caps=%d\n",
+		platform, insDur, ins.Source, ins.Data["logged_in"], ins.Data["writes_enabled"],
+		handleStr != "", len([]rune(handleStr)), nickStr != "", len([]rune(nickStr)), len(ins.Capabilities))
 	if ins.Code != "" || ins.Data["logged_in"] != true || ins.Data["writes_enabled"] != false || ins.Account == "" {
 		return fmt.Errorf("%s inspect failed or not logged in: %+v", platform, ins)
 	}
@@ -170,6 +248,7 @@ func runHotVerify(platform, specPath string) error {
 	lstDur := time.Since(tStep).Round(10 * time.Millisecond)
 	fmt.Printf("%s.list (%s): state=%s count=%d\n", platform, lstDur, lst.State, len(lst.Items))
 	if lst.Code != "" {
+		printListDiag(handleStr)
 		return fmt.Errorf("%s list failed: %+v", platform, lst)
 	}
 	parts = append(parts, fmt.Sprintf("`%s.list` %s (count=%d)", platform, lstDur, len(lst.Items)))
@@ -178,20 +257,41 @@ func runHotVerify(platform, specPath string) error {
 		first := lst.Items[0]
 		det := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_feed_detail", Feed: first.ID})
 		if det.Code != "" {
+			printListDiag(handleStr)
 			return fmt.Errorf("%s detail failed: %+v", platform, det)
 		}
-		stats := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_note_stats", Feed: first.ID})
-		if stats.Code != "" {
-			return fmt.Errorf("%s stats failed: %+v", platform, stats)
+		detTitle, _ := det.Data["title"].(string)
+		detPub, _ := det.Data["published"].(string)
+		fmt.Printf("%s.detail: state=ok id_shape=%s title_len=%d has_published=%v has_visibility=%v has_status=%v\n",
+			platform, maskIDShape(first.ID), len([]rune(detTitle)), strings.TrimSpace(detPub) != "",
+			det.Data["visibility"] != nil && det.Data["visibility"] != "",
+			det.Data["status"] != nil && det.Data["status"] != "")
+
+		if slices.Contains(ins.Capabilities, "get_note_stats") {
+			stats := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_note_stats", Feed: first.ID})
+			if stats.Code != "" {
+				printListDiag(handleStr)
+				return fmt.Errorf("%s stats failed: %+v", platform, stats)
+			}
+			mMap, _ := stats.Data["metrics"].(map[string]string)
+			mKeys := make([]string, 0, len(mMap))
+			for k := range mMap {
+				mKeys = append(mKeys, k)
+			}
+			slices.Sort(mKeys)
+			fmt.Printf("%s.stats: state=ok metrics=%v\n", platform, mKeys)
+		} else {
+			fmt.Printf("%s.stats: skipped (no metrics declared)\n", platform)
 		}
-		fmt.Printf("%s.detail+stats: state=ok\n", platform)
+	} else {
+		printListDiag(handleStr)
 	}
 
 	if slices.Contains(ins.Capabilities, "get_unread_count") {
 		tStep = time.Now()
 		unread := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_unread_count"})
 		uDur := time.Since(tStep).Round(10 * time.Millisecond)
-		fmt.Printf("%s.unread (%s): state=%s\n", platform, uDur, unread.State)
+		fmt.Printf("%s.unread (%s): state=%s has_indicator=%v\n", platform, uDur, unread.State, unread.Data["has_indicator"])
 		if unread.Code != "" {
 			return fmt.Errorf("%s unread failed: %+v", platform, unread)
 		}
@@ -215,7 +315,11 @@ func runHotVerify(platform, specPath string) error {
 	fmt.Printf("%s.guards: write_guard=%s cdp_default_off=permission\n", platform, del.Code)
 
 	// Verify built-in smart browser open + screenshot + close
-	if homeURL := spec.VerifyHomeURL(); homeURL != "" {
+	homeURL := spec.VerifyHomeURL()
+	if opts.originOverride != "" {
+		homeURL = strings.TrimRight(opts.originOverride, "/") + site.Home
+	}
+	if homeURL != "" {
 		opened := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform}, Op: "browser_open", Browser: social.Browser{URL: homeURL}})
 		if opened.Code != "" {
 			return fmt.Errorf("%s browser open failed: %+v", platform, opened)
