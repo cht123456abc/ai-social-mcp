@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="AI Social MCP Logo" width="88" height="88" />
+<img src="assets/logo.png" alt="AI Social MCP Logo" width="96" height="96" />
 
 # AI Social MCP
 
