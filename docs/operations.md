@@ -1,0 +1,69 @@
+# 脱敏验证记录
+
+只保留可复用结论、适用版本和限制。历史实现查 Git。
+
+## 2026-12-18 · v1.5.0 开源发布基线（独立数据目录、标准模块路径、Apache-2.0 与 CI/Release）
+
+- **数据目录三档解析与启动诊断**：新增 `AI_SOCIAL_DATA_DIR`（支持 `~/` 展开），未设时仓库内 `bin/ai-social-mcp` 继续沿用 `.local/data`（向后兼容本机登录态），独立预编译二进制自动回落至 `~/.ai-social-mcp`；[main.go](../main.go) 输出具体启动失败原因。
+- **开源工程与合规基线**：`go.mod` 模块路径切换为 `github.com/cht123456abc/ai-social-mcp`（支持 `go install`）；新增根目录 Apache-2.0 `LICENSE` 并清理历史遗留协议文件；新增 CI / 四端 Release 自动构建工作流、Issue 模板、`CONTRIBUTING.md`、`SECURITY.md` 与 `README_EN.md`，保持 `.agents/skills/*` 与平台参数文档零干扰。
+- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.5.0`，18 MB，10 工具）：
+  - 离线：`go vet ./...`、四端 `CGO_ENABLED=0` 交叉编译（`darwin/arm64`、`darwin/amd64`、`linux/amd64`、`windows/amd64`）与全量 `go test -race -count=1 ./...`（含 `TestResolveDataDir` 与 `TestStdio` `AI_SOCIAL_DATA_DIR` 隔离）全部通过。
+  - 线上（`go run ./cmd/platform-probe verify -platform bilibili -extra weibo`）：`version=1.5.0`、`tools=10`、`weibo.inspect`（0s）、B站只读/分析/写保护、`cdp_default_off`、`social_browser` 实机 `open`（0.69s）/`screenshot`（0.08s，`attached=true`、`bytes=76583`）/`close`（0.01s）、`release`（0.11s）与 `AI_SOCIAL_CDP=1` 借出校验（0.43s）全部通过。
+
+## 2026-12-18 · v1.4.0 图片 Base64 去冗余、跨平台/多账号隔离与风控状态持久化
+
+- **图片附件 Token 轻量化**：[tools.go](../internal/app/tools.go) 在默认模式（`AI_SOCIAL_FULL_TEXT!=1`）提取 `ImageContent` 后，从 `structuredContent` 剔除原始 `data:image/...;base64,...` 仅保留 `image_attached`/`image_mime`/`image_bytes`；`AI_SOCIAL_FULL_TEXT=1` 仍保留完整 Data URI 兼容纯文本客户端。
+- **跨平台、多账号与持久风控**：
+  - `RiskGuard` 冷却与分档节流状态持久化至 `tasks.sqlite`（`risk_states` 表），stdio 进程重启后自动继承，且按 `platform[:profile]` 槽位隔离。
+  - 移除 macOS/POSIX 硬编码：新增 macOS / Linux / Windows Chrome 自动探测与按平台构建标签隔离的进程存活检查及浏览器环境变量（`GOOS=linux`/`GOOS=windows` 交叉编译通过）。
+  - 统一 `social.ParsePublishedTime`（支持 RFC3339/ISO/中英文格式与 `AI_SOCIAL_TZ` 默认时区，默认仍为 `CST +08:00`）。
+  - 新增多账号隔离（`AI_SOCIAL_<PREFIX>_PROFILES` 与额外平台 `AI_SOCIAL_<PLATFORM>_PROFILES`），以 `<platform>:<profile>` 挂载独立 Chrome 数据目录、会话引用、写开关（副账号默认只读，需 `AI_SOCIAL_<PREFIX>_<PROFILE>_WRITES=1` 单独开启）、风控冷却与任务账本，并继承内置平台官方域名白名单。
+- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.4.0`，18 MB，10 工具）：
+  - 离线：`go vet ./...`、`GOOS=linux GOARCH=amd64 go build ./...`、`GOOS=windows GOARCH=amd64 go build ./...` 与全量 `go test -race -count=1 ./...` 全部通过。
+  - 线上（`go run ./cmd/platform-probe verify -platform bilibili -extra weibo`）：`version=1.4.0`、`tools=10`、`weibo.inspect`（0s）、B站全套只读/分析/写保护、`cdp_default_off`、`social_browser` 实机 `open`（0.69s）/`screenshot`（0.07s，`attached=true`、`bytes=77236`、无 Base64 泄漏）/`close`（0.01s）、`release`（0.11s）与 `AI_SOCIAL_CDP=1` 借出校验（0.40s）全部通过。
+
+## 2026-12-18 · v1.3.0 内置极简智能层 `social_browser` 与 CDP 一键开关
+
+- **单二进制开箱即用智能层**：新增第 10 个共享工具 `social_browser`（`open`/`snapshot`/`screenshot`/`act`/`wait`/`close`），直接复用各平台独立隔离 Chrome（专用临时标签页，不污染确定层主页面，零新增外部依赖、单文件约 18 MB）。支持去噪快照（同源 `iframe` 穿透、编号 `[e1..eN]`、密码自动脱敏）、会话内 JPEG 截图、拟人化交互（`click`/`type`/`press`/`scroll`/`select`/`upload`）；不开放任意 JS `eval`；内置四平台强制官方域名白名单，额外平台屏蔽 `file://`、凭据与私网/回环 SSRF（跳转后二次校验）；`upload` 强制 `confirm=true` 且限 `.local/data/media`。
+- **外部 CDP 借出改为默认关闭一键开关**：`AI_SOCIAL_CDP` 未设或非 `1` 时，`social_inspect` 不声明 `browser_cdp`、`social_account(action=cdp)` 返回 `permission`，默认不对外暴露调试端口；开发者设 `AI_SOCIAL_CDP=1` 一键开启（`cmd/platform-probe` 自动注入）。新平台探索态（`AI_SOCIAL_EXTRA_PLATFORMS`）升级为 `source=<slug>-browser`、`mode=browser_only`，默认开箱可用 `social_browser`。
+- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.3.0`，`AI_SOCIAL_*_WRITES=0`，10 工具）：
+  - 离线：`go vet ./...` 与全量 `-race` 回归（`internal/social`、`internal/browser`、`internal/app`、`internal/creator`、`internal/media`、`internal/platforms/xiaohongshu`、`cmd/platform-probe`）全部通过，含 `TestValidateSmartURL`（域名白名单/SSRF）、`TestSmartBrowserOfflineWorkflow`（主文档+同源 `iframe` 快照/密码脱敏/输入/下拉/点击/等待/滚动/按键/上传护栏/截图/关闭不干扰主标签页）。
+  - 线上（`go run ./cmd/platform-probe verify -platform bilibili -extra weibo`）：`version=1.3.0`、`tools=10`、`weibo.inspect`（0s，`weibo-browser`/`browser_only`）、B站全套只读与写入拦截、`cdp_default_off`（`code=permission`）、`social_browser` 实机 `open`（0.67s）/`screenshot`（0.08s）/`close`（0.01s）、`release`（0.11s）以及 `AI_SOCIAL_CDP=1` 按需借出 `127.0.0.1` `/json/version`（0.43s）全部通过。
+
+## 2026-12-18 · v1.2.0 B站两阶段接入与高扩展性端到端验收
+
+- **两阶段平滑升级闭环实证**：
+  - **阶段一（零代码 CDP 探索态）**：以 `AI_SOCIAL_EXTRA_PLATFORMS=bilibili` 启动现网 `v1.1.0`，`social_inspect` 不启 Chrome 返回 `bilibili-cdp`（`mode=cdp_only`）、非 CDP 动作拦截为 `unsupported`、`social_account(action=cdp, headed=true)` 分配隔离目录 `.local/data/bilibili-profile` 完成扫码登录并只读提取 `member.bilibili.com` 与 `passport.bilibili.com` 页面脱敏线索。
+  - **引擎通用扩展升级（`internal/creator`）**：依据实测发现的 4 类跨平台共性需求，补充可选 `LoginOrigin`（兼容独立 `passport.*` 跨域登录与二维码捕获）、可选 `Identity` 自定义异步身份探针、按 `Site` 配置渐进声明 `publish_with_video`/`delete_post` 能力（`writes_enabled` 与实际支持写入对齐），以及多格式中文/标准时间戳解析（支持秒级 `2006年1月2日 15:04:05`）。
+  - **阶段二（内置 `bilibili-rod` 驱动）**：新建 `internal/platforms/bilibili`（`driver.go` 56 行 + `posts.js` 29 行，共 **85 行**）与 2 行注册接入，保持 **9 个共享工具、3 个直接依赖、17 MB 单二进制**不变；已毕业平台在 `AI_SOCIAL_EXTRA_PLATFORMS` 重名启动即报错，同时保留 `AI_SOCIAL_EXTRA_PLATFORMS=weibo` 零代码接入能力。
+- **离线回归与线上只读抽检**（`bin/ai-social-mcp` `v1.2.0`，`AI_SOCIAL_*_WRITES=0`，9 工具）：
+  - 离线：`go vet ./...` 与 `go test -race -count=1 ./internal/creator ./internal/app ./internal/social ./internal/browser` 全部通过（含 `TestBilibiliWorkflow` 跨域登录/扫码/只读/写入拦截与 `TestParsePublishedFormats`）。
+  - 线上 B站（`bilibili-rod`）：`inspect`（0.82s，`logged_in=true`、`writes_enabled=false`、`caps=10`）、`me`（0.22s）、`list`（2.91s，5 条 BV 稿件）、`detail`（1.20s，含发布时间与可见范围）、`analytics.note`（1.13s，播放/点赞/弹幕/评论/硬币/收藏/分享 7 项指标）、`search`（2.40s，`scope=own_page`）、`unread`（0.68s）、`delete` 能力拦截（`unsupported`）、`cdp`（0.0s 复用并核验 `127.0.0.1` `/json/version`）、`release`（0.10s）。另抽检 `AI_SOCIAL_EXTRA_PLATFORMS=weibo` 的 `inspect`（0.0s）与 `bilibili` 重名启动拦截均通过。
+
+## 2026-12-17 · v1.1.0 高扩展性与 CDP 探索态平台接入验证
+
+- **零代码新平台接入**：新增 `browser.CDPDriver` 与 `AI_SOCIAL_EXTRA_PLATFORMS`（支持 `AI_SOCIAL_<PLATFORM>_CDP_URL` 外部回环附着），为未固化驱动的新平台按需创建独立隔离目录并开放 `social_inspect`（不启 Chrome）、`social_account(action=cdp)` 与 `action=release`，非 CDP 动作统一返回 `unsupported`；非法平台名、内置平台重名或非回环 CDP 地址启动即报错。
+- **验证**：`go vet ./...`、`go test -race -count=1 ./internal/app ./internal/browser ./internal/social` 全部通过（覆盖 `TestLoadDriversModesAndWrites/extra_cdp_platforms`、`TestStdio/extra_cdp_platform`、`TestCDPDriverLifecycle`）。重编 `bin/ai-social-mcp`（`v1.1.0`，17 MB，9 工具），经 stdio 实测 `AI_SOCIAL_EXTRA_PLATFORMS=demo_site` 的 `inspect`、`cdp`（校验 `127.0.0.1` `/json/version`）、`unsupported` 拦截与 `release` 全部通过。
+
+## 2026-12-17 · v1.0.1 轻量化与小红书首屏复用核验
+
+- **上下文与代码轻量化**：精简 `internal/platforms/xiaohongshu/types.go`（视频详情仅保留 `duration/url/width/height/format/subtitles`，去除 29 项编解码遥测与重复图片/头像 URL 字段）；复用 `internal/browser` 的 `ClassifyPath`/`CheckRoute`/`Sleep`；精简删除预检与参数结构体。
+- **小红书消除 `/explore` 二次导航**：`list_feeds`、`get_unread_count`、`get_my_profile`、`get_login_qrcode` 直接复用 `Prepare` 阶段刚提交的 `/explore` 文档，离线单测断言 `Page.navigate == 1`；通过 `go vet ./...` 与全量 `go test -race -count=1 ./...`。
+- **线上只读抽检**（`bin/ai-social-mcp` v1.0.1，`AI_SOCIAL_*_WRITES=0`，9 工具）：小红书 `inspect`（3.72s，`caps=11`、`writes_enabled=false`）、`list`（2.94s，对比 v1.0.0 的 5.1s）、`unread`（2.87s，对比 6.1s）、`me(note)`（4.47s，对比 6.3s，资料无头像噪声）、`detail`（视频笔记 4.67s，`video` 仅含 6 项摘要字段、零编解码/重复 URL 噪声）、`release`（0.10s）。
+
+## 2026-12-17 · v1.0.0 三平台线上只读基线核验
+
+确定层能力收口至 19 项，直接依赖仅保留 `rod`、`modelcontextprotocol/go-sdk`、`modernc.org/sqlite`，低频边缘路径统一交由 `action=cdp` 智能层。
+
+在严格只读模式（`AI_SOCIAL_*_WRITES=0`）下完成 `bin/ai-social-mcp`（`v1.0.0`）三平台 22 项真实线上抽检，全部一次通过、零风控拦截、结束均正常 `release`：
+
+- **小红书（`xhs-rod`）**：`inspect`（3.3s，`caps=11`、`writes_enabled=false`）、`status`（2.3s）、`me(note)`（6.3s，4 条作品 + 资料与互动概览）、`list`（5.1s，5 条）、`detail(brief)`（5.0s）与 `detail(full, limit=5)`（8.2s，含首屏评论与媒体信息）、`search` 带 `note_type=图文` 面板筛选（11.0s，5 条）、`unread`（6.1s）、`analytics.creator(7d)`（6.0s，15 项概览 + 4 篇笔记 + 粉丝概览）、`analytics.note`（3.3s，14 项核心指标 + 4 日趋势）、`cdp` 借出并核验 `127.0.0.1` `/json/version`（0.0s 复用）。
+- **抖音（`douyin-rod`）**：`inspect`（2.5s，`caps=10`）、`me`（1.3s）、`list`（5.7s，3 条）、`unread`（1.4s）、`release`。
+- **微信视频号（`wechat_channels-rod`）**：`inspect`（3.1s，`caps=10`）、`me`（2.0s）、`list`（7.8s，3 条）、`unread`（3.0s）、`release`。
+
+## 真实写入与平台结构已知结论（来自 v0.5–v0.9 实测）
+
+- **小红书**：私密图文与私密视频发布、单条实删全链路已验证；创作者管理页 `.note-card` 操作栏悬停显现，含 `.note-card__action-btn--del` 图标删除入口。
+- **抖音**：私密视频发布与单条实删已验证；发布后若遇设备扫码验证会保留原页并返回可用二维码；管理页列表可能拼接「标题 + 正文」，卡片操作栏悬停显示 `div.op-btn-*` 与确认弹窗。
+- **微信视频号**：公开视频发布与单条实删已验证；本机运行微信桌面端时登录框可能默认展示快捷登录，`qr` 仅自动点击官方切换二维码按钮 `button.js_switchToNormal`；管理页运行在 `wujie-app` 微前端（0×0 iframe）中，悬停作品行显示 `.opr-item-wrap` 操作栏，确认删除后无常驻 toast，按弹窗关闭且当前列表目标消失后整页重载复核。
+- **账本与复核**：抖音/视频号 `unknown` 回执经 `social_task(verify)` 只读复核追加结果，保留原占位；新任务仅核对发起后 25 分钟内发表的作品。并发去重与崩溃占位由 `TestConcurrentDedup`、`TestCrashReservation` 回归保护。

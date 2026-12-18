@@ -1,0 +1,18 @@
+{
+ "/statistics/account":{
+  "/api/galaxy/v2/creator/datacenter/account/base":{"seven":{"begin_time":1704067200000,"end_time":1704585600000,"impl_count":934,"view_count":218},"thirty":{"begin_time":1702080000000,"end_time":1704585600000,"impl_count":7186}},
+  "/api/galaxy/v2/creator/datacenter/audience/source/account":{"seven":[{"title":"搜索","value":12}],"thirty":[]}
+ },
+ "/statistics/data-analysis":{
+  "/api/galaxy/creator/datacenter/note/analyze/list":{"total":1,"note_infos":[{"id":"n1","title":"样例视频","read_count":37,"coverClickRate":0.213}]}
+ },
+ "/statistics/fans-data":{
+  "/api/galaxy/creator/data/fans/overall_new":{"seven":{"fans_count":31},"thirty":{"fans_count":31}},
+  "/api/galaxy/creator/data/active_fans_new":{"seven":[{"user_id":"test-reader","name":"样例读者","count":3}],"thirty":[]}
+ },
+ "/statistics/note-detail":{
+  "/api/galaxy/creator/datacenter/note/base":{"note_info":{"id":"n1","type":"video","desc":"样例视频"},"impl_count":-1,"view_count":37,"full_view_rate":56.3},
+  "/api/galaxy/creator/datacenter/note/audience/source":{"source":[{"title":"搜索","value":16}]},
+  "/api/galaxy/creator/datacenter/note/audience/source/detail":{"no_data":true,"no_data_tip_msg":"暂无样本"}
+ }
+}

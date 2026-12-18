@@ -1,0 +1,28 @@
+name: 新平台适配建议 (New Platform)
+description: 建议将高频使用的额外平台固化为内置确定层驱动
+labels: ["enhancement", "platform"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **提示**：任何新平台都可先通过 `AI_SOCIAL_EXTRA_PLATFORMS=<slug>` + 内置 `social_browser` 零代码开箱使用，无需等待内置驱动。
+        如希望社区或维护者将其固化为确定层驱动，请附上**脱敏后**的页面结构线索（严禁包含真实账号、Cookie 或作品原文）。
+  - type: input
+    id: platform
+    attributes:
+      label: 目标平台与创作者后台入口
+      placeholder: "例如：weibo / https://creator.weibo.com"
+    validations:
+      required: true
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: 期望固化的高频只读/写入能力
+      placeholder: "例如：登录扫码、账号主页、作品列表/详情、单篇指标..."
+    validations:
+      required: true
+  - type: textarea
+    id: probe_output
+    attributes:
+      label: 可选：platform-probe 脱敏输出
+      description: 如有 Go 环境，可运行 `go run ./cmd/platform-probe probe -platform <slug> -home <url> -headed` 并贴入脱敏 JSON

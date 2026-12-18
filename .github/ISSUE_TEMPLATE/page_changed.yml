@@ -1,0 +1,40 @@
+name: 平台页面改版 / 选择器失效 (Page Changed)
+description: 反馈内置平台返回 page_changed、delete_unavailable 或字段解析异常
+labels: ["bug", "page-changed"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **隐私提醒**：请勿在 Issue 中贴入真实账号昵称/ID、Cookie、二维码图片、未脱敏的私密作品标题或个人路径。
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      options:
+        - xiaohongshu (小红书)
+        - douyin (抖音)
+        - wechat_channels (微信视频号)
+        - bilibili (B站)
+        - 其他 (AI_SOCIAL_EXTRA_PLATFORMS)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本与操作系统
+      placeholder: "例如：v1.5.0 / macOS arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏现象与错误码
+      description: 贴入脱敏后的 code、stage、action 与最小复现步骤
+      placeholder: "例如：social_posts(action=delete) 在 delete_preflight 返回 delete_unavailable..."
+    validations:
+      required: true
+  - type: textarea
+    id: clues
+    attributes:
+      label: 可选：脱敏页面线索（social_browser 或 platform-probe 输出）
+      description: 仅保留路由、iframe、按钮/卡片选择器或脱敏 JSON 键名

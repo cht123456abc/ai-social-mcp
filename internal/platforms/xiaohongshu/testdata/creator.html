@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8">
+<title>本地创作表单</title>
+<style>
+.creator-tab {display:inline-block;padding:12px;margin:4px;border:1px solid}
+[role=textbox] {min-height:80px;border:1px solid}
+</style>
+<div class="creator-tab" onclick="selectKind('normal')">上传图文</div>
+<div class="creator-tab" onclick="selectKind('video')">上传视频</div>
+<div class="upload-content"><input type="file" class="upload-input"></div>
+<div class="img-preview-area"></div>
+<div class="d-input"><input placeholder="标题"></div>
+<div role="textbox" contenteditable="true"></div>
+<div class="permission-card-wrapper"><div class="d-select-content" onclick="document.querySelector('.d-options-wrapper').hidden=false">公开可见</div></div>
+<div hidden class="d-options-wrapper"><div class="d-grid-item"><div class="custom-option" onclick="document.querySelector('.d-select-content').innerText=this.innerText;this.closest('.d-options-wrapper').hidden=true">仅自己可见</div></div></div>
+<div class="publish-page-publish-btn"><button class="bg-red" disabled>在本地样例提交</button></div>
+<script>
+let kind='',file=''
+const button=document.querySelector('button')
+function selectKind(value){kind=value}
+document.querySelector('input[type=file]').onchange=async event=>{
+ const chosen=event.target.files[0]
+ if (!kind||!chosen||chosen.name!==(kind==='normal'?'sample.png':'sample.mp4'))return
+ if (await chosen.text()!=='offline-only:'+kind)return
+ file=chosen.name
+ if(kind==='normal'){
+  const preview=document.createElement('div')
+  preview.className='pr'
+  preview.textContent=file
+  document.querySelector('.img-preview-area').appendChild(preview)
+ }
+ button.disabled=false
+}
+button.onclick=async()=>{
+ button.disabled=true
+ const title=document.querySelector('.d-input input').value
+ const body=document.querySelector('[role=textbox]').innerText.trim()
+ if (!title||!body||!file)return
+ // Only form metadata reaches the in-memory test handler. File bytes stay here.
+ const result=await fetch('/_fixture/confirm?'+new URLSearchParams({kind,title,body,file}))
+ if(result.ok)history.replaceState(null,'','/_fixture/accepted')
+}
+</script>
