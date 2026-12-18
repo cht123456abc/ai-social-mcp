@@ -6,9 +6,9 @@
 
 **轻量化、可自我进化、高扩展性的 AI 原生社媒 MCP 服务器**
 
-单一 Go 二进制统一驱动 **<!-- SITE_LIST_ZH:START -->小红书 · 抖音 · 微信视频号 · B站 · X · YouTube · Reddit<!-- SITE_LIST_ZH:END -->**，并支持任意新平台通过 **内置智能层零代码开箱接入** 与 **免编译声明式热固化（`<data_dir>/sites/<slug>.json`）**；以 **「确定层业务工具 + 内置极简智能层 `social_browser` + 单二进制 `onboard` 引擎」** 兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
+单一 Go 二进制统一驱动 **<!-- SITE_LIST_ZH:START -->小红书 · 抖音 · 微信视频号 · B站 · X · YouTube · Reddit · Facebook<!-- SITE_LIST_ZH:END -->**，并支持任意新平台通过 **内置智能层零代码开箱接入** 与 **免编译声明式热固化（`<data_dir>/sites/<slug>.json`）**；以 **「确定层业务工具 + 内置极简智能层 `social_browser` + 单二进制 `onboard` 引擎」** 兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.0.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.1.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -16,7 +16,7 @@
 ![Tools](https://img.shields.io/badge/MCP%20tools-10-7c3aed)
 ![Safety](https://img.shields.io/badge/default-read--only-f59e0b)
 
-[English](README_EN.md) · [宗旨](VISION.md) · [路线](ROADMAP.md) · <!-- SITE_NAV_ZH:START -->[小红书](docs/xiaohongshu.md) · [抖音](docs/douyin.md) · [微信视频号](docs/wechat_channels.md) · [B站](docs/bilibili.md) · [X](docs/x.md) · [YouTube](docs/youtube.md) · [Reddit](docs/reddit.md)<!-- SITE_NAV_ZH:END --> · [验收记录](docs/operations.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [运营卡](.agents/skills/ai-social-ops/SKILL.md) · [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)
+[English](README_EN.md) · [宗旨](VISION.md) · [路线](ROADMAP.md) · <!-- SITE_NAV_ZH:START -->[小红书](docs/xiaohongshu.md) · [抖音](docs/douyin.md) · [微信视频号](docs/wechat_channels.md) · [B站](docs/bilibili.md) · [X](docs/x.md) · [YouTube](docs/youtube.md) · [Reddit](docs/reddit.md) · [Facebook](docs/facebook.md)<!-- SITE_NAV_ZH:END --> · [验收记录](docs/operations.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [运营卡](.agents/skills/ai-social-ops/SKILL.md) · [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)
 
 </div>
 
@@ -67,30 +67,30 @@ flowchart LR
 ## 平台能力矩阵
 
 <!-- SITE_TABLE_ZH:START -->
-| 能力 | 小红书 | 抖音 | 微信视频号 | B站 | X | YouTube | Reddit | 新平台（热固化 / 探索态） | 工具入口 |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|---|
-| 渠道 / 账号 / 能力核验 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `social_inspect` |
-| 登录方式 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 跨域扫码 | `social_browser` 窗口登录 | `social_browser` 窗口登录 | `social_browser` 窗口登录 | `social_browser` 登录 | `social_account(qr / status)` |
-| 账号主页与作品概览 | ✅（笔记/收藏/赞） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅（热固化） | `social_account(me)` |
-| 作品列表与详情（支持 `brief`） | ✅ | ✅ | ✅ | ✅（BV 号） | ✅（状态 ID） | ✅（视频 ID） | ✅（`t3_` ID） | ✅（热固化） | `social_posts(list / detail)` |
-| 搜索 | ✅（含筛选面板） | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 热固化 / `social_browser` | `social_search` |
-| 点赞 / 收藏 / 评论 / 回复 | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_interact` |
-| 未读与通知 | ✅（`unread` / `list`） | ⚠️ 首页红点 | ⚠️ 首页红点 | ⚠️ 顶栏未读标 | ⚠️ 侧栏未读标 | ⚠️ 顶栏通知标 | ⚠️ 顶栏收件箱标 | ⚠️ 热固化 / `social_browser` | `social_notifications` |
-| 创作者 / 单篇数据分析 | ✅（7/30 天 + 单篇） | ✅ 单篇指标 | ✅ 单篇指标 | ✅ 单篇 7 项指标 | ✅ 单篇互动/浏览 | ✅ 单篇观看/评论/赞 | ✅ 单篇分值/评论/赞率 | ✅（热固化） | `social_analytics` |
-| 授权发布 | ✅ 图文 / 视频 | ✅ 视频（公开/私密） | ✅ 视频（公开） | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_publish` |
-| 单条安全删除（重载复核） | ✅ | ✅ | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_posts(delete)` |
-| 回执查询 / 事后只读复核 | ✅ 查回执 | ✅ 查回执 + `verify` | ✅ 查回执 + `verify` | — | — | — | — | — | `social_task` |
-| 内置极简智能层（开箱零依赖） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `social_browser` |
-| 外部 CDP 借出（开发者按需） | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | `social_account(cdp / release)` |
+| 能力 | 小红书 | 抖音 | 微信视频号 | B站 | X | YouTube | Reddit | Facebook | 新平台（热固化 / 探索态） | 工具入口 |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|---|
+| 渠道 / 账号 / 能力核验 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `social_inspect` |
+| 登录方式 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 跨域扫码 | `social_browser` 窗口登录 | `social_browser` 窗口登录 | `social_browser` 窗口登录 | `social_browser` 窗口登录 | `social_browser` 登录 | `social_account(qr / status)` |
+| 账号主页与作品概览 | ✅（笔记/收藏/赞） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅（热固化） | `social_account(me)` |
+| 作品列表与详情（支持 `brief`） | ✅ | ✅ | ✅ | ✅（BV 号） | ✅（状态 ID） | ✅（视频 ID） | ✅（`t3_` ID） | ✅（`pfbid` / 帖子 ID） | ✅（热固化） | `social_posts(list / detail)` |
+| 搜索 | ✅（含筛选面板） | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 热固化 / `social_browser` | `social_search` |
+| 点赞 / 收藏 / 评论 / 回复 | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_interact` |
+| 未读与通知 | ✅（`unread` / `list`） | ⚠️ 首页红点 | ⚠️ 首页红点 | ⚠️ 顶栏未读标 | ⚠️ 侧栏未读标 | ⚠️ 顶栏通知标 | ⚠️ 顶栏收件箱标 | ⚠️ 顶栏通知标 | ⚠️ 热固化 / `social_browser` | `social_notifications` |
+| 创作者 / 单篇数据分析 | ✅（7/30 天 + 单篇） | ✅ 单篇指标 | ✅ 单篇指标 | ✅ 单篇 7 项指标 | ✅ 单篇互动/浏览 | ✅ 单篇观看/评论/赞 | ✅ 单篇分值/评论/赞率 | ✅ 单篇心情/评论/分享 | ✅（热固化） | `social_analytics` |
+| 授权发布 | ✅ 图文 / 视频 | ✅ 视频（公开/私密） | ✅ 视频（公开） | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_publish` |
+| 单条安全删除（重载复核） | ✅ | ✅ | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_posts(delete)` |
+| 回执查询 / 事后只读复核 | ✅ 查回执 | ✅ 查回执 + `verify` | ✅ 查回执 + `verify` | — | — | — | — | — | — | `social_task` |
+| 内置极简智能层（开箱零依赖） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `social_browser` |
+| 外部 CDP 借出（开发者按需） | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | `social_account(cdp / release)` |
 <!-- SITE_TABLE_ZH:END -->
 
-> 编辑已发布作品、低频后台设置、页面改版诊断与未覆盖新路径默认直接经内置 `social_browser` 处理，无需安装外部浏览器工具。详细参数见 <!-- SITE_DOCS_ZH:START -->[小红书](docs/xiaohongshu.md)、[抖音](docs/douyin.md)、[微信视频号](docs/wechat_channels.md)、[B站](docs/bilibili.md)、[X](docs/x.md)、[YouTube](docs/youtube.md)、[Reddit](docs/reddit.md)<!-- SITE_DOCS_ZH:END -->。
+> 编辑已发布作品、低频后台设置、页面改版诊断与未覆盖新路径默认直接经内置 `social_browser` 处理，无需安装外部浏览器工具。详细参数见 <!-- SITE_DOCS_ZH:START -->[小红书](docs/xiaohongshu.md)、[抖音](docs/douyin.md)、[微信视频号](docs/wechat_channels.md)、[B站](docs/bilibili.md)、[X](docs/x.md)、[YouTube](docs/youtube.md)、[Reddit](docs/reddit.md)、[Facebook](docs/facebook.md)<!-- SITE_DOCS_ZH:END -->。
 
 ---
 
 ## 快速开始与配置
 
-当前正式版 **v2.0.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.1.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 

@@ -1,5 +1,10 @@
 # 脱敏验证记录
 
+## 2026-12-18 Facebook 内置只读声明式站点接入（v2.1.0）
+
+- **改动**：新增声明式站点包 `sites/facebook/site.json`，自动联动内置注册、域名白名单、`docs/facebook.md` 与能力表，核心引擎 0 侵入。
+- **验证**：`go vet ./...`、`go test -race ./internal/sites ./internal/social ./internal/browser` 与 `ai-social-mcp onboard verify -platform facebook -builtin` 通过；热固化实机：`facebook.inspect` 2.11s、`facebook.list` 4.93s (count=1)、`facebook.unread` 1.59s
+
 只保留可复用结论、适用版本和限制。历史实现查 Git。
 
 ## 2026-12-18 · v2.0.0 20x 新平台适配重构（声明式站点引擎、免编译热固化与单二进制 `onboard` CLI）
