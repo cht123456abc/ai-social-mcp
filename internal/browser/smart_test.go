@@ -92,20 +92,6 @@ func TestValidateSmartURL(t *testing.T) {
 			t.Fatalf("expected blocked (%s, %s), got nil", tc.platform, tc.url)
 		}
 	}
-
-	// Dynamic contract: every built-in platform in social.BuiltinPlatforms must
-	// allow its VerifyHome and reject external domains automatically.
-	for _, meta := range social.BuiltinPlatforms {
-		if err := ValidateSmartURL(meta.Name, meta.VerifyHome, false); err != nil {
-			t.Fatalf("built-in %s verify home %s blocked: %v", meta.Name, meta.VerifyHome, err)
-		}
-		if err := ValidateSmartURL(meta.Name+":alt", meta.VerifyHome, false); err != nil {
-			t.Fatalf("built-in %s:alt verify home %s blocked: %v", meta.Name, meta.VerifyHome, err)
-		}
-		if err := ValidateSmartURL(meta.Name, "https://example.com/", false); err == nil {
-			t.Fatalf("built-in %s unexpectedly allowed https://example.com/", meta.Name)
-		}
-	}
 }
 
 func TestSmartBrowserOfflineWorkflow(t *testing.T) {

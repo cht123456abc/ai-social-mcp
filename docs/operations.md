@@ -1,48 +1,13 @@
 # 脱敏验证记录
 
-## 2026-12-18 · v2.3.2 修复 `go test` 下 `startWarmReaper` 递归拉起测试进程缺陷
-
-- **改动**：[capture.go](../internal/onboard/capture.go) 的 `startWarmReaper` 增加 `testing.Testing()` 与 `.test` 后缀守卫，彻底禁止测试二进制自我递归启动 `_reap`；[e2e_test.go](../internal/onboard/e2e_test.go) 为各热会话子测试补齐 `t.Cleanup` 强制回收，确保失败路径同样 0 进程残留。
-- **验证**：`go vet ./...`、`go test -race -count=1 ./internal/onboard` 全绿，测试结束后实测 `ps` 确认 `ai-social-mcp/.local/tmp/` 下残留测试 Chrome 与 `onboard.test` 均为 0。
-
-## 2026-12-18 · v2.3.1 新平台适配 Agent 行为硬约束与 `NEXT_ACTION` 状态机
-
-- **改动**：在最高优先级 [AGENTS.md](../AGENTS.md) 与 [SKILL.md](../.agents/skills/ai-social-maintenance/SKILL.md) 确立新平台适配 4 条硬约束（首轮零探索、禁改 `.go`/`.js` 围栏、异常走轻量 `flash` 子 Agent 生成配置、`promote -release` 免二次核查）；[capture.go](../internal/onboard/capture.go)、[verify.go](../internal/onboard/verify.go)、[promote.go](../internal/onboard/promote.go) 增加显式 `NEXT_ACTION` 状态机指令；[spec.go](../sites/spec.go) 为 `home` 补齐 `omitempty` 并清理 [sites/instagram/site.json](../sites/instagram/site.json) 空字段。
-- **验证**：`go vet ./...`、`go test -race -count=1 ./sites ./internal/sites ./internal/social ./internal/browser ./internal/onboard`（含 `TestComputeCaptureNextAction` 与 5 原型 E2E）与 `./bin/ai-social-mcp onboard verify -platform instagram -builtin -extra weibo -version 2.3.1` 全项通过。
-
-## 2026-12-18 Instagram 内置只读声明式站点接入（v2.3.0）
-
-- **改动**：新增声明式站点包 `sites/instagram/site.json`，自动联动内置注册、域名白名单、`docs/instagram.md` 与能力表，核心引擎 0 侵入。
-- **验证**：`go vet ./...`、`go test -race ./internal/sites ./internal/social ./internal/browser` 与 `ai-social-mcp onboard verify -platform instagram -builtin` 通过；热固化实机：`instagram.inspect` 1.75s、`instagram.list` 6.28s (count=0)、`instagram.unread` 2.22s
-
-## 2026-12-18 · v2.2.0 极速适配闭环升级（Schema 瘦身 5 倍、`capture/verify` 自诊断闭环、热会话/环境硬修与 5 原型 E2E）
-
-- **改动**：
-  - **约定大于配置与能力门控**：[sites/spec.go](../sites/spec.go) 新增 `Spec.WithDefaults()`（引擎自动补全通用 `/recover`/`/checkpoint`/`/two_step_verification` 验证拦截、captcha iframe、登录/空态正则、默认 `home`/`allowed_domains`/`docs`，新站点 JSON 由 ~155 行压至 ~25–40 行）与纯数据 `posts.api` 列表模式；[internal/creator/driver.go](../internal/creator/driver.go) 与 [internal/sites/compile.go](../internal/sites/compile.go) 按 `HasMetrics()` 自动门控 `get_note_stats`；[internal/sites/runtime.js](../internal/sites/runtime.js) 修复骨架卡片无有效 ID 时提前返回空数组 `[]` 截断轮询的缺陷，并修复 `check_shadow` 仅查 `badge_selector` 漏查 `container` 的问题。
-  - **`capture` / `verify` / `promote` 全链路硬修与自诊断**：[capture.js](../internal/onboard/capture.js) 与 [capture.go](../internal/onboard/capture.go) 升级卡片深度解剖（`text_blocks` / `buttons` / `aria_shape` / `httponly_cookie_names` / 骨架过滤与延迟水合等待）、多标签页登录自动接管、内联 `draft` 与 0.5s 现场 `draft_dry_run` 试跑；[verify.go](../internal/onboard/verify.go) 修复 `closeWarmChrome` / `_reap` 的 `go-rod` 浅拷贝空指针 `SIGSEGV`（改为 PID 追踪 + 等待进程完全退出，杜绝 `SingletonLock` 残留）、新增脱敏字段回显与失败页 `diag` 快照；[promote.go](../internal/onboard/promote.go) 修复 `goEnv()` 与 `env.sh` 对齐（`GOCACHE=.local/cache` + `TMPDIR`/`GOTMPDIR=.local/tmp`），macOS 免前置 `. ./env.sh` 一次通过 `-race`；[SKILL.md](../.agents/skills/ai-social-maintenance/SKILL.md) 内联 25 行极简 Schema 速查卡与零读源码/零写探针铁律。
-- **离线 5 原型 E2E、失忆子 Agent 盲测与线上实机复验**（`bin/ai-social-mcp` `v2.2.0`，21 MB，3 直接依赖，10 工具）：
-  - 离线：`go vet ./...` 与全仓 `go test -race -count=1 ./...` 全部通过（54s），含 [e2e_test.go](../internal/onboard/e2e_test.go) 5 大真实平台原型（混淆 SPA 懒加载+骨架+`aria-label` 热会话复用、Shadow DOM、HttpOnly Cookie、纯 `posts.api`、无指标与空账号）、`TestCloseWarmChromeClosesWithoutPanic`、`TestCaptureMultiTabLoginDetection`、`TestCaptureVerifyPathsRejectsRecoverAnd2FA` 及 `TestPromoteGoEnvStandaloneWithoutEnvSh`。
-  - 失忆子 Agent 盲测（隔离陌生 Mock 站 `mockpulse`，含混淆类名、HttpOnly Cookie、骨架屏与中文 `aria-label` 指标）：**3 轮工具调用 / 46 秒跑通 `HOT_VERIFY PASS`**（`capture 1.68s` + 热复用 `verify 1.84s`），0 读源码、0 写 Python 脚本、峰值上下文 25.8k tokens。
-  - 线上实机（`./bin/ai-social-mcp onboard verify -platform facebook -builtin -extra weibo -version 2.2.0`，37s）：`collision_guard (facebook): PASS`、`version=2.2.0`、`tools=10`、`weibo.inspect`（0s）、`facebook.inspect`（6.88s）、`facebook.me`（1.23s）、`facebook.list`（5.03s，count=1）、`facebook.unread`（1.04s）、`write_guard`、`cdp_default_off`、`social_browser` 截图与 `AI_SOCIAL_CDP=1` 全部通过。
-
-## 2026-12-18 Facebook 内置只读声明式站点接入（v2.1.0）
-
-- **改动**：新增声明式站点包 `sites/facebook/site.json`，自动联动内置注册、域名白名单、`docs/facebook.md` 与能力表，核心引擎 0 侵入。
-- **验证**：`go vet ./...`、`go test -race ./internal/sites ./internal/social ./internal/browser` 与 `ai-social-mcp onboard verify -platform facebook -builtin` 通过；热固化实机：`facebook.inspect` 2.11s、`facebook.list` 4.93s (count=1)、`facebook.unread` 1.59s
-
 只保留可复用结论、适用版本和限制。历史实现查 Git。
 
-## 2026-12-18 · v2.0.0 20x 新平台适配重构（声明式站点引擎、免编译热固化与单二进制 `onboard` CLI）
+## 2026-12-18 · v2.4.0 架构回退至 v1.8.0 极简直写驱动架构
 
-- **架构重构（强化轻量化 · 自我进化 · 高扩展性）**：
-  - **声明式站点引擎与单一注册表**：新增零内部依赖根包 [sites/](../sites/)（`//go:embed */site.json`）与通用编译运行时 [internal/sites/runtime.js](../internal/sites/runtime.js) / [compile.go](../internal/sites/compile.go)；将 B站、X、YouTube、Reddit 全部迁为纯声明式 `sites/<slug>/site.json` 并删除 4 个重复 Go 驱动包；[types.go](../internal/social/types.go) `BuiltinPlatforms`、[app.go](../internal/app/app.go) `platformOpeners` 与 [smart_test.go](../internal/browser/smart_test.go) 域名守卫自动从嵌入式 `sites/` 派生，新增声明式内置平台零手改 Go 注册代码。
-  - **安全热加载与运行时热刷新**：[loader.go](../internal/sites/loader.go) 与 [dispatch.go](../internal/social/dispatch.go) 支持扫描并运行时热加载 `<data_dir>/sites/<slug>.json`（`DisallowUnknownFields` 严禁任意 JS、禁止覆盖内置平台、强制 `https://` 与域名白名单、永远只读），无需重编二进制或重启 MCP 即可将新平台热固化为确定层只读驱动。
-  - **单二进制 `ai-social-mcp onboard`（`capture` / `verify` / `promote` / `sitegen`）**：零新增第三方依赖（仍为 3 直接依赖、10 个共享 MCP 工具、21 MB 单二进制），`capture` 支持登录页与首页解耦、单趟 Shadow DOM 与通用重复卡片脱敏采样、自动生成 `draft_spec.json` 并保持热 Chrome 会话供 `verify` 复用（含自动 `_reap` 兜底释放）；`promote` 单条命令完成入仓、`sitegen` 确定性文档/能力表/版本同步、共享 Chrome `-race`、增量重编、实机复验与 Git 发版。
-  - **共享无头 Chrome 测试池与 3 轮维护卡**：[testpool.go](../internal/browser/testpool.go) 为并行离线契约测试提供单 Chrome 进程 + 隐身 `BrowserContext` 隔离（`internal/sites` `-race` 仅 **2.2s**、`internal/onboard` `-race` 仅 **2.1s**）；[VISION.md](../VISION.md) 与 [维护卡](../.agents/skills/ai-social-maintenance/SKILL.md) 升级为三态极速目标（热固化纯工程 ≤30s / 内置发版纯工程 ≤60s / ≤3 轮 / ≤100k tokens）。
-- **全仓离线回归与线上双平台实机复验**（`bin/ai-social-mcp` `v2.0.0`，21 MB，10 工具）：
-  - 离线：`go vet ./...` 与全量 `go test -race -count=1 ./...` 全部通过（32s，含 `internal/sites` 热加载/热刷新/安全守卫测试、`internal/onboard` Shadow DOM 与 PII 脱敏测试、4 个声明式内置平台全量工作流回归）。
-  - 线上（`./bin/ai-social-mcp onboard verify -platform reddit -builtin -extra weibo -version 2.0.0`，18s）：`collision_guard (reddit): PASS`、`version=2.0.0`、`tools=10`、`weibo.inspect`（0s）、`reddit.inspect`（3.48s，`logged_in=true`、`writes=false`、`caps=14`）、`reddit.me`（1.08s）、`reddit.list`（3.97s）、`reddit.unread`（5.16s）、`write_guard`、`cdp_default_off`、`social_browser` 截图与 `AI_SOCIAL_CDP=1` 全部通过。
-  - 线上热验证（`./bin/ai-social-mcp onboard verify -platform youtube`，22s）：`youtube.inspect`、`youtube.me`、`youtube.list`、`youtube.unread`、`write_guard`、`cdp_default_off` 与 `social_browser` 全部通过。
+- **回退范围**：保留 `v2.0.0–v2.3.2` 提交历史不强推，将代码库完整恢复至 `v1.8.0` 极简直写驱动架构（移除 `internal/onboard/`、`internal/sites/`、`sites/` 及声明式运行时引擎，保留小红书/抖音/微信视频号/B站/X/YouTube/Reddit 七平台直写驱动与 `AI_SOCIAL_EXTRA_PLATFORMS` 零代码扩展，同步递增版本至 `2.4.0` 并清理本地 `.local/data/sites/` 残留）。
+- **离线回归与入口复验**（`bin/ai-social-mcp` `v2.4.0`，18 MB，10 工具）：
+  - `go vet ./...` 与全量 `go test -race -count=1 ./...` 全部通过（33s）。
+  - stdio 实测 `initialize` 返回 `version=2.4.0`、`tools/list` 返回 10 个共享工具。
 
 ## 2026-12-18 · v1.8.0 Reddit 只读驱动接入
 

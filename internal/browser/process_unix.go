@@ -16,17 +16,6 @@ func processAlive(pid int) bool {
 	return syscall.Kill(pid, 0) == nil
 }
 
-// ProcessAlive reports whether a local OS process with the given PID exists.
-func ProcessAlive(pid int) bool { return processAlive(pid) }
-
-// TerminatePID sends a graceful SIGTERM to a local Chrome process launched by this tool.
-func TerminatePID(pid int) {
-	if pid <= 0 {
-		return
-	}
-	_ = syscall.Kill(pid, syscall.SIGTERM)
-}
-
 func isolatedEnv(dir string) []string {
 	// Keep TMPDIR short (e.g. /tmp) instead of pointing at the deep profile
 	// directory: on Linux, Chromium creates $TMPDIR/.org.chromium.Chromium.XXXXXX/SingletonSocket,

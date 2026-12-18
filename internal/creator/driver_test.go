@@ -1,11 +1,13 @@
 package creator_test
 
 import (
-	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/creator"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/bilibili"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/reddit"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
-	sitespkg "github.com/cht123456abc/ai-social-mcp/internal/sites"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/youtube"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"bytes"
 	"context"
@@ -26,20 +28,6 @@ import (
 )
 
 var sites = map[string]creator.Site{"douyin": douyin.Site(), "wechat_channels": wechat_channels.Site()}
-
-var sharedPool *browser.TestPool
-
-func TestMain(m *testing.M) {
-	pool, err := browser.StartTestPool(os.Getenv("AI_SOCIAL_CHROME"))
-	if err == nil {
-		sharedPool = pool
-	}
-	code := m.Run()
-	if sharedPool != nil {
-		sharedPool.Close()
-	}
-	os.Exit(code)
-}
 
 func TestLocalWorkflow(t *testing.T) {
 	t.Parallel()
@@ -86,7 +74,6 @@ func TestLocalWorkflow(t *testing.T) {
 			defer srv.Close()
 			site.Origin = srv.URL
 			d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-	sharedPool.Attach(d.Session)
 
 			s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{platform: d})
 			if err != nil {
@@ -275,14 +262,10 @@ func TestBilibiliWorkflow(t *testing.T) {
 	}))
 	defer memberSrv.Close()
 
-	site, ok := sitespkg.BuiltinSite("bilibili")
-	if !ok {
-		t.Fatal("missing built-in bilibili declarative site")
-	}
+	site := bilibili.Site()
 	site.Origin = memberSrv.URL
 	site.LoginOrigin = passportSrv.URL
 	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-	sharedPool.Attach(d.Session)
 
 	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"bilibili": d})
 	if err != nil {
@@ -407,7 +390,6 @@ func runReadOnlySiteContract(t *testing.T, cfg readOnlyContract) {
 	site.Origin = cfg.ServerURL
 	site.LoginOrigin = cfg.ServerURL
 	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-	sharedPool.Attach(d.Session)
 
 	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{platform: d})
 	if err != nil {
@@ -598,12 +580,8 @@ func TestXWorkflow(t *testing.T) {
 	}))
 	defer xSrv.Close()
 
-	xSite, ok := sitespkg.BuiltinSite("x")
-	if !ok {
-		t.Fatal("missing built-in x declarative site")
-	}
 	runReadOnlySiteContract(t, readOnlyContract{
-		Site:            xSite,
+		Site:            x.Site(),
 		State:           &state,
 		UnreadCount:     &unreadCount,
 		ServerURL:       xSrv.URL,
@@ -696,12 +674,8 @@ func TestYouTubeReadOnlyWorkflow(t *testing.T) {
 	}))
 	defer ytSrv.Close()
 
-	ytSite, ok := sitespkg.BuiltinSite("youtube")
-	if !ok {
-		t.Fatal("missing built-in youtube declarative site")
-	}
 	runReadOnlySiteContract(t, readOnlyContract{
-		Site:            ytSite,
+		Site:            youtube.Site(),
 		State:           &state,
 		UnreadCount:     &unreadCount,
 		ServerURL:       ytSrv.URL,
@@ -796,12 +770,8 @@ func TestRedditReadOnlyWorkflow(t *testing.T) {
 	}))
 	defer redditSrv.Close()
 
-	redditSite, ok := sitespkg.BuiltinSite("reddit")
-	if !ok {
-		t.Fatal("missing built-in reddit declarative site")
-	}
 	runReadOnlySiteContract(t, readOnlyContract{
-		Site:            redditSite,
+		Site:            reddit.Site(),
 		State:           &state,
 		UnreadCount:     &unreadCount,
 		ServerURL:       redditSrv.URL,

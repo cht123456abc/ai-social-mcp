@@ -27,7 +27,6 @@ const DefaultCDPLease = 15 * time.Minute
 type CDPInfo struct {
 	CDPURL       string
 	WSURL        string
-	PID          int
 	Headed       bool
 	External     bool
 	LeaseSeconds int
@@ -41,11 +40,9 @@ type Session struct {
 	SmartPage                          *rod.Page
 	TTL                                time.Duration
 	AllowLoopbackSmartURL              bool
-	Incognito                          bool
 	OnStop                             func()
 	OnCDP                              func()
 	launcher                           *launcher.Launcher
-	incognito                          *rod.Browser
 	disconnect                         context.CancelFunc
 	wsURL                              string
 	headed                             bool
@@ -176,9 +173,6 @@ func (d *Session) Stop() {
 		if d.Page != nil {
 			_ = d.Page.Timeout(2 * time.Second).Close()
 		}
-		if d.incognito != nil {
-			_ = d.incognito.Timeout(2 * time.Second).Close()
-		}
 		if d.disconnect != nil {
 			d.disconnect()
 		}
@@ -196,7 +190,6 @@ func (d *Session) Stop() {
 	d.Page = nil
 	d.SmartPage = nil
 	d.launcher = nil
-	d.incognito = nil
 	d.disconnect = nil
 	d.wsURL = ""
 	d.headed = false
@@ -273,14 +266,9 @@ func (d *Session) StartCDP(headed bool, lease time.Duration) (CDPInfo, error) {
 	if d.TTL < lease {
 		d.TTL = lease
 	}
-	pid := 0
-	if !d.external && d.launcher != nil {
-		pid = d.launcher.PID()
-	}
 	return CDPInfo{
 		CDPURL:       cdpHTTPURL(d.wsURL),
 		WSURL:        d.wsURL,
-		PID:          pid,
 		Headed:       d.headed,
 		External:     d.external,
 		LeaseSeconds: int(lease.Seconds()),
@@ -322,26 +310,12 @@ func (d *Session) ensureStarted(headed, forceMode bool) error {
 			cancel()
 			return err
 		}
-		targetBrowser := b
-		var inc *rod.Browser
-		if d.Incognito {
-			inc, err = b.Incognito()
-			if err != nil {
-				cancel()
-				return err
-			}
-			targetBrowser = inc
-		}
-		p, err := d.newPage(targetBrowser)
+		p, err := d.newPage(b)
 		if err != nil {
-			if inc != nil {
-				_ = inc.Timeout(2 * time.Second).Close()
-			}
 			cancel()
 			return err
 		}
-		d.Browser = targetBrowser
-		d.incognito = inc
+		d.Browser = b
 		d.Page = p
 		d.disconnect = cancel
 		d.wsURL = wsURL

@@ -29,19 +29,6 @@ func processAlive(pid int) bool {
 	return code == winStillActive
 }
 
-// ProcessAlive reports whether a local OS process with the given PID exists.
-func ProcessAlive(pid int) bool { return processAlive(pid) }
-
-// TerminatePID terminates a local Chrome process launched by this tool.
-func TerminatePID(pid int) {
-	if pid <= 0 {
-		return
-	}
-	if p, err := os.FindProcess(pid); err == nil {
-		_ = p.Kill()
-	}
-}
-
 func isolatedEnv(dir string) []string {
 	tmp := filepath.Join(dir, "tmp")
 	_ = os.MkdirAll(tmp, 0700)
