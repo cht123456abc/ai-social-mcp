@@ -2,6 +2,16 @@
 
 只保留可复用结论、适用版本和限制。历史实现查 Git。
 
+## 2026-12-18 · v1.6.0 X (Twitter) 平台两阶段接入与探路工具国际化修复
+
+- **两阶段平滑接入实证**：
+  - **阶段一探路与工具修复**：首次用 `platform-probe` 探路 `https://x.com/home` 暴露出无头模式未剥离 `HeadlessChrome/` UA 导致 Cloudflare 403，以及中文限定登录正则/根路径重定向误判；同步修复 [probe.go](../cmd/platform-probe/probe.go) 与 [probe.js](../cmd/platform-probe/probe.js)（自动清洗无头 UA、支持根路径跳回与 `data-testid` 脱敏采集），随后以 `-headed` 完成隔离目录登录并提取脱敏 DOM 线索。
+  - **引擎通用扩展（`internal/creator` + `internal/browser`）**：新增可选 `LoginAdvice` 与按 `QRSelector` 决定是否声明 `get_login_qrcode`（无扫码登录平台明确返回 `unsupported`）；支持 `List: "/{handle}"` 动态主页路径解析；[process_unix.go](../internal/browser/process_unix.go) 透传标准代理环境变量以兼容 Linux 代理环境；[smart_url.go](../internal/browser/smart_url.go) 为 `x` 配置官方域名白名单（`x.com`/`twitter.com`/`twimg.com`/`t.co`）。
+  - **阶段二（内置 `x-rod` 驱动）**：新建 `internal/platforms/x`（[driver.go](../internal/platforms/x/driver.go) 76 行 + [posts.js](../internal/platforms/x/posts.js) 59 行，共 135 行），保持 **10 个共享工具、3 个直接依赖、18 MB 单二进制**不变；覆盖身份核验（`twid` + `AppTabBar_Profile_Link` + `SideNav_AccountSwitcher_Button`）、空主页与发帖主页解析（置顶重复 ID 去重、纯媒体帖兜底标题、滚动计数首值提取、跳过无状态链接推广卡）与侧栏未读标，登录与写入动作统一交内置 `social_browser`。
+- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.6.0`，18 MB，10 工具）：
+  - 离线：`go vet ./...` 与 `go test -race -count=1 ./internal/creator ./internal/app ./internal/browser ./internal/social ./cmd/platform-probe`（含 `TestXWorkflow`、域名白名单、多模式与冲突拦截）全部通过。
+  - 线上（`go run ./cmd/platform-probe verify -platform x -extra weibo`）：`collision_guard (x): PASS`、`version=1.6.0`、`tools=10`、`weibo.inspect`（0s）、`x.inspect`（3.17s，`source=x-rod`、`logged_in=true`、`writes=false`、`has_handle=true`、`has_nickname=true`、`caps=14`）、`x.me`（0.61s）、`x.list`（5.53s，0 帖空主页正常返回 `count=0`）、`x.unread`（1.21s）、`x.write_guard`（`unsupported`/`not_sent`）、`x.cdp_default_off`（`permission`）、`social_browser` 实机 `open`（2.37s）/`screenshot`（0.08s，`attached=true`、`bytes=48325`）/`close`（0.01s）、`x.release`（0.11s）与 `AI_SOCIAL_CDP=1` 借出校验（0.40s）全部通过。
+
 ## 2026-12-18 · v1.5.1 修复 Linux 深路径下 Chrome `SingletonSocket` 超过 108 字节限制
 
 - **根因与修复**：[process_unix.go](../internal/browser/process_unix.go) 原将 `TMPDIR` 指向隔离 Profile 目录，在 Linux 上当 Profile 路径超过 ~60 字符时，Chromium 创建的 `$TMPDIR/.org.chromium.Chromium.XXXXXX/SingletonSocket` 超过 Unix `sun_path`（108 字节）上限导致启动失败；改为保持短 `TMPDIR`（超 40 字节回落 `/tmp`），`HOME`/`XDG_*` 仍保持目录隔离，并在 [session_test.go](../internal/browser/session_test.go) 补回归断言。

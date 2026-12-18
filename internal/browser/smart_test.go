@@ -26,6 +26,9 @@ func TestValidateSmartURL(t *testing.T) {
 		{"bilibili", "https://member.bilibili.com/platform/home"},
 		{"bilibili:alt", "https://passport.bilibili.com/login"},
 		{"bilibili", "https://passport.bilibili.com/login"},
+		{"x", "https://x.com/home"},
+		{"x", "https://twitter.com/i/flow/login"},
+		{"x:alt", "https://pro.x.com/"},
 		{"weibo", "https://creator.weibo.com/home"},
 		{"x_new", "https://x.com/home"},
 	}
@@ -48,6 +51,9 @@ func TestValidateSmartURL(t *testing.T) {
 		{"bilibili:alt", "https://douyin.com/"},
 		{"douyin", "https://member.bilibili.com/"},
 		{"wechat_channels", "https://example.org/"},
+		{"x", "https://example.com/"},
+		{"x:alt", "https://bilibili.com/"},
+		{"x", "https://evilx.com/home"},
 		// Scheme / credential / SSRF violations on extra platforms
 		{"weibo", "file:///etc/passwd"},
 		{"weibo", "javascript:alert(1)"},

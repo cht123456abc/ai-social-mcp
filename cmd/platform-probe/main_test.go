@@ -92,7 +92,7 @@ func TestProbeJSOfflineSanitization(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess.Page.MustWaitLoad()
-	snap, err := evalLoginSnapshot(sess.Page, memberSrv.URL, "")
+	snap, err := evalLoginSnapshot(sess.Page, memberSrv.URL, "/platform/home", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,11 +105,11 @@ func TestProbeJSOfflineSanitization(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess.Page.MustWaitLoad()
-	snap, err = evalLoginSnapshot(sess.Page, memberSrv.URL, "")
+	snap, err = evalLoginSnapshot(sess.Page, memberSrv.URL, "/platform/home", "")
 	if err != nil || !snap.LoggedIn {
 		t.Fatalf("expected logged_in=true, got snap=%+v err=%v", snap, err)
 	}
-	home, err := evalProbePhase(sess.Page, "home", memberSrv.URL, "")
+	home, err := evalProbePhase(sess.Page, "home", memberSrv.URL, "/platform/home", "")
 	if err != nil || home["pathname"] != "/platform/home" {
 		t.Fatalf("unexpected home probe: %+v err=%v", home, err)
 	}
@@ -127,7 +127,7 @@ func TestProbeJSOfflineSanitization(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess.Page.MustWaitLoad()
-	lst, err := evalProbePhase(sess.Page, "list", memberSrv.URL, "")
+	lst, err := evalProbePhase(sess.Page, "list", memberSrv.URL, "/platform/home", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestProbeJSOfflineSanitization(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess.Page.MustWaitLoad()
-	up, err := evalProbePhase(sess.Page, "upload", memberSrv.URL, "")
+	up, err := evalProbePhase(sess.Page, "upload", memberSrv.URL, "/platform/home", "")
 	if err != nil {
 		t.Fatal(err)
 	}

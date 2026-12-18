@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
 )
 
 //go:embed probe.js
@@ -63,9 +64,9 @@ func parseOrigin(raw string) (string, error) {
 	return u.Scheme + "://" + u.Host, nil
 }
 
-func evalProbePhase(page *rod.Page, phase, homeOrigin, cookieName string) (map[string]any, error) {
-	script := fmt.Sprintf(`(phase, homeOrigin, cookieName) => { %s; return runProbeJS(phase, homeOrigin, cookieName) }`, probeLib)
-	v, err := page.Timeout(15*time.Second).Eval(script, phase, homeOrigin, cookieName)
+func evalProbePhase(page *rod.Page, phase, homeOrigin, homePath, cookieName string) (map[string]any, error) {
+	script := fmt.Sprintf(`(phase, homeOrigin, homePath, cookieName) => { %s; return runProbeJS(phase, homeOrigin, homePath, cookieName) }`, probeLib)
+	v, err := page.Timeout(15*time.Second).Eval(script, phase, homeOrigin, homePath, cookieName)
 	if err != nil {
 		return nil, err
 	}
@@ -76,9 +77,9 @@ func evalProbePhase(page *rod.Page, phase, homeOrigin, cookieName string) (map[s
 	return out, nil
 }
 
-func evalLoginSnapshot(page *rod.Page, homeOrigin, cookieName string) (loginSnapshot, error) {
-	script := fmt.Sprintf(`(phase, homeOrigin, cookieName) => { %s; return runProbeJS(phase, homeOrigin, cookieName) }`, probeLib)
-	v, err := page.Timeout(10*time.Second).Eval(script, "login", homeOrigin, cookieName)
+func evalLoginSnapshot(page *rod.Page, homeOrigin, homePath, cookieName string) (loginSnapshot, error) {
+	script := fmt.Sprintf(`(phase, homeOrigin, homePath, cookieName) => { %s; return runProbeJS(phase, homeOrigin, homePath, cookieName) }`, probeLib)
+	v, err := page.Timeout(10*time.Second).Eval(script, "login", homeOrigin, homePath, cookieName)
 	if err != nil {
 		return loginSnapshot{}, err
 	}
@@ -145,6 +146,11 @@ func runProbe(args []string) error {
 	homeOrigin, err := parseOrigin(cfg.homeURL)
 	if err != nil {
 		return fmt.Errorf("-home: %w", err)
+	}
+	parsedHome, _ := url.Parse(strings.TrimSpace(cfg.homeURL))
+	homePath := parsedHome.Path
+	if homePath == "" {
+		homePath = "/"
 	}
 	for _, u := range []string{cfg.listURL, cfg.uploadURL} {
 		if u != "" {
@@ -223,26 +229,35 @@ func runProbe(args []string) error {
 	if err := browser.Connect(); err != nil {
 		return fmt.Errorf("cdp connect: %w", err)
 	}
-	page, err := browser.Page(protoTargetURL(cfg.homeURL))
+	page, err := browser.Page(proto.TargetCreateTarget{})
 	if err != nil {
-		return fmt.Errorf("open home: %w", err)
+		return fmt.Errorf("create tab: %w", err)
 	}
 	defer page.Close()
+	if ver, err := browser.Version(); err == nil && strings.Contains(ver.UserAgent, "HeadlessChrome/") {
+		_ = page.SetUserAgent(&proto.NetworkSetUserAgentOverride{
+			UserAgent:      strings.ReplaceAll(ver.UserAgent, "HeadlessChrome/", "Chrome/"),
+			AcceptLanguage: "zh-CN,zh;q=0.9,en;q=0.8",
+		})
+	}
+	if err := page.Timeout(30 * time.Second).Navigate(cfg.homeURL); err != nil {
+		return fmt.Errorf("open home: %w", err)
+	}
 
 	// Always settle before checking login state so initial 302 redirects finish first.
 	time.Sleep(cfg.settle)
-	snap, err := evalLoginSnapshot(page, homeOrigin, cfg.cookieName)
+	snap, err := evalLoginSnapshot(page, homeOrigin, homePath, cfg.cookieName)
 	if err != nil {
 		return fmt.Errorf("inspect login: %w", err)
 	}
 	report.Login = snap
 
 	if !snap.LoggedIn && cfg.headed && cfg.loginTimeout > 0 {
-		fmt.Fprintf(os.Stderr, "WAITING_LOGIN: scan QR in opened window (timeout %s)...\n", cfg.loginTimeout)
+		fmt.Fprintf(os.Stderr, "WAITING_LOGIN: complete login in opened window (timeout %s)...\n", cfg.loginTimeout)
 		deadline := time.Now().Add(cfg.loginTimeout)
 		for time.Now().Before(deadline) && ctx.Err() == nil {
 			time.Sleep(1 * time.Second)
-			cur, err := evalLoginSnapshot(page, homeOrigin, cfg.cookieName)
+			cur, err := evalLoginSnapshot(page, homeOrigin, homePath, cfg.cookieName)
 			if err == nil && cur.LoggedIn {
 				snap = cur
 				time.Sleep(cfg.settle)
@@ -253,14 +268,14 @@ func runProbe(args []string) error {
 	}
 
 	if snap.LoggedIn {
-		if home, err := evalProbePhase(page, "home", homeOrigin, cfg.cookieName); err == nil {
+		if home, err := evalProbePhase(page, "home", homeOrigin, homePath, cfg.cookieName); err == nil {
 			report.Home = home
 		}
 		report.APIShapes = evalAPIShapes(page, cfg.apiURLs)
 		if cfg.listURL != "" {
 			if page.Timeout(15*time.Second).Navigate(cfg.listURL) == nil {
 				time.Sleep(cfg.settle)
-				if lst, err := evalProbePhase(page, "list", homeOrigin, cfg.cookieName); err == nil {
+				if lst, err := evalProbePhase(page, "list", homeOrigin, homePath, cfg.cookieName); err == nil {
 					report.List = lst
 				}
 			}
@@ -268,7 +283,7 @@ func runProbe(args []string) error {
 		if cfg.uploadURL != "" {
 			if page.Timeout(15*time.Second).Navigate(cfg.uploadURL) == nil {
 				time.Sleep(cfg.settle)
-				if up, err := evalProbePhase(page, "upload", homeOrigin, cfg.cookieName); err == nil {
+				if up, err := evalProbePhase(page, "upload", homeOrigin, homePath, cfg.cookieName); err == nil {
 					report.Upload = up
 				}
 			}

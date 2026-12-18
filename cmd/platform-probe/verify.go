@@ -54,6 +54,7 @@ func runVerify(args []string) error {
 		"AI_SOCIAL_DOUYIN_WRITES=0",
 		"AI_SOCIAL_CHANNELS_WRITES=0",
 		"AI_SOCIAL_BILIBILI_WRITES=0",
+		"AI_SOCIAL_X_WRITES=0",
 	}
 	if extra != "" {
 		overrides = append(overrides, "AI_SOCIAL_EXTRA_PLATFORMS="+extra)
@@ -312,6 +313,8 @@ func platformVerifyHome(platform string) string {
 		return "https://channels.weixin.qq.com/platform"
 	case "bilibili":
 		return "https://member.bilibili.com/platform/home"
+	case "x":
+		return "https://x.com/home"
 	default:
 		return ""
 	}

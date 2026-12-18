@@ -11,7 +11,7 @@ import (
 const Inspect = "inspect"
 
 // Platforms lists the built-in platform identifiers supported by the service.
-var Platforms = []string{"xiaohongshu", "douyin", "wechat_channels", "bilibili"}
+var Platforms = []string{"xiaohongshu", "douyin", "wechat_channels", "bilibili", "x"}
 
 type Target struct {
 	Platform string `json:"platform" jsonschema:"platform or platform:profile (e.g. xiaohongshu, xiaohongshu:work)"`

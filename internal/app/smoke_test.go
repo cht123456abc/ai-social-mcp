@@ -22,6 +22,7 @@ func cleanEnv(overrides ...string) []string {
 			strings.HasPrefix(entry, "AI_SOCIAL_DOUYIN_") ||
 			strings.HasPrefix(entry, "AI_SOCIAL_CHANNELS_") ||
 			strings.HasPrefix(entry, "AI_SOCIAL_BILIBILI_") ||
+			strings.HasPrefix(entry, "AI_SOCIAL_X_") ||
 			strings.HasPrefix(entry, "AI_SOCIAL_EXTRA_PLATFORMS=") ||
 			strings.HasPrefix(entry, "AI_SOCIAL_CDP=") ||
 			strings.HasPrefix(entry, "AI_SOCIAL_DATA_DIR=") ||
@@ -49,7 +50,7 @@ func TestStdio(t *testing.T) {
 		t.Fatalf("build: %v %s", err, out)
 	}
 	cmd := exec.CommandContext(ctx, bin)
-	cmd.Env = cleanEnv("AI_SOCIAL_DATA_DIR="+dataDir, "AI_SOCIAL_FULL_TEXT=0", "AI_SOCIAL_DOUYIN_MODE=off", "AI_SOCIAL_CHANNELS_MODE=off", "AI_SOCIAL_XHS_MODE=off", "AI_SOCIAL_BILIBILI_MODE=off")
+	cmd.Env = cleanEnv("AI_SOCIAL_DATA_DIR="+dataDir, "AI_SOCIAL_FULL_TEXT=0", "AI_SOCIAL_DOUYIN_MODE=off", "AI_SOCIAL_CHANNELS_MODE=off", "AI_SOCIAL_XHS_MODE=off", "AI_SOCIAL_BILIBILI_MODE=off", "AI_SOCIAL_X_MODE=off")
 	cmd.Stderr = os.Stderr
 	checkTools(t, ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if _, err := os.Stat(filepath.Join(dataDir, "tasks.sqlite")); err != nil {
@@ -65,6 +66,7 @@ func TestStdio(t *testing.T) {
 			"douyin":          "douyin-rod",
 			"wechat_channels": "wechat_channels-rod",
 			"bilibili":        "bilibili-rod",
+			"x":               "x-rod",
 		})
 	})
 
@@ -79,7 +81,7 @@ func TestStdio(t *testing.T) {
 
 	t.Run("extra_cdp_platform", func(t *testing.T) {
 		extraCmd := exec.CommandContext(ctx, bin)
-		extraCmd.Env = cleanEnv("AI_SOCIAL_DATA_DIR="+dataDir, "AI_SOCIAL_FULL_TEXT=0", "AI_SOCIAL_XHS_MODE=off", "AI_SOCIAL_DOUYIN_MODE=off", "AI_SOCIAL_CHANNELS_MODE=off", "AI_SOCIAL_BILIBILI_MODE=off", "AI_SOCIAL_EXTRA_PLATFORMS=weibo")
+		extraCmd.Env = cleanEnv("AI_SOCIAL_DATA_DIR="+dataDir, "AI_SOCIAL_FULL_TEXT=0", "AI_SOCIAL_XHS_MODE=off", "AI_SOCIAL_DOUYIN_MODE=off", "AI_SOCIAL_CHANNELS_MODE=off", "AI_SOCIAL_BILIBILI_MODE=off", "AI_SOCIAL_X_MODE=off", "AI_SOCIAL_EXTRA_PLATFORMS=weibo")
 		extraCmd.Stderr = os.Stderr
 		client := mcp.NewClient(&mcp.Implementation{Name: "extra-cdp-smoke", Version: "1"}, nil)
 		cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: extraCmd}, nil)
@@ -119,7 +121,7 @@ func TestStdio(t *testing.T) {
 	})
 
 	t.Run("invalid_mode_fails", func(t *testing.T) {
-		for _, envKey := range []string{"AI_SOCIAL_XHS_MODE", "AI_SOCIAL_DOUYIN_MODE", "AI_SOCIAL_CHANNELS_MODE", "AI_SOCIAL_BILIBILI_MODE"} {
+		for _, envKey := range []string{"AI_SOCIAL_XHS_MODE", "AI_SOCIAL_DOUYIN_MODE", "AI_SOCIAL_CHANNELS_MODE", "AI_SOCIAL_BILIBILI_MODE", "AI_SOCIAL_X_MODE"} {
 			badCmd := exec.CommandContext(ctx, bin)
 			badCmd.Env = cleanEnv("AI_SOCIAL_DATA_DIR="+dataDir, envKey+"=invalid")
 			if err := badCmd.Run(); err == nil {
@@ -288,7 +290,7 @@ func checkDefaultModes(t *testing.T, ctx context.Context, transport mcp.Transpor
 			"confirm":  true,
 			"key":      "k-" + platform,
 		})
-		if platform == "bilibili" {
+		if platform == "bilibili" || platform == "x" {
 			if del.Code != "unsupported" || del.Stage != "capability" || del.Submission != "not_sent" {
 				t.Fatalf("%s expected unsupported delete, got %+v", platform, del)
 			}

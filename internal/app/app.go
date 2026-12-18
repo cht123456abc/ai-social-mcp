@@ -13,6 +13,7 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/bilibili"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/xiaohongshu"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
@@ -30,6 +31,7 @@ var platformSpecs = []platformSpec{
 	{platform: "douyin", prefix: "AI_SOCIAL_DOUYIN", open: douyin.New},
 	{platform: "wechat_channels", prefix: "AI_SOCIAL_CHANNELS", open: wechat_channels.New},
 	{platform: "bilibili", prefix: "AI_SOCIAL_BILIBILI", open: bilibili.New},
+	{platform: "x", prefix: "AI_SOCIAL_X", open: x.New},
 }
 
 // modeEnabled validates *_MODE uniformly across platforms: "" and "rod" enable

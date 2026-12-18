@@ -29,6 +29,11 @@ func isolatedEnv(dir string) []string {
 		"TMPDIR=" + tmp,
 		"PATH=/usr/bin:/bin",
 	}
+	for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"} {
+		if val := os.Getenv(key); val != "" {
+			env = append(env, key+"="+val)
+		}
+	}
 	if runtime.GOOS == "linux" {
 		env = append(env,
 			"XDG_CONFIG_HOME="+filepath.Join(dir, ".config"),

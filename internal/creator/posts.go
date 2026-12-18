@@ -15,9 +15,25 @@ type post struct {
 	Metrics                                  map[string]string
 }
 
+func (d *Driver) resolveListPath() string {
+	if !strings.Contains(d.List, "{handle}") {
+		return d.List
+	}
+	handle, _ := d.status.Data["handle"].(string)
+	handle = strings.TrimPrefix(strings.TrimSpace(handle), "@")
+	if handle == "" {
+		return ""
+	}
+	return strings.ReplaceAll(d.List, "{handle}", handle)
+}
+
 func (d *Driver) list(ctx context.Context, account string) ([]post, social.Result) {
+	listPath := d.resolveListPath()
+	if listPath == "" {
+		return nil, social.Fail("identity_unknown", "account", "未读取到账号句柄，无法定位作品页。")
+	}
 	p := d.Page.Context(ctx).Timeout(18 * time.Second)
-	if p.Navigate(d.Origin+d.List) != nil {
+	if p.Navigate(d.Origin+listPath) != nil {
 		return nil, social.PageError()
 	}
 	for p.GetContext().Err() == nil {
@@ -27,7 +43,7 @@ func (d *Driver) list(ctx context.Context, account string) ([]post, social.Resul
 		case browser.RouteLogin:
 			return nil, social.Fail("login_required", "account", "登录已失效，请重新登录。")
 		}
-		v, err := p.Eval(d.Read, d.Origin, d.List)
+		v, err := p.Eval(d.Read, d.Origin, listPath)
 		var rows []post
 		if err != nil || v.Value.Unmarshal(&rows) != nil || rows == nil {
 			time.Sleep(350 * time.Millisecond)

@@ -63,7 +63,7 @@ func server(s *social.Service) *mcp.Server {
 	register(srv, "social_inspect", "查渠道、账号、能力。", func(ctx context.Context, v social.Target) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform}, Op: social.Inspect})
 	})
-	register(srv, "social_search", "最多五条。抖音、视频号与B站仅搜索本人当前页标题。", func(ctx context.Context, v social.Search) social.Result {
+	register(srv, "social_search", "最多五条。抖音、视频号、B站与X仅搜索本人当前页标题。", func(ctx context.Context, v social.Search) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account}, Op: "search_feeds", Keyword: v.Keyword, Filters: v.Filters})
 	})
 	register(srv, "social_publish", "授权发布。抖音 video 公开可见或仅自己可见，视频号 video 仅接受公开可见。小红书 images 或 video。", func(ctx context.Context, v social.PublishRequest) social.Result {
@@ -87,7 +87,7 @@ func registerActions(srv *mcp.Server, s *social.Service) {
 	register(srv, "social_browser", "内置极简智能层（独立标签页，复用平台登录态，零外部依赖）：open(url,可选headed)/snapshot/screenshot(会话内展示截图)/act(kind=click/type/press/scroll/select/upload)/wait/close。upload 必传 confirm=true 且限 .local/data/media；任何会修改/发布/删除平台内容的交互前须先取得用户当次明确授权。", func(ctx context.Context, v social.BrowserArgs) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: v.Scope, Op: social.Action("browser", v.Action), Browser: v.Browser})
 	})
-	register(srv, "social_posts", "list/detail(可 brief)/delete。delete 必传 feed_id 与完整 title（B站写入与四平台编辑走 social_browser）。", func(ctx context.Context, v social.PostsArgs) social.Result {
+	register(srv, "social_posts", "list/detail(可 brief)/delete。delete 必传 feed_id 与完整 title（B站/X 写入与各平台编辑走 social_browser）。", func(ctx context.Context, v social.PostsArgs) social.Result {
 		c := social.Command{Scope: v.Scope, Op: social.Action("posts", v.Action), Feed: v.Feed, Limit: v.Limit, Brief: v.Brief}
 		if v.Action == "delete" {
 			c.Patch = &v.Edit
@@ -99,7 +99,7 @@ func registerActions(srv *mcp.Server, s *social.Service) {
 	register(srv, "social_interact", "like/favorite/comment/reply。", func(ctx context.Context, v social.InteractArgs) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: v.Scope, Op: social.Action("interact", v.Action), Feed: v.Feed, User: v.User, Interaction: v.Interaction})
 	})
-	register(srv, "social_notifications", "抖音、视频号与B站 unread 仅红点。小红书 unread/list（list 清未读，tab=mentions/likes/connections）。", func(ctx context.Context, v social.NoticeArgs) social.Result {
+	register(srv, "social_notifications", "抖音、视频号、B站与X unread 仅未读标记。小红书 unread/list（list 清未读，tab=mentions/likes/connections）。", func(ctx context.Context, v social.NoticeArgs) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: v.Scope, Op: social.Action("notifications", v.Action), Tab: v.Tab, Limit: v.Limit})
 	})
 	register(srv, "social_analytics", "note 用 note_id。小红书另支持 creator 7/30 天。", func(ctx context.Context, v social.AnalyticsArgs) social.Result {

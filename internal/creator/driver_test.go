@@ -5,6 +5,7 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/bilibili"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"bytes"
 	"context"
@@ -352,6 +353,184 @@ func TestBilibiliWorkflow(t *testing.T) {
 	again := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "bilibili"}, Op: social.Inspect})
 	if again.Account != ins.Account {
 		t.Fatalf("expected same account after release, got %+v", again)
+	}
+}
+
+func TestXWorkflow(t *testing.T) {
+	root := t.TempDir()
+	var state atomic.Int32 // 0=logged_out, 1=verify, 2=logged_in_empty, 3=logged_in_posts
+	var unreadCount atomic.Int32
+	unreadCount.Store(3)
+
+	xSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		cur := state.Load()
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<!doctype html><html><body><div>Sign in to X</div><a href="/i/flow/login" data-testid="loginButton">Log in</a></body></html>`)
+		case "/account/access":
+			fmt.Fprint(w, `<!doctype html><html><body><div>Verify your identity</div></body></html>`)
+		case "/home":
+			if cur == 0 {
+				http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
+				return
+			}
+			if cur == 1 {
+				http.Redirect(w, r, "/account/access", http.StatusFound)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "twid", Value: "u%3D99887766", Path: "/"})
+			notifAria := "Notifications"
+			badge := ""
+			if n := unreadCount.Load(); n > 0 {
+				notifAria = fmt.Sprintf("%d unread items", n)
+				badge = fmt.Sprintf(`<div aria-live="polite" style="width:18px;height:18px">%d</div>`, n)
+			}
+			fmt.Fprintf(w, `<!doctype html><html><body>
+<a data-testid="AppTabBar_Notifications_Link" href="/notifications" aria-label="%s">%s</a>
+<a data-testid="AppTabBar_Profile_Link" href="/TestXHandle">Profile</a>
+<button data-testid="SideNav_AccountSwitcher_Button"><div>Test Display</div><div>@TestXHandle</div></button>
+</body></html>`, notifAria, badge)
+		case "/TestXHandle":
+			if cur == 2 {
+				fmt.Fprint(w, `<!doctype html><html><body>
+<a data-testid="AppTabBar_Profile_Link" href="/TestXHandle">Profile</a>
+<button data-testid="SideNav_AccountSwitcher_Button"><div>Test Display</div><div>@TestXHandle</div></button>
+<div data-testid="primaryColumn">
+  <div data-testid="UserName">Test Display</div>
+  <div>0 帖子</div>
+  <section><div data-testid="cellInnerDiv"><div data-testid="UserCell">Who to follow</div></div></section>
+</div></body></html>`)
+				return
+			}
+			fmt.Fprint(w, `<!doctype html><html><body>
+<a data-testid="AppTabBar_Profile_Link" href="/TestXHandle">Profile</a>
+<button data-testid="SideNav_AccountSwitcher_Button"><div>Test Display</div><div>@TestXHandle</div></button>
+<div data-testid="primaryColumn">
+  <div data-testid="UserName">Test Display</div>
+  <article data-testid="tweet">
+    <a href="/TestXHandle/status/1900000000000000001"><time datetime="2026-12-18T06:00:00.000Z">1h</time></a>
+    <div data-testid="tweetText">Hello X from ai-social-mcp</div>
+    <button data-testid="reply" aria-label="2 Replies. Reply">2</button>
+    <button data-testid="retweet" aria-label="5 Reposts. Repost">5</button>
+    <button data-testid="like" aria-label="1234 Likes. Like"><div>1,234</div><div>1,234</div></button>
+    <a href="/TestXHandle/status/1900000000000000001/analytics" aria-label="8800 views">8.8K</a>
+    <button data-testid="bookmark" aria-label="Bookmark"></button>
+  </article>
+  <article data-testid="tweet">
+    <a href="/TestXHandle/status/1900000000000000001"><time datetime="2026-12-18T06:00:00.000Z">1h</time></a>
+    <div data-testid="tweetText">Duplicate pinned copy should be deduped</div>
+  </article>
+  <article data-testid="tweet">
+    <a href="/TestXHandle/status/1900000000000000002"><time datetime="2026-12-17T12:30:00.000Z">1d</time></a>
+    <div data-testid="tweetPhoto"></div>
+    <button data-testid="reply" aria-label="Reply"></button>
+    <button data-testid="retweet" aria-label="Repost"></button>
+    <button data-testid="like" aria-label="Like"></button>
+  </article>
+  <article data-testid="tweet">
+    <div data-testid="tweetText">Promoted card without status link should be skipped</div>
+  </article>
+</div></body></html>`)
+		}
+	}))
+	defer xSrv.Close()
+
+	site := x.Site()
+	site.Origin = xSrv.URL
+	site.LoginOrigin = xSrv.URL
+	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
+
+	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"x": d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
+	// 1. Logged-out redirect to "/" + QR cleanly unsupported
+	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: social.Inspect})
+	if ins.Code != "" || ins.Data["logged_in"] != false || ins.Data["writes_enabled"] != false || !strings.Contains(ins.Advice, "social_browser") {
+		t.Fatalf("unexpected logged-out inspect: %+v", ins)
+	}
+	if slices.Contains(ins.Capabilities, "get_login_qrcode") {
+		t.Fatalf("x should not advertise get_login_qrcode: %+v", ins.Capabilities)
+	}
+	qr := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: "get_login_qrcode"})
+	if qr.Code != "unsupported" || qr.Stage != "capability" {
+		t.Fatalf("expected unsupported qr for x, got %+v", qr)
+	}
+
+	// 2. Verification challenge route (/account/access)
+	state.Store(1)
+	ver := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: social.Inspect})
+	if ver.Code != "verification" {
+		t.Fatalf("expected verification on /account/access, got %+v", ver)
+	}
+
+	// 3. Logged in with empty profile (0 posts + UserCell recommendations)
+	state.Store(2)
+	ins = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: social.Inspect})
+	if ins.Code != "" || ins.Account == "" || ins.Data["handle"] != "TestXHandle" || ins.Data["nickname"] != "Test Display" || ins.Data["writes_enabled"] != false {
+		t.Fatalf("unexpected logged-in inspect: %+v", ins)
+	}
+	if slices.Contains(ins.Capabilities, "get_login_qrcode") || slices.Contains(ins.Capabilities, "publish_with_video") || slices.Contains(ins.Capabilities, "delete_post") || slices.Contains(ins.Capabilities, "browser_cdp") || !slices.Contains(ins.Capabilities, "browser_open") || len(ins.Capabilities) != 14 {
+		t.Fatalf("unexpected x capabilities: %+v", ins.Capabilities)
+	}
+	emptyLst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "list_feeds"})
+	if emptyLst.Code != "" || len(emptyLst.Items) != 0 || emptyLst.Data["count"] != 0 {
+		t.Fatalf("expected empty list on 0-post profile, got %+v", emptyLst)
+	}
+
+	// 4. Populated profile: dedup pinned copy, media-only fallback title, skip promoted card, detail, search, stats, unread
+	state.Store(3)
+	lst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "list_feeds"})
+	if lst.Code != "" || len(lst.Items) != 2 || lst.Items[0].ID != "1900000000000000001" || lst.Items[1].ID != "1900000000000000002" || lst.Items[1].Title != "[Photo]" {
+		t.Fatalf("unexpected x list: %+v", lst)
+	}
+	srch := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "search_feeds", Keyword: "ai-social-mcp"})
+	if srch.Code != "" || len(srch.Items) != 1 || srch.Items[0].ID != "1900000000000000001" || srch.Data["scope"] != "own_page" {
+		t.Fatalf("unexpected x search: %+v", srch)
+	}
+	det := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "get_feed_detail", Feed: "1900000000000000001"})
+	if det.Code != "" || det.Data["title"] != "Hello X from ai-social-mcp" || det.Data["published"] != "2026-12-18T06:00:00.000Z" || det.Data["visibility"] != "公开可见" {
+		t.Fatalf("unexpected x detail: %+v", det)
+	}
+	stats := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "get_note_stats", Feed: "1900000000000000001"})
+	metrics, _ := stats.Data["metrics"].(map[string]string)
+	if stats.Code != "" || metrics["replies"] != "2" || metrics["reposts"] != "5" || metrics["likes"] != "1,234" || metrics["views"] != "8.8K" {
+		t.Fatalf("unexpected x stats: %+v", stats)
+	}
+	unread := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "get_unread_count"})
+	if unread.Code != "" || unread.Data["has_indicator"] != true {
+		t.Fatalf("expected x unread true, got %+v", unread)
+	}
+	unreadCount.Store(0)
+	unread = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "get_unread_count"})
+	if unread.Code != "" || unread.Data["has_indicator"] != false {
+		t.Fatalf("expected x unread false, got %+v", unread)
+	}
+
+	// 5. Write operations cleanly return unsupported
+	del := s.Invoke(ctx, social.Command{
+		Scope: social.Scope{Platform: "x", Account: ins.Account, Confirm: true, Key: "x-del"},
+		Op:    "delete_post",
+		Feed:  "1900000000000000001",
+		Patch: &social.Edit{Title: "Hello X from ai-social-mcp"},
+	})
+	if del.Code != "unsupported" || del.Stage != "capability" {
+		t.Fatalf("expected unsupported delete_post on x, got %+v", del)
+	}
+
+	// 6. Release & re-inspect
+	rel := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: "release_session"})
+	if rel.Code != "" || rel.Data["released"] != true || d.Browser != nil {
+		t.Fatalf("unexpected x release: %+v", rel)
+	}
+	again := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: social.Inspect})
+	if again.Account != ins.Account {
+		t.Fatalf("expected same x account after release, got %+v", again)
 	}
 }
 

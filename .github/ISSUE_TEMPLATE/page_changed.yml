@@ -15,6 +15,7 @@ body:
         - douyin (抖音)
         - wechat_channels (微信视频号)
         - bilibili (B站)
+        - x (X / Twitter)
         - 其他 (AI_SOCIAL_EXTRA_PLATFORMS)
     validations:
       required: true

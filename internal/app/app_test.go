@@ -47,6 +47,7 @@ func TestLoadDriversModesAndWrites(t *testing.T) {
 		"douyin":          "douyin-rod",
 		"wechat_channels": "wechat_channels-rod",
 		"bilibili":        "bilibili-rod",
+		"x":               "x-rod",
 	}
 
 	t.Run("default_all_enabled_read_only", func(t *testing.T) {
@@ -72,6 +73,7 @@ func TestLoadDriversModesAndWrites(t *testing.T) {
 			"AI_SOCIAL_DOUYIN_MODE":   "rod",
 			"AI_SOCIAL_CHANNELS_MODE": "rod",
 			"AI_SOCIAL_BILIBILI_MODE": "rod",
+			"AI_SOCIAL_X_MODE":        "rod",
 		}))
 		if err != nil {
 			t.Fatal(err)

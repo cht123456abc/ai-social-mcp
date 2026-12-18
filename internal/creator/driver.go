@@ -15,7 +15,7 @@ import (
 type Site struct {
 	Platform, Origin, LoginOrigin, Home, List, Upload                string
 	ProfileSelector, HandlePattern, NameSelector, QRSelector, QRText string
-	QRSwitchSelector, UploadEntryButton                              string
+	QRSwitchSelector, UploadEntryButton, LoginAdvice                 string
 	Identity, Read, Editor, Button, EditPath, Verification           string
 	Notice                                                           string
 	Private                                                          bool
@@ -97,9 +97,12 @@ func (d *Driver) hasWrites() bool {
 
 func (d *Driver) supportedActions() []string {
 	actions := append([]string{
-		"check_login_status", "get_login_qrcode", "release_session", "browser_cdp",
+		"check_login_status", "release_session", "browser_cdp",
 		"get_my_profile", "list_feeds", "get_feed_detail", "search_feeds", "get_note_stats",
 	}, social.BrowserOps()...)
+	if d.QRSelector != "" {
+		actions = append(actions, "get_login_qrcode")
+	}
 	if d.Notice != "" {
 		actions = append(actions, "get_unread_count")
 	}
@@ -225,6 +228,8 @@ func (d *Driver) readIdentity(ctx context.Context, page *rod.Page) social.Result
 		if res.Nickname != "" && len(res.Nickname) <= 128 {
 			r.Data["nickname"] = res.Nickname
 		}
+	} else if d.LoginAdvice != "" {
+		r.Advice = d.LoginAdvice
 	} else {
 		r.Advice = "使用 social_account 的 qr 动作在当前会话扫码。"
 	}
@@ -294,7 +299,11 @@ func (d *Driver) Perform(ctx context.Context, c social.Command) social.Result {
 	case "list_feeds", "get_feed_detail", "search_feeds", "get_note_stats":
 		return d.posts(ctx, c)
 	case "delete_post":
-		return browser.DeletePost(d.Page.Context(ctx), c, d.Origin, d.List, d.Read)
+		listPath := d.resolveListPath()
+		if listPath == "" {
+			return social.Fail("identity_unknown", "account", "未读取到账号句柄，无法定位作品页。")
+		}
+		return browser.DeletePost(d.Page.Context(ctx), c, d.Origin, listPath, d.Read)
 	case "publish_with_video":
 		return d.publish(ctx, c)
 	default:

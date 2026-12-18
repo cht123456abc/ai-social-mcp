@@ -16,6 +16,7 @@ var builtinDomainAllowlist = map[string][]string{
 	"douyin":          {"douyin.com", "iesdouyin.com", "bytedance.com", "oceanengine.com"},
 	"wechat_channels": {"channels.weixin.qq.com", "weixin.qq.com", "qq.com"},
 	"bilibili":        {"bilibili.com", "biligame.com", "hdslb.com"},
+	"x":               {"x.com", "twitter.com", "twimg.com", "t.co"},
 }
 
 var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")

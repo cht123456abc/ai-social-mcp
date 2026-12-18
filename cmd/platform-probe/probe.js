@@ -25,11 +25,13 @@ const inspectIframes = () => [...document.querySelectorAll('iframe')].map(f => {
 })
 
 // phase: "login" | "home" | "list" | "upload"
-const runProbeJS = (phase, homeOrigin, cookieName) => {
+const runProbeJS = (phase, homeOrigin, homePath, cookieName) => {
   const text = document.body?.innerText || ''
-  const hasLoginText = /扫码登录|扫码登陆|扫码使用|扫描二维码|微信扫码|手机号登录|密码登录|短信登录|登录即代表/.test(text)
-  const hasLoginPath = /(^|\/)(login|login\.html|website-login)(\/|$)/i.test(location.pathname)
-  const hasVerify = /安全验证|请完成验证|接收短信验证码/.test(text)
+  const hasLoginWidget = !!document.querySelector('[data-testid="loginButton"],a[href="/login"],a[href="/i/flow/login"]')
+  const hasLoginText = hasLoginWidget || /扫码登录|扫码登陆|扫码使用|扫描二维码|微信扫码|手机号登录|密码登录|短信登录|登录即代表|Sign in to X|Log in to X/.test(text)
+  const hasLoginPath = /(^|\/)(login|login\.html|website-login|i\/flow\/login)(\/|$)/i.test(location.pathname)
+  const bouncedToRoot = !!(homePath && homePath !== '/' && location.pathname === '/')
+  const hasVerify = /安全验证|请完成验证|接收短信验证码|Verify your identity|Are you a robot|Authenticate your account/i.test(text)
   const cookieOK = !cookieName || new RegExp('(?:^|;\\s*)' + cookieName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=[^;]+').test(document.cookie || '')
 
   if (phase === 'login') {
@@ -57,37 +59,44 @@ const runProbeJS = (phase, homeOrigin, cookieName) => {
       pathname: location.pathname,
       cross_origin: location.origin !== homeOrigin,
       has_login_text: hasLoginText,
-      has_login_path: hasLoginPath,
+      has_login_path: hasLoginPath || bouncedToRoot,
       has_verify: hasVerify,
       cookie_ok: cookieOK,
-      logged_in: location.origin === homeOrigin && !hasLoginText && !hasLoginPath && !hasVerify && cookieOK,
+      logged_in: location.origin === homeOrigin && !hasLoginText && !hasLoginPath && !bouncedToRoot && !hasVerify && cookieOK,
       qr_widgets: qrWidgets
     }
   }
 
   if (phase === 'home') {
     const docs = sameOriginDocs()
-    const badges = docs.flatMap(d => [...d.querySelectorAll('[class*="message"],[class*="notice"],[class*="bell"],[class*="notify"],[class*="unread"],[class*="badge"],[class*="dot"],[aria-label*="通知"]')]
+    const badges = docs.flatMap(d => [...d.querySelectorAll('[class*="message"],[class*="notice"],[class*="bell"],[class*="notify"],[class*="unread"],[class*="badge"],[class*="dot"],[aria-label*="通知"],[data-testid*="Notification"],[data-testid*="AccountSwitcher"],[data-testid*="Profile"]')]
       .filter(e => e.getClientRects().length)
-      .slice(0, 15)
+      .slice(0, 20)
       .map(e => ({
         tag: e.tagName,
         cls: typeof e.className === 'string' ? e.className : '',
-        aria: e.getAttribute('aria-label') || '',
+        testid: e.getAttribute('data-testid') || '',
+        aria: maskShape(e.getAttribute('aria-label') || '').slice(0, 40),
         has_num: /^\d+$/.test(maskText(e.innerText)),
         w: Math.round(e.getBoundingClientRect().width),
         h: Math.round(e.getBoundingClientRect().height)
       })))
-    const navs = [...document.querySelectorAll('a[href*="/platform"],a[href*="/creator"],a[href*="manage"],a[href*="upload"],a[href*="post"]')].slice(0, 20).map(a => ({
-      href: maskHref(a.getAttribute('href')),
-      cls: typeof a.className === 'string' ? a.className : '',
-      label: maskText(a.innerText).slice(0, 20)
-    }))
+    const navs = [...document.querySelectorAll('a[href*="/platform"],a[href*="/creator"],a[href*="manage"],a[href*="upload"],a[href*="post"],a[data-testid^="AppTabBar_"]')].slice(0, 20).map(a => {
+      const testid = a.getAttribute('data-testid') || ''
+      const rawHref = a.getAttribute('href') || ''
+      const href = testid === 'AppTabBar_Profile_Link' ? '/HANDLE_MASKED' : maskHref(rawHref)
+      return {
+        href,
+        cls: typeof a.className === 'string' ? a.className : '',
+        testid,
+        label: maskText(a.innerText).slice(0, 20)
+      }
+    })
     return {
       origin: location.origin,
       pathname: location.pathname,
       iframes: inspectIframes(),
-      badge_candidates: badges.slice(0, 15),
+      badge_candidates: badges.slice(0, 20),
       nav_links: navs
     }
   }
@@ -96,7 +105,7 @@ const runProbeJS = (phase, homeOrigin, cookieName) => {
     const docs = sameOriginDocs()
     const out = docs.map((d, idx) => {
       const selectors = [
-        '.article-card', '.post-feed-item', '.note-card',
+        '.article-card', '.post-feed-item', '.note-card', 'article[data-testid="tweet"]',
         'article[class*="card"]', '[class*="work-card"]', '[class*="archive-card"]',
         '[class*="video-card"]', '[class*="content-item"]', '[class*="list-item"]'
       ]
@@ -109,16 +118,23 @@ const runProbeJS = (phase, homeOrigin, cookieName) => {
       const samples = cards.slice(0, 2).map(c => {
         const links = [...c.querySelectorAll('a[href]')].slice(0, 5).map(a => ({
           cls: typeof a.className === 'string' ? a.className : '',
-          href_pattern: maskHref(a.getAttribute('href'))
+          href_pattern: maskHref(a.getAttribute('href')).replace(/\/[^/]+\/status\//, '/HANDLE_MASKED/status/')
         }))
-        const dates = [...c.querySelectorAll('*')].filter(e => !e.children.length)
-          .map(e => ({ cls: typeof e.className === 'string' ? e.className : '', text: maskText(e.innerText) }))
-          .filter(x => /\d{4}[-年/]\d{1,2}[-月/]\d{1,2}/.test(x.text))
-          .slice(0, 3)
-          .map(x => ({ cls: x.cls, shape: maskShape(x.text) }))
-        const metrics = [...c.querySelectorAll('[class*="stat"],[class*="metric"],[class*="data-item"],[class*="count"]')].slice(0, 10).map(m => ({
+        const dates = [
+          ...[...c.querySelectorAll('time[datetime]')].map(t => ({
+            cls: 'time[datetime]',
+            shape: maskShape(t.getAttribute('datetime') || '')
+          })),
+          ...[...c.querySelectorAll('*')].filter(e => !e.children.length)
+            .map(e => ({ cls: typeof e.className === 'string' ? e.className : '', text: maskText(e.innerText) }))
+            .filter(x => /\d{4}[-年/]\d{1,2}[-月/]\d{1,2}/.test(x.text))
+            .map(x => ({ cls: x.cls, shape: maskShape(x.text) }))
+        ].slice(0, 3)
+        const metrics = [...c.querySelectorAll('[class*="stat"],[class*="metric"],[class*="data-item"],[class*="count"],[data-testid="reply"],[data-testid="retweet"],[data-testid="like"],[data-testid="bookmark"],a[href*="/analytics"]')].slice(0, 10).map(m => ({
           cls: typeof m.className === 'string' ? m.className : '',
+          testid: m.getAttribute('data-testid') || '',
           title: m.getAttribute('title') || '',
+          aria_shape: maskShape(m.getAttribute('aria-label') || '').slice(0, 30),
           text_shape: maskShape(m.innerText).slice(0, 20)
         }))
         const actions = [...c.querySelectorAll('button,[role=button],[class*="btn"],[class*="more"],[class*="opr"],[class*="del"]')]
@@ -127,12 +143,14 @@ const runProbeJS = (phase, homeOrigin, cookieName) => {
           .map(b => ({
             tag: b.tagName,
             cls: typeof b.className === 'string' ? b.className : '',
+            testid: b.getAttribute('data-testid') || '',
             label: maskText(b.innerText).slice(0, 16),
-            aria: b.getAttribute('aria-label') || ''
+            aria: maskShape(b.getAttribute('aria-label') || '').slice(0, 30)
           }))
         return {
           tag: c.tagName,
           cls: typeof c.className === 'string' ? c.className : '',
+          testid: c.getAttribute('data-testid') || '',
           links,
           dates,
           metrics,
