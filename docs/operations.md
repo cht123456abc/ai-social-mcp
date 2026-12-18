@@ -2,6 +2,18 @@
 
 只保留可复用结论、适用版本和限制。历史实现查 Git。
 
+## 2026-12-18 · v2.0.0 20x 新平台适配重构（声明式站点引擎、免编译热固化与单二进制 `onboard` CLI）
+
+- **架构重构（强化轻量化 · 自我进化 · 高扩展性）**：
+  - **声明式站点引擎与单一注册表**：新增零内部依赖根包 [sites/](../sites/)（`//go:embed */site.json`）与通用编译运行时 [internal/sites/runtime.js](../internal/sites/runtime.js) / [compile.go](../internal/sites/compile.go)；将 B站、X、YouTube、Reddit 全部迁为纯声明式 `sites/<slug>/site.json` 并删除 4 个重复 Go 驱动包；[types.go](../internal/social/types.go) `BuiltinPlatforms`、[app.go](../internal/app/app.go) `platformOpeners` 与 [smart_test.go](../internal/browser/smart_test.go) 域名守卫自动从嵌入式 `sites/` 派生，新增声明式内置平台零手改 Go 注册代码。
+  - **安全热加载与运行时热刷新**：[loader.go](../internal/sites/loader.go) 与 [dispatch.go](../internal/social/dispatch.go) 支持扫描并运行时热加载 `<data_dir>/sites/<slug>.json`（`DisallowUnknownFields` 严禁任意 JS、禁止覆盖内置平台、强制 `https://` 与域名白名单、永远只读），无需重编二进制或重启 MCP 即可将新平台热固化为确定层只读驱动。
+  - **单二进制 `ai-social-mcp onboard`（`capture` / `verify` / `promote` / `sitegen`）**：零新增第三方依赖（仍为 3 直接依赖、10 个共享 MCP 工具、21 MB 单二进制），`capture` 支持登录页与首页解耦、单趟 Shadow DOM 与通用重复卡片脱敏采样、自动生成 `draft_spec.json` 并保持热 Chrome 会话供 `verify` 复用（含自动 `_reap` 兜底释放）；`promote` 单条命令完成入仓、`sitegen` 确定性文档/能力表/版本同步、共享 Chrome `-race`、增量重编、实机复验与 Git 发版。
+  - **共享无头 Chrome 测试池与 3 轮维护卡**：[testpool.go](../internal/browser/testpool.go) 为并行离线契约测试提供单 Chrome 进程 + 隐身 `BrowserContext` 隔离（`internal/sites` `-race` 仅 **2.2s**、`internal/onboard` `-race` 仅 **2.1s**）；[VISION.md](../VISION.md) 与 [维护卡](../.agents/skills/ai-social-maintenance/SKILL.md) 升级为三态极速目标（热固化纯工程 ≤30s / 内置发版纯工程 ≤60s / ≤3 轮 / ≤100k tokens）。
+- **全仓离线回归与线上双平台实机复验**（`bin/ai-social-mcp` `v2.0.0`，21 MB，10 工具）：
+  - 离线：`go vet ./...` 与全量 `go test -race -count=1 ./...` 全部通过（32s，含 `internal/sites` 热加载/热刷新/安全守卫测试、`internal/onboard` Shadow DOM 与 PII 脱敏测试、4 个声明式内置平台全量工作流回归）。
+  - 线上（`./bin/ai-social-mcp onboard verify -platform reddit -builtin -extra weibo -version 2.0.0`，18s）：`collision_guard (reddit): PASS`、`version=2.0.0`、`tools=10`、`weibo.inspect`（0s）、`reddit.inspect`（3.48s，`logged_in=true`、`writes=false`、`caps=14`）、`reddit.me`（1.08s）、`reddit.list`（3.97s）、`reddit.unread`（5.16s）、`write_guard`、`cdp_default_off`、`social_browser` 截图与 `AI_SOCIAL_CDP=1` 全部通过。
+  - 线上热验证（`./bin/ai-social-mcp onboard verify -platform youtube`，22s）：`youtube.inspect`、`youtube.me`、`youtube.list`、`youtube.unread`、`write_guard`、`cdp_default_off` 与 `social_browser` 全部通过。
+
 ## 2026-12-18 · v1.8.0 Reddit 只读驱动接入
 
 - **基于单一注册表与共享只读契约的端到端接入**：

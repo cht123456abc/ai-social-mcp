@@ -6,9 +6,9 @@
 
 **Lightweight, self-evolving, highly extensible AI-native social media MCP server**
 
-A single Go binary (~18 MB, 3 direct dependencies, 10 shared MCP tools) driving **Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube · Reddit**, plus **zero-code onboarding for any additional platform** via a built-in sandboxed browser smart layer (`social_browser`).
+A single Go binary (~18 MB, 3 direct dependencies, 10 shared MCP tools) driving **<!-- SITE_LIST_EN:START -->Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube · Reddit<!-- SITE_LIST_EN:END -->**, plus **zero-code onboarding & zero-compile hot-solidification** (`<data_dir>/sites/<slug>.json`) for any additional platform via a built-in sandboxed browser smart layer (`social_browser`) and integrated `onboard` engine.
 
-![Version](https://img.shields.io/badge/version-v1.8.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.0.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -26,7 +26,7 @@ A single Go binary (~18 MB, 3 direct dependencies, 10 shared MCP tools) driving 
 
 **AI Social MCP** is a **local-first, cross-platform social media MCP server** built for AI agents (Claude Desktop, Cursor, Cherry Studio, Antigravity, and any stdio MCP host). It gives agents a unified, token-efficient, and safety-guarded interface to inspect accounts, research feeds, read creator analytics, and perform explicitly authorized publishing across platforms.
 
-Instead of juggling fragile per-platform scripts or heavy Python/Node browser runtimes, AI Social MCP packages **Xiaohongshu (RedNote), Douyin, WeChat Channels, Bilibili, X, YouTube, and Reddit** into a single ~18 MB Go binary exposing **10 shared MCP tools**, plus a built-in sandboxed browser smart layer (`social_browser`) that unlocks **zero-code onboarding for any additional platform** and resilient fallback when pages change. All browser profiles, SQLite idempotency ledgers, and media stay strictly local on your machine, running read-only by default.
+Instead of juggling fragile per-platform scripts or heavy Python/Node browser runtimes, AI Social MCP packages built-in multi-platform drivers (including a declarative site engine) into a single ~18 MB Go binary exposing **10 shared MCP tools**, plus a built-in sandboxed browser smart layer (`social_browser`) and single-binary `onboard` CLI that unlocks **zero-code exploration**, **zero-compile hot-solidification** (`<data_dir>/sites/<slug>.json`), and instant self-healing when pages change. All browser profiles, SQLite idempotency ledgers, and media stay strictly local on your machine, running read-only by default.
 
 ---
 
@@ -36,9 +36,10 @@ Instead of juggling fragile per-platform scripts or heavy Python/Node browser ru
 - **Two-layer architecture (Deterministic + Built-in Smart Layer)**:
   - **9 deterministic tools** (`social_inspect`, `social_account`, `social_posts`, `social_search`, `social_interact`, `social_notifications`, `social_analytics`, `social_publish`, `social_task`) with default read-only switches, idempotency keys, SQLite task ledger, persistent cross-process risk cooldowns, and post-publish read-back verification.
   - **1 built-in smart layer (`social_browser`)**: Reuses each platform's isolated logged-in Chrome session in a dedicated tab (`open` / `snapshot` / `screenshot` / `act` / `wait` / `close`). No external Node/Playwright/DevTools MCP required — works out of the box in any stdio MCP client.
-- **Two-stage extensibility for new platforms**:
-  - **Stage 1 (Zero-code, ready in seconds)**: Set `AI_SOCIAL_EXTRA_PLATFORMS=weibo,threads` to mount isolated browser sessions usable immediately via `social_browser`.
-  - **Stage 2 (Optional deterministic codification)**: Once high-frequency flows stabilize, developers can run `cmd/platform-probe` to collect PII-sanitized DOM/API clues and reuse `internal/creator` (~80 lines per creator-studio platform) without adding new MCP tools.
+- **Three-state extensibility for new platforms**:
+  - **State 1 (Zero-code exploration, ≤ 10s)**: Set `AI_SOCIAL_EXTRA_PLATFORMS=weibo,threads` to mount isolated browser sessions usable immediately via `social_browser`.
+  - **State 2 (Hot-solidified deterministic read-only, ≤ 30s pure engineering, zero Go/compile required)**: Run `ai-social-mcp onboard capture` + write 1 declarative ~45-line `<data_dir>/sites/<slug>.json` + `ai-social-mcp onboard verify` to hot-load full deterministic read-only tools immediately (no arbitrary JS, strictly read-only, domain-allowlisted, live hot-reloaded without restarting MCP).
+  - **State 3 (One-command built-in promotion, ≤ 60s)**: Run `ai-social-mcp onboard promote -platform <slug> -release` to embed `sites/<slug>/site.json`, auto-generate docs/tables/version, run shared-Chrome `-race` tests, rebuild, and release.
 
 ---
 
@@ -91,11 +92,11 @@ Ask your agent to call `social_inspect`, then `social_account(platform, action="
 | Variable | Description | Default |
 |---|---|---|
 | `AI_SOCIAL_DATA_DIR` | Data directory for isolated Chrome profiles, `tasks.sqlite`, and `media/` (supports `~/`) | `.local/data` inside repo `bin/`; `~/.ai-social-mcp` for standalone binaries |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE,REDDIT}_MODE` | Built-in platform toggle: `rod` (enabled, read-only) or `off` | `rod` |
+| `AI_SOCIAL_<PREFIX>_MODE` | Platform toggle (built-in & hot-loaded sites): `rod` (enabled, read-only) or `off` | `rod` |
 | `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | Set `1` to unlock deterministic write operations (still requires `confirm=true` and unique `key`) | Disabled |
 | `AI_SOCIAL_<PREFIX>_PROFILES` | Comma-separated secondary account aliases (e.g. `work,brand` → `xiaohongshu:work`) with isolated profiles, ledgers, and read-only default | Unset |
-| `AI_SOCIAL_EXTRA_PLATFORMS` | Comma-separated slugs for zero-code extra platforms via `social_browser` | Unset |
-| `AI_SOCIAL_CDP` | Set `1` to enable loopback-only (`127.0.0.1`) external CDP handoff for developer debugging (`cmd/platform-probe`) | Off |
+| `AI_SOCIAL_EXTRA_PLATFORMS` | Comma-separated slugs for zero-code extra platforms via `social_browser` (auto-upgraded if `<data_dir>/sites/<slug>.json` is added) | Unset |
+| `AI_SOCIAL_CDP` | Set `1` to enable loopback-only (`127.0.0.1`) external CDP handoff for developer debugging | Off |
 | `AI_SOCIAL_TZ` | Default timezone for naive timestamps (IANA name, `Local`, or `+08:00`) | `CST (+08:00)` |
 | `AI_SOCIAL_CHROME` | Custom Chrome/Chromium executable path | Auto-detected |
 

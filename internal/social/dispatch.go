@@ -26,8 +26,52 @@ type smartBrowser interface {
 	RunBrowser(context.Context, Command) Result
 }
 
+func (s *Service) getDriver(p string) Driver {
+	s.mu.RLock()
+	d := s.drivers[p]
+	s.mu.RUnlock()
+	return d
+}
+
+func (s *Service) maybeReloadDriver(p string, forceCheck bool) Driver {
+	s.mu.RLock()
+	cur := s.drivers[p]
+	loader := s.dynamicLoader
+	s.mu.RUnlock()
+	if loader == nil || (cur != nil && !forceCheck) {
+		return cur
+	}
+	next, changed := loader(p, cur)
+	if !changed || next == nil {
+		return cur
+	}
+	s.mu.Lock()
+	prev := s.drivers[p]
+	s.drivers[p] = next
+	s.mu.Unlock()
+	if prev != nil && prev != next {
+		prev.Close()
+	}
+	return next
+}
+
+func (s *Service) driverNamesWithPrefix(prefix string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []string
+	for name := range s.drivers {
+		if strings.HasPrefix(name, prefix) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 func (s *Service) platformKnown(p string) bool {
-	return platformOK(p) || s.drivers[p] != nil
+	if platformOK(p) || s.getDriver(p) != nil {
+		return true
+	}
+	return s.maybeReloadDriver(p, false) != nil
 }
 
 func guidance(r Result) Result {
@@ -55,7 +99,7 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	d := s.drivers[c.Platform]
+	d := s.maybeReloadDriver(c.Platform, c.Op == Inspect)
 	if d == nil {
 		return Fail("offline", "connect", "该平台未启用。")
 	}
@@ -119,13 +163,7 @@ func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result)
 			})
 		}
 		if !strings.Contains(c.Platform, ":") {
-			prefix := c.Platform + ":"
-			var profiles []string
-			for name := range s.drivers {
-				if strings.HasPrefix(name, prefix) {
-					profiles = append(profiles, name)
-				}
-			}
+			profiles := s.driverNamesWithPrefix(c.Platform + ":")
 			if len(profiles) > 0 {
 				slices.Sort(profiles)
 				data := maps.Clone(r.Data)

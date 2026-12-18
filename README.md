@@ -6,9 +6,9 @@
 
 **轻量化、可自我进化、高扩展性的 AI 原生社媒 MCP 服务器**
 
-单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube · Reddit**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
+单一 Go 二进制统一驱动 **<!-- SITE_LIST_ZH:START -->小红书 · 抖音 · 微信视频号 · B站 · X · YouTube · Reddit<!-- SITE_LIST_ZH:END -->**，并支持任意新平台通过 **内置智能层零代码开箱接入** 与 **免编译声明式热固化（`<data_dir>/sites/<slug>.json`）**；以 **「确定层业务工具 + 内置极简智能层 `social_browser` + 单二进制 `onboard` 引擎」** 兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v1.8.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.0.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -16,7 +16,7 @@
 ![Tools](https://img.shields.io/badge/MCP%20tools-10-7c3aed)
 ![Safety](https://img.shields.io/badge/default-read--only-f59e0b)
 
-[English](README_EN.md) · [宗旨](VISION.md) · [路线](ROADMAP.md) · [小红书](docs/xiaohongshu.md) · [抖音](docs/douyin.md) · [微信视频号](docs/wechat_channels.md) · [B站](docs/bilibili.md) · [X](docs/x.md) · [YouTube](docs/youtube.md) · [Reddit](docs/reddit.md) · [验收记录](docs/operations.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [运营卡](.agents/skills/ai-social-ops/SKILL.md) · [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)
+[English](README_EN.md) · [宗旨](VISION.md) · [路线](ROADMAP.md) · <!-- SITE_NAV_ZH:START -->[小红书](docs/xiaohongshu.md) · [抖音](docs/douyin.md) · [微信视频号](docs/wechat_channels.md) · [B站](docs/bilibili.md) · [X](docs/x.md) · [YouTube](docs/youtube.md) · [Reddit](docs/reddit.md)<!-- SITE_NAV_ZH:END --> · [验收记录](docs/operations.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [运营卡](.agents/skills/ai-social-ops/SKILL.md) · [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)
 
 </div>
 
@@ -26,7 +26,7 @@
 
 **AI Social MCP** 是一个面向 AI Agent（Claude Desktop、Cursor、Cherry Studio、Antigravity 等）的**本地优先（Local-First）跨平台社媒 MCP 服务器**，旨在让 AI 用极低的上下文成本与严格的安全护栏，统一完成多平台账号管理、内容调研、数据分析与授权发布。
 
-针对传统社媒自动化工具普遍存在的**多套脚本难维护、依赖笨重、页面改版即瘫痪、写入易误发或重发**等痛点，本项目以单一 Go 二进制（~18 MB，零 Python/Node 依赖）收敛出 **10 个共享 MCP 工具**，内置**小红书、抖音、微信视频号、B站、X、YouTube、Reddit**七平台驱动，并通过内置受限智能浏览器 `social_browser` 支持任意新平台**零代码开箱扩展**与页面改版自愈。所有登录会话、SQLite 任务账本与素材均严格保留在用户本机，默认只读运行，不上传任何凭证或第三方云端数据。
+针对传统社媒自动化工具普遍存在的**多套脚本难维护、依赖笨重、页面改版即瘫痪、写入易误发或重发**等痛点，本项目以单一 Go 二进制（~18 MB，零 Python/Node 依赖）收敛出 **10 个共享 MCP 工具**，内置全套多平台确定层驱动（含声明式站点引擎），并通过内置受限智能浏览器 `social_browser` 与单二进制 `onboard` 引擎支持任意新平台**零代码开箱扩展**、**免编译热固化确定层**与页面改版秒级热愈合。所有登录会话、SQLite 任务账本与素材均严格保留在用户本机，默认只读运行，不上传任何凭证或第三方云端数据。
 
 ---
 
@@ -42,50 +42,55 @@
 - **开发者外接逃生舱（`AI_SOCIAL_CDP=1`，默认关闭）**：对外借出 `127.0.0.1` CDP 端口默认关闭以缩小安全面；开发者如需用 `cmd/platform-probe` 或 Chrome DevTools / Playwright 深度抓包调试，设 `AI_SOCIAL_CDP=1` 一键开启。
 - **自我进化闭环**：`页面改版 / 新需求 → social_browser（或开发者 platform-probe）实机探路 → 提取脱敏线索 → 按维护卡固化进驱动并补离线回归测试 → 重编切换`。高频稳定路径沉淀为确定层，低频边缘路径留在智能层，系统越用越稳而不膨胀。
 
-### 3. 高扩展性（新平台两阶段快速接入）
-- **阶段一 · 零代码开箱探索（普通用户与低频平台终点）**：设置 `AI_SOCIAL_EXTRA_PLATFORMS=weibo,threads` 即可为任意新平台自动分配独立隔离目录（`<data_dir>/<platform>-profile`），立即支持 `social_inspect`、`social_browser`（`open`/`snapshot`/`screenshot`/`act`/`wait`/`close`）与 `release`，无需写一行代码、无需安装 Go 或额外浏览器 MCP 即可完成登录并跑通日常操作。
-- **阶段二 · 渐进固化进确定层（开发者 / Coding Agent 按需沉淀）**：跑熟高频路径后，用 `cmd/platform-probe` 提取脱敏页面线索，创作者后台与内容主页类平台仅需约 80–160 行配置与页面脚本即可复用 `internal/creator` 引擎（支持跨域 `LoginOrigin`、自定义身份源、动态 `/{handle}` 主页路由、可选扫码与按能力渐进开放）平滑升级为完整双层驱动，不需要新增 MCP 工具（B站 `internal/platforms/bilibili`、X `internal/platforms/x`、YouTube `internal/platforms/youtube` 与 Reddit `internal/platforms/reddit` 均经此两阶段实机验证落地）。
+### 3. 高扩展性（新平台三态极速演进）
+- **态 1 · 零代码开箱探索（≤ 10 秒，0 行代码）**：设置 `AI_SOCIAL_EXTRA_PLATFORMS=weibo,threads` 即可为任意新平台自动分配独立隔离目录（`<data_dir>/<platform>-profile`），立即支持 `social_inspect`、`social_browser` 与 `release`。
+- **态 2 · 免编译热固化确定层（纯工程 ≤ 30 秒，1 份 JSON，无 Go 环境可用）**：运行单二进制内置命令 `ai-social-mcp onboard capture` 单趟采集脱敏结构并自动生成规则草案，写入 1 份 ~45 行纯声明式只读 JSON 到 `<data_dir>/sites/<slug>.json` 后执行 `onboard verify`，**无需重编二进制、无需重启 MCP** 即可立刻热加载解锁全套确定层只读工具（严禁任意 JS，严格只读 + 官方域名白名单）。
+- **态 3 · 一键晋升主仓内置发版（纯工程 ≤ 60 秒）**：在开发仓运行 `ai-social-mcp onboard promote -platform <slug> -release`，单条命令自动迁入 `sites/<slug>/site.json`、`sitegen` 刷新文档/能力表/版本号、跑共享 Chrome `-race` 测试、增量重编并完成 Git 发版（核心引擎 0 侵入，不新增 MCP 工具）。
 
 ```mermaid
 flowchart LR
-    Agent["Agent 客户端"] -->|"9 个业务工具 + social_browser (stdio)"| MCP["Go 单二进制 MCP"]
+    Agent["Agent 客户端"] -->|"9 个业务工具 + social_browser (stdio)"| MCP["Go 单二进制 MCP (+ onboard CLI)"]
     MCP --> Guard["风控守卫 · 幂等账本 (SQLite)"]
-    Guard --> Drivers["内置平台驱动 (小红书 / 抖音 / 视频号 / B站 / X / YouTube / Reddit)"]
+    Guard --> Drivers["内置平台驱动 (专用写入驱动 + 嵌入式声明式 sites/)"]
+    Guard --> Hot["热固化声明式站点 (<data_dir>/sites/*.json · 免编译热加载)"]
     Guard --> Extra["新平台探索态 (AI_SOCIAL_EXTRA_PLATFORMS)"]
     Guard --> Smart["内置极简智能层 (social_browser · 独立标签页)"]
     Drivers --> Chrome["独立 Chrome 会话 (按需启停)"]
+    Hot --> Chrome
     Extra --> Chrome
     Smart --> Chrome
-    Chrome -. "可选开关 AI_SOCIAL_CDP=1 (127.0.0.1)" .-> Dev["开发者外接调试 (platform-probe / DevTools)"]
+    Chrome -. "可选开关 AI_SOCIAL_CDP=1 (127.0.0.1)" .-> Dev["开发者外接调试 (onboard / DevTools)"]
 ```
 
 ---
 
 ## 平台能力矩阵
 
-| 能力 | 小红书 | 抖音 | 微信视频号 | B站 | X | YouTube | Reddit | 新平台（探索态） | 工具入口 |
+<!-- SITE_TABLE_ZH:START -->
+| 能力 | 小红书 | 抖音 | 微信视频号 | B站 | X | YouTube | Reddit | 新平台（热固化 / 探索态） | 工具入口 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|---|
-| 渠道 / 账号 / 能力核验 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅（不启 Chrome） | `social_inspect` |
-| 登录方式 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 跨域扫码 | `social_browser` 窗口登录 | `social_browser` 窗口登录 | `social_browser` 窗口登录 | `social_browser` 截图/窗口登录 | `social_account(qr / status)` |
-| 账号主页与作品概览 | ✅（笔记/收藏/赞） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `social_browser` | `social_account(me)` |
-| 作品列表与详情（支持 `brief`） | ✅ | ✅ | ✅ | ✅（BV 号） | ✅（状态 ID） | ✅（视频 ID） | ✅（`t3_` ID） | `social_browser` | `social_posts(list / detail)` |
-| 搜索 | ✅（含筛选面板） | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | `social_browser` | `social_search` |
+| 渠道 / 账号 / 能力核验 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `social_inspect` |
+| 登录方式 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 跨域扫码 | `social_browser` 窗口登录 | `social_browser` 窗口登录 | `social_browser` 窗口登录 | `social_browser` 登录 | `social_account(qr / status)` |
+| 账号主页与作品概览 | ✅（笔记/收藏/赞） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅（热固化） | `social_account(me)` |
+| 作品列表与详情（支持 `brief`） | ✅ | ✅ | ✅ | ✅（BV 号） | ✅（状态 ID） | ✅（视频 ID） | ✅（`t3_` ID） | ✅（热固化） | `social_posts(list / detail)` |
+| 搜索 | ✅（含筛选面板） | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 热固化 / `social_browser` | `social_search` |
 | 点赞 / 收藏 / 评论 / 回复 | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_interact` |
-| 未读与通知 | ✅（`unread` / `list`） | ⚠️ 首页红点 | ⚠️ 首页红点 | ⚠️ 顶栏未读标 | ⚠️ 侧栏未读标 | ⚠️ 顶栏通知标 | ⚠️ 顶栏收件箱标 | `social_browser` | `social_notifications` |
-| 创作者 / 单篇数据分析 | ✅（7/30 天 + 单篇） | ✅ 单篇指标 | ✅ 单篇指标 | ✅ 单篇 7 项指标 | ✅ 单篇互动/浏览 | ✅ 单篇观看/评论/赞 | ✅ 单篇分值/评论/赞率 | `social_browser` | `social_analytics` |
+| 未读与通知 | ✅（`unread` / `list`） | ⚠️ 首页红点 | ⚠️ 首页红点 | ⚠️ 顶栏未读标 | ⚠️ 侧栏未读标 | ⚠️ 顶栏通知标 | ⚠️ 顶栏收件箱标 | ⚠️ 热固化 / `social_browser` | `social_notifications` |
+| 创作者 / 单篇数据分析 | ✅（7/30 天 + 单篇） | ✅ 单篇指标 | ✅ 单篇指标 | ✅ 单篇 7 项指标 | ✅ 单篇互动/浏览 | ✅ 单篇观看/评论/赞 | ✅ 单篇分值/评论/赞率 | ✅（热固化） | `social_analytics` |
 | 授权发布 | ✅ 图文 / 视频 | ✅ 视频（公开/私密） | ✅ 视频（公开） | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_publish` |
 | 单条安全删除（重载复核） | ✅ | ✅ | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_posts(delete)` |
 | 回执查询 / 事后只读复核 | ✅ 查回执 | ✅ 查回执 + `verify` | ✅ 查回执 + `verify` | — | — | — | — | — | `social_task` |
 | 内置极简智能层（开箱零依赖） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `social_browser` |
 | 外部 CDP 借出（开发者按需） | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | `social_account(cdp / release)` |
+<!-- SITE_TABLE_ZH:END -->
 
-> 编辑已发布作品、低频后台设置、页面改版诊断与未覆盖新路径默认直接经内置 `social_browser` 处理，无需安装外部浏览器工具。详细参数见 [小红书](docs/xiaohongshu.md)、[抖音](docs/douyin.md)、[微信视频号](docs/wechat_channels.md)、[B站](docs/bilibili.md)、[X](docs/x.md)、[YouTube](docs/youtube.md)、[Reddit](docs/reddit.md)。
+> 编辑已发布作品、低频后台设置、页面改版诊断与未覆盖新路径默认直接经内置 `social_browser` 处理，无需安装外部浏览器工具。详细参数见 <!-- SITE_DOCS_ZH:START -->[小红书](docs/xiaohongshu.md)、[抖音](docs/douyin.md)、[微信视频号](docs/wechat_channels.md)、[B站](docs/bilibili.md)、[X](docs/x.md)、[YouTube](docs/youtube.md)、[Reddit](docs/reddit.md)<!-- SITE_DOCS_ZH:END -->。
 
 ---
 
 ## 快速开始与配置
 
-当前正式版 **v1.8.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.0.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 
@@ -132,12 +137,12 @@ flowchart LR
 | 环境变量 | 说明 | 默认值 |
 |---|---|---|
 | `AI_SOCIAL_DATA_DIR` | 指定运行数据目录（存放隔离 Chrome Profile、SQLite 账本与 `media/` 素材目录，支持 `~/`） | 仓库内 `bin/` 为 `.local/data`，独立二进制为 `~/.ai-social-mcp` |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE,REDDIT}_MODE` | 内置平台开关：未设或 `rod` 开启只读，`off` 禁用并返回 `offline`，其他值启动报错 | `rod`（只读） |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | 设为 `1` 开启对应平台确定层写入；仍须当次授权、`confirm=true` 与唯一 `key`（B站/X/YouTube/Reddit 写入走 `social_browser`） | 禁用 |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE,REDDIT}_PROFILES` | 逗号分隔的副账号 Profile 别名（如 `work,brand`），以 `<platform>:<profile>` 挂载（如 `xiaohongshu:work`），独立隔离 Chrome 目录、会话引用、风控状态与账本；支持 `AI_SOCIAL_<PREFIX>_<PROFILE>_WRITES=1`（默认只读）与 `*_CDP_URL`（额外平台同理支持 `AI_SOCIAL_<PLATFORM>_PROFILES`） | 未启用 |
-| `AI_SOCIAL_EXTRA_PLATFORMS` | 逗号分隔的新平台标识（小写字母/数字/下划线，≤32 字符，不可与内置重名），自动以内置智能层探索态挂载隔离会话 | 未启用 |
+| `AI_SOCIAL_<PREFIX>_MODE` | 平台开关（适用于所有内置与热固化平台，前缀见各平台文档，默认 `AI_SOCIAL_<UPPER>`）：未设或 `rod` 开启只读，`off` 禁用并返回 `offline`，其他值启动报错 | `rod`（只读） |
+| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | 设为 `1` 开启支持确定层写入平台的写能力；仍须当次授权、`confirm=true` 与唯一 `key`（其余只读与热固化平台写入统一走 `social_browser`） | 禁用 |
+| `AI_SOCIAL_<PREFIX>_PROFILES` | 逗号分隔的副账号 Profile 别名（如 `work,brand`），以 `<platform>:<profile>` 挂载（如 `xiaohongshu:work`），独立隔离 Chrome 目录、会话引用、风控状态与账本；支持 `*_WRITES=1`（默认只读）与 `*_CDP_URL` | 未启用 |
+| `AI_SOCIAL_EXTRA_PLATFORMS` | 逗号分隔的新平台标识（小写字母/数字/下划线，≤32 字符，不可与内置重名），自动以内置智能层探索态挂载隔离会话；若在 `<data_dir>/sites/<slug>.json` 写入声明式站点包则自动热升级为只读确定层 | 未启用 |
 | `AI_SOCIAL_CDP` | 设为 `1` 开启对外 CDP 借出（`social_account(action=cdp)`，仅监听 `127.0.0.1`）；普通用户无需开启 | 关闭 |
-| `AI_SOCIAL_<PLATFORM>_CDP_URL` | 反向附着外部常驻 Chrome（支持内置 `XHS`/`DOUYIN`/`CHANNELS`/`BILIBILI`/`X`/`YOUTUBE`/`REDDIT` 及额外平台大写名，仅允许回环 `http`/`ws`） | 未启用 |
+| `AI_SOCIAL_<PREFIX>_CDP_URL` | 反向附着外部常驻 Chrome（适用于所有内置、热固化与额外平台，仅允许回环 `http`/`ws`） | 未启用 |
 | `AI_SOCIAL_TZ` | 事后复核与无偏移时间戳的默认时区（IANA 时区名如 `Asia/Shanghai`/`UTC`/`America/New_York`、`Local` 或 `+08:00`；带显式偏移的 RFC3339 自动按自身偏移解析） | `CST (+08:00)` |
 | `AI_SOCIAL_FULL_TEXT` | 设为 `1` 时在文本内容中输出完整 JSON 并保留 `image` Data URI，兼容仅读文本或依赖完整输出模式的客户端 | 关闭（仅摘要，图片仅附带 `ImageContent`） |
 | `AI_SOCIAL_CHROME` | 指定本机 Chrome 可执行文件路径 | 自动探测（macOS / Linux / Windows） |
@@ -152,9 +157,9 @@ flowchart LR
 
 ### 内置极简智能层（`social_browser`）、新平台接入与开发者 CDP 开关
 - **内置智能层（默认开箱可用）**：调用 `social_browser(platform, action=...)` 在该平台隔离 Chrome 中自动管理**独立临时标签页**（不污染确定层主标签页），支持 `open`（可选 `headed=true`）、`snapshot`（去噪文本与编号 `[e1..eN]` 控件列表，支持同源 `iframe`，密码自动脱敏）、`screenshot`（会话内展示 JPEG 截图）、`act`（`click`/`type`/`press`/`scroll`/`select`/`upload`，走拟人化节奏）、`wait`、`close`。
-- **内置安全边界**：不开放任意 JS `eval`；内置七平台强制官方域名白名单，额外新平台禁止 `file://`、凭据与私网/回环 SSRF（跳转后亦二次核验）；`upload` 强制 `confirm=true` 且限定 `<data_dir>/media` 合法普通文件；任何会修改、发布或删除平台内容的交互前仍须取得用户当次明确授权。
-- **开发者外接 CDP（一键开关，默认关闭）**：日常运营与常规改版排查无需开启；仅在需要运行 `cmd/platform-probe` 或外接 Chrome DevTools / Playwright 深度抓包调试时，设置 `AI_SOCIAL_CDP=1` 开启 `social_account(platform, action="cdp")`（仅监听 `127.0.0.1`，默认租约 15 分钟，`platform-probe` 自动注入该开关）。
-- **自我进化闭环**：通过 `social_browser` 或 `platform-probe` 跑通新功能路径、定位页面改版或摸清新平台页面结构后，整理脱敏页面线索，按 [维护卡](.agents/skills/ai-social-maintenance/SKILL.md) 沉淀进对应驱动或基于 `internal/creator` 新建平台适配器，并补充离线回归测试。
+- **内置安全边界**：不开放任意 JS `eval`；所有内置与热固化平台强制官方域名白名单，额外探索态平台禁止 `file://`、凭据与私网/回环 SSRF（跳转后亦二次核验）；热加载 JSON（`<data_dir>/sites/*.json`）仅允许纯声明式只读规则、严禁未知字段与覆盖内置平台；`upload` 强制 `confirm=true` 且限定 `<data_dir>/media` 合法普通文件；任何会修改、发布或删除平台内容的交互前仍须取得用户当次明确授权。
+- **开发者外接 CDP（一键开关，默认关闭）**：日常运营与常规改版排查无需开启；仅在需要外接 Chrome DevTools / Playwright 深度抓包调试时，设置 `AI_SOCIAL_CDP=1` 开启 `social_account(platform, action="cdp")`（仅监听 `127.0.0.1`，默认租约 15 分钟）。
+- **自我进化闭环**：通过 `ai-social-mcp onboard capture` 单趟提取脱敏蓝图并生成声明式草案 → 写入 `<data_dir>/sites/<slug>.json` 并 `onboard verify` 免编译热固化生效 → 需要沉淀进主仓时单条 `onboard promote -release` 自动完成入仓、文档/能力表生成、`-race` 回归、增量重编与发版，详见 [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)。
 
 ## 删除本人作品
 
@@ -167,22 +172,21 @@ flowchart LR
 ## 项目结构
 
 ```text
-cmd/
-└── platform-probe/          # 新平台标准化脱敏探路（probe）与只读验收（verify）CLI（不编入 MCP 入口）
+sites/                       # 内置声明式只读站点包（*/site.json，//go:embed 自动注册与自动生成文档）
 internal/
-├── app/                     # MCP stdio 入口、平台注册（含 AI_SOCIAL_EXTRA_PLATFORMS、AI_SOCIAL_CDP）与 10 个统一工具
-├── social/                  # 参数校验、调度、风控节流冷却、SQLite 幂等账本与事后复核
-├── browser/                 # 独立 Chrome 会话管理、内置 social_browser 引擎与域名/SSRF 守卫、可选 CDP 借出、拟人化交互、通用删除引擎
+├── app/                     # MCP stdio 入口、平台注册（含热加载 <data_dir>/sites/*.json、EXTRA_PLATFORMS）与 10 个统一工具
+├── social/                  # 参数校验、调度（含运行时热加载钩子）、风控节流冷却、SQLite 幂等账本与事后复核
+├── browser/                 # 独立 Chrome 会话管理、内置 social_browser 引擎与域名/SSRF 守卫、共享测试池、拟人化交互、通用删除引擎
 ├── media/                   # 本地素材安全校验与内容指纹哈希
 ├── creator/                 # 创作者后台通用驱动引擎（登录/列表/发布/复核）
+├── sites/                   # 声明式站点编译运行时（runtime.js）、安全热加载器与 sitegen 文档生成器
+├── onboard/                 # 单二进制极速适配 CLI（capture / verify / promote / sitegen）
 └── platforms/
     ├── xiaohongshu/         # 小红书网页驱动
-    ├── douyin/              # 抖音站点契约与页面脚本
-    ├── wechat_channels/     # 微信视频号站点契约与页面脚本
-    ├── bilibili/            # B站站点契约与页面脚本（复用 creator 引擎）
-    ├── x/                   # X 站点契约与页面脚本（复用 creator 引擎）
-    ├── youtube/             # YouTube Studio 站点契约与页面脚本（复用 creator 引擎）
-    └── reddit/              # Reddit 站点契约与页面脚本（复用 creator 引擎）
+    ├── douyin/              # 抖音站点契约与发布脚本
+    └── wechat_channels/     # 微信视频号站点契约与发布脚本
+cmd/
+└── platform-probe/          # 历史兼容探路与只读验收 CLI
 ```
 
 SQLite（`<data_dir>/tasks.sqlite`）保存任务、去重记录、事后复核、跨进程持久化的风控冷却/节流状态（`risk_states`）和最近 256 条脱敏诊断，升级时保留。每个独立 Chrome 配置目录启动时请求 32 MiB HTTP 磁盘缓存（代码缓存和登录资料另计）。
@@ -197,9 +201,10 @@ SQLite（`<data_dir>/tasks.sqlite`）保存任务、去重记录、事后复核�
 go build -trimpath -ldflags='-s -w' -o bin/ai-social-mcp-candidate .
 go test ./internal/app -run 'Test(Stdio|OfflineActions|ResolveDataDir)' -count=1
 
-# 标准化新平台脱敏探路（阶段一 -> 阶段二）与只读验收
-go run ./cmd/platform-probe probe -platform weibo -home https://creator.weibo.com -headed
-go run ./cmd/platform-probe verify -platform bilibili -extra weibo
+# 单二进制极速新平台适配（热固化免编译 / 一键晋升内置发版）
+./bin/ai-social-mcp onboard capture -platform weibo -home https://weibo.com/ -headed -keep-warm 90s
+./bin/ai-social-mcp onboard verify  -platform weibo
+./bin/ai-social-mcp onboard promote -platform weibo -release
 ```
 
 > 如需在仓库内使用隔离的 Go 工具链（`.local/go`），可按需加载 [env.sh](env.sh)。
@@ -212,7 +217,7 @@ go run ./cmd/platform-probe verify -platform bilibili -extra weibo
 | 账号、去重、异常恢复 | `internal/social`、`internal/app`：`TestDeleteGuard` / `TestConcurrentDedup` |
 | 浏览器会话、内置智能层与 CDP 开关 | `internal/browser`：`TestValidateSmartURL`、`TestSmartBrowserOfflineWorkflow`、`TestCDPDriverLifecycle`、`TestSessionCDPHandoffAndExternalAttach` |
 | 小红书页面 | `internal/platforms/xiaohongshu`：`TestRodOffline`、`TestRodOfflineCreator`、`TestDeleteNote`、`TestNoteCardHoverDelete` |
-| 抖音、视频号、B站、X、YouTube与Reddit页面 | `internal/creator`：`TestLocalWorkflow`、`TestBilibiliWorkflow`、`TestXWorkflow`、`TestYouTubeReadOnlyWorkflow`、`TestRedditReadOnlyWorkflow` |
+| 声明式站点、热加载与 `onboard` 引擎 | `internal/sites`、`internal/onboard`、`internal/creator` |
 | 跨层或并发改动 | 按需执行 `go vet ./...`、`go test -race ./...` |
 
 ---

@@ -40,9 +40,11 @@ type Session struct {
 	SmartPage                          *rod.Page
 	TTL                                time.Duration
 	AllowLoopbackSmartURL              bool
+	Incognito                          bool
 	OnStop                             func()
 	OnCDP                              func()
 	launcher                           *launcher.Launcher
+	incognito                          *rod.Browser
 	disconnect                         context.CancelFunc
 	wsURL                              string
 	headed                             bool
@@ -173,6 +175,9 @@ func (d *Session) Stop() {
 		if d.Page != nil {
 			_ = d.Page.Timeout(2 * time.Second).Close()
 		}
+		if d.incognito != nil {
+			_ = d.incognito.Timeout(2 * time.Second).Close()
+		}
 		if d.disconnect != nil {
 			d.disconnect()
 		}
@@ -190,6 +195,7 @@ func (d *Session) Stop() {
 	d.Page = nil
 	d.SmartPage = nil
 	d.launcher = nil
+	d.incognito = nil
 	d.disconnect = nil
 	d.wsURL = ""
 	d.headed = false
@@ -310,12 +316,26 @@ func (d *Session) ensureStarted(headed, forceMode bool) error {
 			cancel()
 			return err
 		}
-		p, err := d.newPage(b)
+		targetBrowser := b
+		var inc *rod.Browser
+		if d.Incognito {
+			inc, err = b.Incognito()
+			if err != nil {
+				cancel()
+				return err
+			}
+			targetBrowser = inc
+		}
+		p, err := d.newPage(targetBrowser)
 		if err != nil {
+			if inc != nil {
+				_ = inc.Timeout(2 * time.Second).Close()
+			}
 			cancel()
 			return err
 		}
-		d.Browser = b
+		d.Browser = targetBrowser
+		d.incognito = inc
 		d.Page = p
 		d.disconnect = cancel
 		d.wsURL = wsURL

@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
+
+	"github.com/cht123456abc/ai-social-mcp/sites"
 )
 
 const Inspect = "inspect"
@@ -22,64 +25,47 @@ type PlatformMeta struct {
 }
 
 // BuiltinPlatforms is the single source of truth for built-in platforms.
-var BuiltinPlatforms = []PlatformMeta{
-	{
-		Name:           "xiaohongshu",
-		EnvPrefix:      "AI_SOCIAL_XHS",
-		Source:         "xhs-rod",
-		VerifyHome:     "https://www.xiaohongshu.com/explore",
-		AllowedDomains: []string{"xiaohongshu.com", "xhscdn.com"},
-		HasWrites:      true,
-	},
-	{
-		Name:           "douyin",
-		EnvPrefix:      "AI_SOCIAL_DOUYIN",
-		Source:         "douyin-rod",
-		VerifyHome:     "https://creator.douyin.com/",
-		AllowedDomains: []string{"douyin.com", "iesdouyin.com", "bytedance.com", "oceanengine.com"},
-		HasWrites:      true,
-	},
-	{
-		Name:           "wechat_channels",
-		EnvPrefix:      "AI_SOCIAL_CHANNELS",
-		Source:         "wechat_channels-rod",
-		VerifyHome:     "https://channels.weixin.qq.com/platform",
-		AllowedDomains: []string{"channels.weixin.qq.com", "weixin.qq.com", "qq.com"},
-		HasWrites:      true,
-	},
-	{
-		Name:           "bilibili",
-		EnvPrefix:      "AI_SOCIAL_BILIBILI",
-		Source:         "bilibili-rod",
-		VerifyHome:     "https://member.bilibili.com/platform/home",
-		AllowedDomains: []string{"bilibili.com", "biligame.com", "hdslb.com"},
-		HasWrites:      false,
-	},
-	{
-		Name:           "x",
-		EnvPrefix:      "AI_SOCIAL_X",
-		Source:         "x-rod",
-		VerifyHome:     "https://x.com/home",
-		AllowedDomains: []string{"x.com", "twitter.com", "twimg.com", "t.co"},
-		HasWrites:      false,
-	},
-	{
-		Name:           "youtube",
-		EnvPrefix:      "AI_SOCIAL_YOUTUBE",
-		Source:         "youtube-rod",
-		VerifyHome:     "https://studio.youtube.com/",
-		AllowedDomains: []string{"youtube.com", "youtu.be", "accounts.google.com"},
-		HasWrites:      false,
-	},
-	{
-		Name:           "reddit",
-		EnvPrefix:      "AI_SOCIAL_REDDIT",
-		Source:         "reddit-rod",
-		VerifyHome:     "https://www.reddit.com/",
-		AllowedDomains: []string{"reddit.com", "redd.it", "redditmedia.com", "redditstatic.com", "accounts.google.com"},
-		HasWrites:      false,
-	},
-}
+// Go-native platforms with complex write workflows live here; declarative
+// read-only platforms are auto-derived from embedded sites/*/site.json packs.
+var BuiltinPlatforms = func() []PlatformMeta {
+	base := []PlatformMeta{
+		{
+			Name:           "xiaohongshu",
+			EnvPrefix:      "AI_SOCIAL_XHS",
+			Source:         "xhs-rod",
+			VerifyHome:     "https://www.xiaohongshu.com/explore",
+			AllowedDomains: []string{"xiaohongshu.com", "xhscdn.com"},
+			HasWrites:      true,
+		},
+		{
+			Name:           "douyin",
+			EnvPrefix:      "AI_SOCIAL_DOUYIN",
+			Source:         "douyin-rod",
+			VerifyHome:     "https://creator.douyin.com/",
+			AllowedDomains: []string{"douyin.com", "iesdouyin.com", "bytedance.com", "oceanengine.com"},
+			HasWrites:      true,
+		},
+		{
+			Name:           "wechat_channels",
+			EnvPrefix:      "AI_SOCIAL_CHANNELS",
+			Source:         "wechat_channels-rod",
+			VerifyHome:     "https://channels.weixin.qq.com/platform",
+			AllowedDomains: []string{"channels.weixin.qq.com", "weixin.qq.com", "qq.com"},
+			HasWrites:      true,
+		},
+	}
+	for _, spec := range sites.BuiltinSpecs() {
+		base = append(base, PlatformMeta{
+			Name:           spec.Platform,
+			EnvPrefix:      spec.EffectiveEnvPrefix(),
+			Source:         spec.Platform + "-rod",
+			VerifyHome:     spec.VerifyHomeURL(),
+			AllowedDomains: append([]string(nil), spec.AllowedDomains...),
+			HasWrites:      false,
+		})
+	}
+	return base
+}()
 
 // Platforms lists the built-in platform identifiers derived from BuiltinPlatforms.
 var Platforms = func() []string {
@@ -90,14 +76,43 @@ var Platforms = func() []string {
 	return out
 }()
 
-// LookupPlatform returns static metadata for a built-in platform.
+var (
+	localMetaMu    sync.RWMutex
+	localPlatforms = map[string]PlatformMeta{}
+)
+
+// RegisterLocalPlatform registers or updates metadata for a hot-loaded local
+// declarative site pack (never overrides a built-in platform).
+func RegisterLocalPlatform(meta PlatformMeta) {
+	if IsBuiltinPlatform(meta.Name) || strings.TrimSpace(meta.Name) == "" {
+		return
+	}
+	localMetaMu.Lock()
+	localPlatforms[meta.Name] = meta
+	localMetaMu.Unlock()
+}
+
+// IsBuiltinPlatform reports whether name is a built-in platform.
+func IsBuiltinPlatform(name string) bool {
+	for _, p := range BuiltinPlatforms {
+		if p.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// LookupPlatform returns metadata for a built-in or hot-loaded local platform.
 func LookupPlatform(name string) (PlatformMeta, bool) {
 	for _, p := range BuiltinPlatforms {
 		if p.Name == name {
 			return p, true
 		}
 	}
-	return PlatformMeta{}, false
+	localMetaMu.RLock()
+	meta, ok := localPlatforms[name]
+	localMetaMu.RUnlock()
+	return meta, ok
 }
 
 type Target struct {
