@@ -11,4 +11,4 @@ description: 排查、优化、验收或回滚 ai-social-mcp。
 
 写只读新平台驱动时仅读 `internal/creator`、`internal/social/types.go` 与一个最小同构样例（如 `bilibili` 或 `x`），优先复用 `internal/creator`（支持跨域 `LoginOrigin`、自定义 `Identity`、动态 `List: "/{handle}"`、无扫码 `LoginAdvice` 与按能力渐进声明），新平台元数据统一登记在 `internal/social/types.go` 的 `BuiltinPlatforms` 并在 `internal/app/app.go` 的 `platformOpeners` 加一行注册即可自动联动域名白名单、`verify` 与多模式测试；写入类须补齐幂等去重、失败 `unknown` 冻结与只读回读核实，并补最小离线回归测试。
 
-开发期先定向跑新用例，通过后跑单次 `-race` 回归，再重编切换本机正式入口并用 `go run ./cmd/platform-probe verify -platform <slug> [-extra <slug>]` 一次性复验版本、10 工具、只读写拦截、内置 `social_browser`、CDP 默认关闭与 `AI_SOCIAL_CDP=1` 按需开启（`AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X}_MODE` 未设或 `rod` 开启、`off` 禁用、非法值报错，`*_WRITES=1` 开写入），不重复全量测试或再次询问。回滚从 Git 重建，验证兼容性并沿用最新账本。仅记录可复用的[脱敏证据](../../../docs/operations.md)。
+开发期先定向跑新用例，通过后跑单次 `-race` 回归，再重编切换本机正式入口并用 `go run ./cmd/platform-probe verify -platform <slug> [-extra <slug>]` 一次性复验版本、10 工具、只读写拦截、内置 `social_browser`、CDP 默认关闭与 `AI_SOCIAL_CDP=1` 按需开启（`AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE}_MODE` 未设或 `rod` 开启、`off` 禁用、非法值报错，`*_WRITES=1` 开写入），不重复全量测试或再次询问。回滚从 Git 重建，验证兼容性并沿用最新账本。仅记录可复用的[脱敏证据](../../../docs/operations.md)。

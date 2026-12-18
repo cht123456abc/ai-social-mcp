@@ -2,6 +2,15 @@
 
 只保留可复用结论、适用版本和限制。历史实现查 Git。
 
+## 2026-12-18 · v1.7.0 YouTube (YouTube Studio) 只读驱动接入与新架构首次实证
+
+- **基于 `v1.6.1` 单一注册表架构的端到端接入**：
+  - **阶段一探路与补充线索**：单条 `platform-probe probe -platform youtube -home https://studio.youtube.com/ -list-selector 'a[href*="/videos"]' -headed` 完成 Google 跨域登录（`accounts.google.com`）与隔离目录保存（47s），一次提取首页 `ytcp-navigation-drawer` 导航、`/channel/<UC...>/videos/upload` 动态路由与 `ytcp-inbox-trigger` 通知入口；因 YouTube Studio 采用 Polymer Web Components（`ytcp-video-section-content` / `ytcp-video-row` / `.no-content`）且页面内存在隐藏 `tp-yt-paper-progress`，补充 12s 无头 DOM 采样核实空列表与表头列结构。
+  - **阶段二（内置 `youtube-rod` 驱动）**：零修改 `internal/creator`、`internal/browser`、`internal/app/app_test.go`、`internal/app/smoke_test.go` 与 `cmd/platform-probe`，仅新建 `internal/platforms/youtube`（[driver.go](../internal/platforms/youtube/driver.go) 88 行 + [posts.js](../internal/platforms/youtube/posts.js) 74 行，共 **162 行**），并在 [types.go](../internal/social/types.go) `BuiltinPlatforms` 登记元数据与 [app.go](../internal/app/app.go) `platformOpeners` 加 1 行注册即自动联动官方域名白名单（`youtube.com`/`youtu.be`/`accounts.google.com`）、多模式/多账号测试与 `verify`。保持 **10 个共享工具、3 个直接依赖、18 MB 单二进制**不变。
+- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.7.0`，18 MB，10 工具）：
+  - 离线：`go vet ./...` 与全量 `go test -race ./...` 全部通过（含新增并行用例 `TestYouTubeReadOnlyWorkflow` 1.48s 与 `TestValidateSmartURL` 白名单测试，`internal/creator` 总耗时 19.96s）。
+  - 线上（`go run ./cmd/platform-probe verify -platform youtube -extra weibo`）：`collision_guard (youtube): PASS`、`version=1.7.0`、`tools=10`、`weibo.inspect`（0s）、`youtube.inspect`（2.42s，`source=youtube-rod`、`logged_in=true`、`writes=false`、`has_handle=true`、`has_nickname=true`、`caps=14`）、`youtube.me`（1.77s）、`youtube.list`（6.57s，0 视频空频道正常返回 `count=0`）、`youtube.unread`（1.96s）、`youtube.write_guard`（`unsupported`/`not_sent`）、`youtube.cdp_default_off`（`permission`）、`social_browser` 实机 `open`（2.91s）/`screenshot`（100ms，`attached=true`、`bytes=32582`）/`close`（60ms）、`youtube.release`（130ms）与 `AI_SOCIAL_CDP=1` 借出校验（390ms）全部通过。
+
 ## 2026-12-18 · v1.6.1 新平台适配流程提速与单一元数据注册表
 
 - **架构与工具链收口**：

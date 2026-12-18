@@ -29,6 +29,11 @@ func TestValidateSmartURL(t *testing.T) {
 		{"x", "https://x.com/home"},
 		{"x", "https://twitter.com/i/flow/login"},
 		{"x:alt", "https://pro.x.com/"},
+		{"youtube", "https://studio.youtube.com/"},
+		{"youtube", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+		{"youtube", "https://youtu.be/dQw4w9WgXcQ"},
+		{"youtube", "https://accounts.google.com/ServiceLogin"},
+		{"youtube:alt", "https://studio.youtube.com/channel/UC123456789012"},
 		{"weibo", "https://creator.weibo.com/home"},
 		{"x_new", "https://x.com/home"},
 	}
@@ -54,6 +59,9 @@ func TestValidateSmartURL(t *testing.T) {
 		{"x", "https://example.com/"},
 		{"x:alt", "https://bilibili.com/"},
 		{"x", "https://evilx.com/home"},
+		{"youtube", "https://example.com/"},
+		{"youtube:alt", "https://x.com/home"},
+		{"youtube", "https://evilyoutube.com/"},
 		// Scheme / credential / SSRF violations on extra platforms
 		{"weibo", "file:///etc/passwd"},
 		{"weibo", "javascript:alert(1)"},

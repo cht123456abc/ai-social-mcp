@@ -6,6 +6,7 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/youtube"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"bytes"
 	"context"
@@ -535,6 +536,183 @@ func TestXWorkflow(t *testing.T) {
 	again := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: social.Inspect})
 	if again.Account != ins.Account {
 		t.Fatalf("expected same x account after release, got %+v", again)
+	}
+}
+
+func TestYouTubeReadOnlyWorkflow(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	var state atomic.Int32 // 0=logged_out, 1=verify, 2=empty, 3=populated
+	var unreadCount atomic.Int32
+	unreadCount.Store(2)
+
+	ytSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		cur := state.Load()
+		switch r.URL.Path {
+		case "/v3/signin/identifier":
+			fmt.Fprint(w, `<!doctype html><html><body><form action="/v3/signin"><input type="email" name="identifier"></form></body></html>`)
+		case "/v3/signin/challenge/pwd":
+			fmt.Fprint(w, `<!doctype html><html><body>Verify it's you</body></html>`)
+		case "/":
+			switch cur {
+			case 0:
+				http.Redirect(w, r, "/v3/signin/identifier", http.StatusFound)
+			case 1:
+				http.Redirect(w, r, "/v3/signin/challenge/pwd", http.StatusFound)
+			default:
+				http.Redirect(w, r, "/channel/UCTestChannel123456", http.StatusFound)
+			}
+		case "/channel/UCTestChannel123456":
+			notifAria := "通知"
+			badge := ""
+			if n := unreadCount.Load(); n > 0 {
+				notifAria = fmt.Sprintf("%d 条未读通知", n)
+				badge = fmt.Sprintf(`<span class="notification-badge" style="display:inline-block;width:16px;height:16px">%d</span>`, n)
+			}
+			fmt.Fprintf(w, `<!doctype html><html><body>
+<script>window.ytcfg = {data_: {CHANNEL_ID: "UCTestChannel123456", LOGGED_IN: true}};</script>
+<ytcp-inbox-trigger><ytcp-icon-button aria-label="%s"></ytcp-icon-button>%s</ytcp-inbox-trigger>
+<ytcp-navigation-drawer>
+  <div id="entity-name">测试频道</div>
+  <a id="menu-item-1" href="/channel/UCTestChannel123456/videos/upload">内容</a>
+</ytcp-navigation-drawer>
+</body></html>`, notifAria, badge)
+		case "/channel/UCTestChannel123456/videos/upload":
+			if cur == 2 {
+				fmt.Fprint(w, `<!doctype html><html><body>
+<ytcp-navigation-drawer><div id="entity-name">测试频道</div></ytcp-navigation-drawer>
+<tp-yt-paper-progress hidden></tp-yt-paper-progress>
+<ytcp-video-section-content id="video-list">
+  <div class="no-content"><div class="no-content-header">没有可显示的内容</div></div>
+</ytcp-video-section-content></body></html>`)
+				return
+			}
+			fmt.Fprint(w, `<!doctype html><html><body>
+<ytcp-navigation-drawer><div id="entity-name">测试频道</div></ytcp-navigation-drawer>
+<ytcp-video-section-content id="video-list">
+  <ytcp-video-row>
+    <a id="video-title" href="/video/dQw4w9WgXcQ/edit">YouTube MCP Demo Video</a>
+    <div class="tablecell-visibility">公开</div>
+    <div class="tablecell-date">2026年12月18日<br>发布日期</div>
+    <div class="tablecell-views">1,234</div>
+    <div class="tablecell-comments">12</div>
+    <div class="tablecell-likes">100%</div>
+  </ytcp-video-row>
+  <ytcp-video-row>
+    <a id="video-title" href="/video/dQw4w9WgXcQ/edit">Duplicate copy should be deduped</a>
+  </ytcp-video-row>
+  <ytcp-video-row>
+    <a id="video-title" href="/video/AbCdEfGh123/edit">Private Draft Clip</a>
+    <div class="tablecell-visibility">草稿</div>
+    <div class="tablecell-date">—</div>
+    <div class="tablecell-views">—</div>
+    <div class="tablecell-comments">—</div>
+  </ytcp-video-row>
+</ytcp-video-section-content></body></html>`)
+		}
+	}))
+	defer ytSrv.Close()
+
+	site := youtube.Site()
+	site.Origin = ytSrv.URL
+	site.LoginOrigin = ytSrv.URL
+	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
+
+	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"youtube": d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
+	// 1. Logged-out redirect + QR cleanly unsupported
+	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: social.Inspect})
+	if ins.Code != "" || ins.Data["logged_in"] != false || ins.Data["writes_enabled"] != false || !strings.Contains(ins.Advice, "social_browser") {
+		t.Fatalf("unexpected logged-out inspect: %+v", ins)
+	}
+	if slices.Contains(ins.Capabilities, "get_login_qrcode") {
+		t.Fatalf("youtube should not advertise get_login_qrcode: %+v", ins.Capabilities)
+	}
+	qr := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: "get_login_qrcode"})
+	if qr.Code != "unsupported" || qr.Stage != "capability" {
+		t.Fatalf("expected unsupported qr for youtube, got %+v", qr)
+	}
+
+	// 2. Verification challenge route (/v3/signin/challenge/pwd)
+	state.Store(1)
+	ver := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: social.Inspect})
+	if ver.Code != "verification" {
+		t.Fatalf("expected verification on /v3/signin/challenge/pwd, got %+v", ver)
+	}
+
+	// 3. Logged in with empty video list (hidden progressbar + .no-content)
+	state.Store(2)
+	ins = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: social.Inspect})
+	if ins.Code != "" || ins.Account == "" || ins.Data["handle"] != "UCTestChannel123456" || ins.Data["nickname"] != "测试频道" || ins.Data["writes_enabled"] != false {
+		t.Fatalf("unexpected logged-in inspect: %+v", ins)
+	}
+	if slices.Contains(ins.Capabilities, "get_login_qrcode") || slices.Contains(ins.Capabilities, "publish_with_video") || slices.Contains(ins.Capabilities, "delete_post") || slices.Contains(ins.Capabilities, "browser_cdp") || !slices.Contains(ins.Capabilities, "browser_open") || len(ins.Capabilities) != 14 {
+		t.Fatalf("unexpected youtube capabilities: %+v", ins.Capabilities)
+	}
+	emptyLst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "list_feeds"})
+	if emptyLst.Code != "" || len(emptyLst.Items) != 0 || emptyLst.Data["count"] != 0 {
+		t.Fatalf("expected empty list on 0-video channel, got %+v", emptyLst)
+	}
+
+	// 4. Populated channel: dedup, visibility/status normalization, detail, search, stats, unread
+	state.Store(3)
+	lst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "list_feeds"})
+	if lst.Code != "" || len(lst.Items) != 2 || lst.Items[0].ID != "dQw4w9WgXcQ" || lst.Items[1].ID != "AbCdEfGh123" {
+		t.Fatalf("unexpected youtube list: %+v", lst)
+	}
+	srch := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "search_feeds", Keyword: "MCP Demo"})
+	if srch.Code != "" || len(srch.Items) != 1 || srch.Items[0].ID != "dQw4w9WgXcQ" || srch.Data["scope"] != "own_page" {
+		t.Fatalf("unexpected youtube search: %+v", srch)
+	}
+	det := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_feed_detail", Feed: "dQw4w9WgXcQ"})
+	if det.Code != "" || det.Data["title"] != "YouTube MCP Demo Video" || det.Data["published"] != "2026年12月18日" || det.Data["visibility"] != "公开可见" {
+		t.Fatalf("unexpected youtube detail: %+v", det)
+	}
+	draftDet := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_feed_detail", Feed: "AbCdEfGh123"})
+	if draftDet.Code != "" || draftDet.Data["status"] != "草稿" {
+		t.Fatalf("unexpected youtube draft detail: %+v", draftDet)
+	}
+	stats := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_note_stats", Feed: "dQw4w9WgXcQ"})
+	metrics, _ := stats.Data["metrics"].(map[string]string)
+	if stats.Code != "" || metrics["views"] != "1,234" || metrics["comments"] != "12" || metrics["likes"] != "100%" {
+		t.Fatalf("unexpected youtube stats: %+v", stats)
+	}
+	unread := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_unread_count"})
+	if unread.Code != "" || unread.Data["has_indicator"] != true {
+		t.Fatalf("expected youtube unread true, got %+v", unread)
+	}
+	unreadCount.Store(0)
+	unread = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_unread_count"})
+	if unread.Code != "" || unread.Data["has_indicator"] != false {
+		t.Fatalf("expected youtube unread false, got %+v", unread)
+	}
+
+	// 5. Write operations cleanly return unsupported
+	del := s.Invoke(ctx, social.Command{
+		Scope: social.Scope{Platform: "youtube", Account: ins.Account, Confirm: true, Key: "yt-del"},
+		Op:    "delete_post",
+		Feed:  "dQw4w9WgXcQ",
+		Patch: &social.Edit{Title: "YouTube MCP Demo Video"},
+	})
+	if del.Code != "unsupported" || del.Stage != "capability" {
+		t.Fatalf("expected unsupported delete_post on youtube, got %+v", del)
+	}
+
+	// 6. Release & re-inspect
+	rel := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: "release_session"})
+	if rel.Code != "" || rel.Data["released"] != true || d.Browser != nil {
+		t.Fatalf("unexpected youtube release: %+v", rel)
+	}
+	again := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: social.Inspect})
+	if again.Account != ins.Account {
+		t.Fatalf("expected same youtube account after release, got %+v", again)
 	}
 }
 
