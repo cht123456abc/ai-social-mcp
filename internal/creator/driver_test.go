@@ -4,6 +4,7 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/creator"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/bilibili"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/reddit"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/youtube"
@@ -692,6 +693,102 @@ func TestYouTubeReadOnlyWorkflow(t *testing.T) {
 		WantExtraStatus: "草稿",
 		StatsID:         "dQw4w9WgXcQ",
 		WantStats:       map[string]string{"views": "1,234", "comments": "12", "likes": "100%"},
+	})
+}
+
+func TestRedditReadOnlyWorkflow(t *testing.T) {
+	t.Parallel()
+	var state atomic.Int32 // 0=logged_out, 1=verify, 2=empty, 3=populated
+	var unreadCount atomic.Int32
+	unreadCount.Store(2)
+
+	redditSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		cur := state.Load()
+		switch r.URL.Path {
+		case "/login/":
+			fmt.Fprint(w, `<!doctype html><html><body><shreddit-app user-logged-in="false"></shreddit-app><a id="login-button" href="/login/">Log In</a></body></html>`)
+		case "/challenge":
+			fmt.Fprint(w, `<!doctype html><html><body><div>Verify your identity</div></body></html>`)
+		case "/":
+			switch cur {
+			case 0:
+				fmt.Fprint(w, `<!doctype html><html><body><shreddit-app user-logged-in="false"></shreddit-app><a id="login-button" href="/login/">Log In</a></body></html>`)
+			case 1:
+				http.Redirect(w, r, "/challenge", http.StatusFound)
+			default:
+				n := unreadCount.Load()
+				fmt.Fprintf(w, `<!doctype html><html><body>
+<shreddit-app user-logged-in="true" logged-in-username="Test_Reddit_User">
+  <reddit-header-large>
+    <a id="notifications-inbox-button" href="/notifications">Open inbox</a>
+    <dynamic-badge initial-count="%d" set-count-event="inbox_count_changed" data-id="notification-count-element"></dynamic-badge>
+    <button id="expand-user-drawer-button">Expand user menu</button>
+  </reddit-header-large>
+  <iframe src="https://www.google.com/recaptcha/enterprise/anchor?size=invisible" style="width:256px;height:60px"></iframe>
+</shreddit-app>
+</body></html>`, n)
+			}
+		case "/user/Test_Reddit_User/submitted/":
+			if cur == 2 {
+				fmt.Fprint(w, `<!doctype html><html><body>
+<shreddit-app user-logged-in="true" logged-in-username="Test_Reddit_User">
+  <main id="main-content">
+    <shreddit-feed>
+      <div>You don't have any posts yet</div>
+    </shreddit-feed>
+  </main>
+</shreddit-app>
+</body></html>`)
+				return
+			}
+			fmt.Fprint(w, `<!doctype html><html><body>
+<shreddit-app user-logged-in="true" logged-in-username="Test_Reddit_User">
+  <main id="main-content">
+    <shreddit-feed>
+      <article>
+        <shreddit-post id="t3_1xc3c9z" post-title="Reddit MCP Demo Post" permalink="/r/Snoo/comments/1xc3c9z/reddit_mcp_demo_post/" created-timestamp="2026-10-21T23:52:20.372000+0000" score="1241" comment-count="358" upvote-ratio="0.9565" award-count="7" item-state="UNMODERATED">
+          <time datetime="2026-10-21T23:52:20.372Z"></time>
+        </shreddit-post>
+      </article>
+      <article>
+        <shreddit-post id="t3_1xc3c9z" post-title="Duplicate copy should be deduped" score="1" comment-count="0"></shreddit-post>
+      </article>
+      <article>
+        <shreddit-post id="t3_1sbpwv9" post-title="Locked Archive Thread" permalink="/r/help/comments/1sbpwv9/locked_archive_thread/" created-timestamp="2026-04-03T21:09:08.120000+0000" score="207" comment-count="809" upvote-ratio="0.99" award-count="0" is-locked="">
+          <time datetime="2026-04-03T21:09:08.120Z"></time>
+        </shreddit-post>
+      </article>
+      <article>
+        <shreddit-post id="t3_promoted1" post-title="Promoted ad should be skipped" is-promoted=""></shreddit-post>
+      </article>
+    </shreddit-feed>
+  </main>
+</shreddit-app>
+</body></html>`)
+		}
+	}))
+	defer redditSrv.Close()
+
+	runReadOnlySiteContract(t, readOnlyContract{
+		Site:            reddit.Site(),
+		State:           &state,
+		UnreadCount:     &unreadCount,
+		ServerURL:       redditSrv.URL,
+		WantHandle:      "Test_Reddit_User",
+		WantNickname:    "u/Test_Reddit_User",
+		WantCapsCount:   14,
+		WantItems:       []social.Item{{ID: "t3_1xc3c9z"}, {ID: "t3_1sbpwv9"}},
+		SearchKeyword:   "MCP Demo",
+		WantSearchID:    "t3_1xc3c9z",
+		DetailID:        "t3_1xc3c9z",
+		WantDetailTitle: "Reddit MCP Demo Post",
+		WantDetailPub:   "2026-10-21T23:52:20.372Z",
+		WantDetailVis:   "公开可见",
+		ExtraDetailID:   "t3_1sbpwv9",
+		WantExtraStatus: "已锁定",
+		StatsID:         "t3_1xc3c9z",
+		WantStats:       map[string]string{"score": "1241", "comments": "358", "upvote_ratio": "96%", "awards": "7"},
 	})
 }
 

@@ -34,6 +34,11 @@ func TestValidateSmartURL(t *testing.T) {
 		{"youtube", "https://youtu.be/dQw4w9WgXcQ"},
 		{"youtube", "https://accounts.google.com/ServiceLogin"},
 		{"youtube:alt", "https://studio.youtube.com/channel/UC123456789012"},
+		{"reddit", "https://www.reddit.com/"},
+		{"reddit", "https://old.reddit.com/r/golang/"},
+		{"reddit", "https://i.redd.it/sample.png"},
+		{"reddit", "https://accounts.google.com/ServiceLogin"},
+		{"reddit:alt", "https://www.reddit.com/user/test_user/submitted/"},
 		{"weibo", "https://creator.weibo.com/home"},
 		{"x_new", "https://x.com/home"},
 	}
@@ -62,6 +67,9 @@ func TestValidateSmartURL(t *testing.T) {
 		{"youtube", "https://example.com/"},
 		{"youtube:alt", "https://x.com/home"},
 		{"youtube", "https://evilyoutube.com/"},
+		{"reddit", "https://example.com/"},
+		{"reddit:alt", "https://x.com/home"},
+		{"reddit", "https://evilreddit.com/"},
 		// Scheme / credential / SSRF violations on extra platforms
 		{"weibo", "file:///etc/passwd"},
 		{"weibo", "javascript:alert(1)"},

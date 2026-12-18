@@ -12,6 +12,7 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/bilibili"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/reddit"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/xiaohongshu"
@@ -28,6 +29,7 @@ var platformOpeners = map[string]func(root, chrome string, writes bool) social.D
 	"bilibili":        bilibili.New,
 	"x":               x.New,
 	"youtube":         youtube.New,
+	"reddit":          reddit.New,
 }
 
 // modeEnabled validates *_MODE uniformly across platforms: "" and "rod" enable
