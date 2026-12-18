@@ -1,0 +1,91 @@
+{
+  "platform": "instagram",
+  "display_name": "Instagram",
+  "origin": "https://www.instagram.com",
+  "login_url": "https://www.instagram.com/accounts/login/",
+  "home": "",
+  "list": "/{handle}/",
+  "allowed_domains": [
+    "instagram.com",
+    "cdninstagram.com",
+    "fbcdn.net"
+  ],
+  "identity": {
+    "check_login_before_id": true,
+    "login_selectors": [
+      "input[type=\"password\"]",
+      "form[action*=\"/accounts/login\"]"
+    ],
+    "login_text_regex": "Log in to Instagram|登录 Instagram",
+    "cookie_name": "ds_user_id",
+    "id_sources": [
+      {
+        "type": "href_regex",
+        "selector": "a[href^=\"/\"]:not(main *):not(article *):has(img[alt*=\"头像\"]), a[href^=\"/\"]:not(main *):not(article *):has(img[alt*=\"profile picture\" i]), a[href^=\"/\"]:not(main *):not(article *):has(img[alt*=\"Profile photo\" i])",
+        "regex": "^/([A-Za-z0-9._]{1,30})(?:/|$)",
+        "validate_regex": "^(?!(?:accounts|explore|reels|direct|stories|p|reel|tv|legal|about|developer|auth_platform)$)"
+      },
+      {
+        "type": "href_regex",
+        "selector": "a[href^=\"/\"]:not(main *):not(article *):has(img[src])",
+        "regex": "^/([A-Za-z0-9._]{1,30})(?:/|$)",
+        "validate_regex": "^(?!(?:accounts|explore|reels|direct|stories|p|reel|tv|legal|about|developer|auth_platform)$)"
+      }
+    ],
+    "nickname_sources": [
+      {
+        "type": "json_api",
+        "path": "form_data.first_name",
+        "api_url": "/api/v1/accounts/edit/web_form_data/"
+      },
+      {
+        "type": "href_regex",
+        "selector": "a[href^=\"/\"]:not(main *):not(article *):has(img[alt*=\"头像\"]), a[href^=\"/\"]:not(main *):not(article *):has(img[alt*=\"profile picture\" i]), a[href^=\"/\"]:not(main *):not(article *):has(img[alt*=\"Profile photo\" i])",
+        "regex": "^/([A-Za-z0-9._]{1,30})(?:/|$)"
+      },
+      {
+        "type": "href_regex",
+        "selector": "a[href^=\"/\"]:not(main *):not(article *):has(img[src])",
+        "regex": "^/([A-Za-z0-9._]{1,30})(?:/|$)"
+      }
+    ]
+  },
+  "notice": {
+    "container_selector": "a:has(svg[aria-label=\"通知\"]), a:has(svg[aria-label=\"Notifications\"]), div[role=\"button\"]:has(svg[aria-label=\"通知\"]), div[role=\"button\"]:has(svg[aria-label=\"Notifications\"]), [aria-label*=\"通知\"], [aria-label*=\"Notifications\" i]",
+    "check_aria": true,
+    "check_visible_children": true
+  },
+  "posts": {
+    "container_selector": "main[role=\"main\"], main",
+    "item_selector": "a[href*=\"/p/\"], a[href*=\"/reel/\"]",
+    "empty_text_regex": "分享照片|暂无帖子|尚无帖子|Share Photos|No Posts Yet|When you share photos|分享你的第一张照片",
+    "id": [
+      {
+        "type": "href_regex",
+        "regex": "/(?:p|reel|reels)/([A-Za-z0-9_-]{5,})(?:/|$)"
+      }
+    ],
+    "title": [
+      {
+        "type": "attr",
+        "selector": "img[alt]",
+        "attr": "alt"
+      },
+      {
+        "type": "text",
+        "first_line": true
+      }
+    ],
+    "title_fallbacks": [
+      {
+        "selector": "svg[aria-label*=\"Reel\" i], svg[aria-label*=\"视频\"], video",
+        "label": "[Reel]"
+      },
+      {
+        "selector": "img",
+        "label": "[Photo]"
+      }
+    ],
+    "title_fallback_prefix": "[Instagram "
+  }
+}

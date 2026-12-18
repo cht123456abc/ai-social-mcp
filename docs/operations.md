@@ -1,5 +1,10 @@
 # 脱敏验证记录
 
+## 2026-12-18 Instagram 内置只读声明式站点接入（v2.3.0）
+
+- **改动**：新增声明式站点包 `sites/instagram/site.json`，自动联动内置注册、域名白名单、`docs/instagram.md` 与能力表，核心引擎 0 侵入。
+- **验证**：`go vet ./...`、`go test -race ./internal/sites ./internal/social ./internal/browser` 与 `ai-social-mcp onboard verify -platform instagram -builtin` 通过；热固化实机：`instagram.inspect` 1.75s、`instagram.list` 6.28s (count=0)、`instagram.unread` 2.22s
+
 ## 2026-12-18 · v2.2.0 极速适配闭环升级（Schema 瘦身 5 倍、`capture/verify` 自诊断闭环、热会话/环境硬修与 5 原型 E2E）
 
 - **改动**：

@@ -153,10 +153,20 @@ func evalAPIShapes(page *rod.Page, urls []string) map[string]any {
 				const r = await fetch(u, {credentials: 'include'})
 				const j = await r.json()
 				const obj = (j && typeof j.data === 'object' && j.data) ? j.data : j
+				const nested = {}
+				if (obj && typeof obj === 'object') {
+					for (const k of Object.keys(obj).slice(0, 10)) {
+						const v = obj[k]
+						if (v && typeof v === 'object' && !Array.isArray(v)) {
+							nested[k] = Object.keys(v).slice(0, 20)
+						}
+					}
+				}
 				out[u] = {
 					status: r.status,
 					code: j?.code,
-					keys: obj && typeof obj === 'object' ? Object.keys(obj).slice(0, 20) : null
+					keys: obj && typeof obj === 'object' ? Object.keys(obj).slice(0, 20) : null,
+					nested_keys: Object.keys(nested).length ? nested : undefined
 				}
 			} catch (e) {
 				out[u] = {error: String(e).slice(0, 100)}

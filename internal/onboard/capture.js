@@ -279,6 +279,31 @@ const discoverProfileLinks = homeOrigin => {
     const u = (app.getAttribute('logged-in-username') || '').trim().replace(/^u\//i, '')
     if (u) add('/user/' + u + '/submitted/', 'shreddit_submitted', 'shreddit-app', 0)
   }
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (out.length >= 8) break
+    if (a.closest('article, main')) continue
+    const t = maskText(a.innerText || '')
+    const href = (a.getAttribute('href') || '').trim()
+    const pathOnly = href.split(/[?#]/)[0]
+    const hasAvatarImg = !!a.querySelector('img[alt*="头像"], img[alt*="profile picture" i], img[alt*="Profile photo" i]')
+    const isProfileText = /^(主页|个人主页|我的主页|Profile)$/i.test(t)
+    if ((isProfileText || hasAvatarImg) && /^\/[A-Za-z0-9._-]{2,}\/?$/.test(pathOnly) && !/^\/(explore|reels|direct|accounts|notifications|search|home)\b/i.test(pathOnly)) {
+      const reason = hasAvatarImg ? 'nav_avatar_profile' : 'nav_profile'
+      try {
+        const u = new URL(href, location.href)
+        if (u.origin === homeOrigin && !seen.has(u.pathname + u.search)) {
+          seen.add(u.pathname + u.search)
+          out.push({
+            reason,
+            raw_url: u.href,
+            masked_path: '/HANDLE_MASKED/' + (u.search ? '?...' : ''),
+            sel_hint: shortSelHint(a) || undefined,
+            text_len: t.length || undefined
+          })
+        }
+      } catch {}
+    }
+  }
   return out
 }
 
@@ -303,14 +328,15 @@ const runCaptureJS = (phase, homeOrigin, homePath, cookieName) => {
     const r = f.getBoundingClientRect()
     return r.width > 0 && r.height > 100
   })
-  const hasLoginWidget = !!document.querySelector('#login-button,[data-testid="loginButton"],a[href="/login"],a[href="/login/"],a[href="/i/flow/login"],input[type="email"][name="identifier"],shreddit-login-button,form[action*="/login"],button[name="login"],#loginbutton')
+  const hasVisiblePassword = [...document.querySelectorAll('input[type="password"]')].some(isVisible)
+  const hasLoginWidget = hasVisiblePassword || !!document.querySelector('#login-button,[data-testid="loginButton"],a[href="/login"],a[href="/login/"],a[href="/i/flow/login"],a[href^="/accounts/login"],input[type="email"][name="identifier"],shreddit-login-button,form[action*="/login"],button[name="login"],#loginbutton')
   const appLoggedAttr = (document.querySelector('shreddit-app')?.getAttribute('user-logged-in') || '').toLowerCase()
   const hasLoginText = hasLoginWidget || appLoggedAttr === 'false' ||
-    /扫码登录|扫码登陆|扫码使用|扫描二维码|微信扫码|手机号登录|密码登录|短信登录|登录即代表|Sign in to X|Log in to X|Log into Facebook|Log in to Facebook|登录 Facebook/.test(text)
-  const hasLoginPath = /(^|\/)(login|signin|sign-in|sign_in|ServiceLogin|v3\/signin|i\/flow\/login|register|signup|r\.php)(\/|$)/i.test(location.pathname)
+    /扫码登录|扫码登陆|扫码使用|扫描二维码|微信扫码|手机号登录|密码登录|短信登录|登录即代表|Sign in to X|Log in to X|Log into Facebook|Log in to Facebook|登录 Facebook|Log in to Instagram|登录 Instagram/.test(text)
+  const hasLoginPath = /(^|\/)(login|signin|sign-in|sign_in|ServiceLogin|v3\/signin|i\/flow\/login|accounts\/login|register|signup|r\.php)(\/|$)/i.test(location.pathname)
   const bouncedToRoot = !!(homePath && homePath !== '/' && location.pathname === '/')
   const hasVerify = hasVisibleCaptcha ||
-    /(^|\/)(captcha|verify|verification|challenge|checkpoint|two_step_verification|two_factor|recover|login\/checkpoint|login\/identify|sorry|account\/access|blocked)(\/|$)/i.test(location.pathname) ||
+    /(^|\/)(captcha|verify|verification|challenge|checkpoint|two_step_verification|two_factor|recover|login\/checkpoint|login\/identify|sorry|account\/access|blocked|auth_platform|recaptcha|accounts\/suspended)(\/|$)/i.test(location.pathname) ||
     /安全验证|请完成验证|接收短信验证码|确认你的身份|双重验证|输入验证码|你的账户已被暂停|Verify your identity|Confirm your identity|Two-factor authentication|Enter login code|Are you a robot|Authenticate your account|Verify it.?s you/i.test(text)
   const cookieOK = !cookieName || new RegExp('(?:^|;\\s*)' + cookieName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=[^;]+').test(document.cookie || '')
 

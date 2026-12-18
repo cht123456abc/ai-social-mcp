@@ -202,10 +202,10 @@ type PostsSpec struct {
 }
 
 const (
-	defaultVerifyPathRE   = `^/(captcha|verify|verification|challenge|checkpoint|two_step_verification|two_factor|recover|login/checkpoint|login/identify|blocked|account/access)\b`
+	defaultVerifyPathRE   = `^/(captcha|verify|verification|challenge|checkpoint|two_step_verification|two_factor|recover|login/checkpoint|login/identify|blocked|account/access|auth_platform|recaptcha|accounts/suspended)\b`
 	defaultVerifyIframe   = `iframe[src*="hcaptcha"],iframe[src*="arkoselabs"],iframe[src*="funcaptcha"],iframe[src*="recaptcha"]:not([src*="size=invisible"]),iframe[src*="challenges.cloudflare.com"]`
 	defaultVerifyTextRE   = `安全验证|请完成验证|接收短信验证码|确认你的身份|双重验证|输入验证码|Verify your identity|Confirm your identity|Two-factor authentication|Enter login code|Are you a robot|Verify it.?s you`
-	defaultLoginPathRE    = `^/(login|signin|sign-in|sign_in|register|signup|i/flow/login|ServiceLogin|v3/signin)\b`
+	defaultLoginPathRE    = `^/(login|signin|sign-in|sign_in|register|signup|i/flow/login|ServiceLogin|v3/signin|accounts/login)\b`
 	defaultBusySelector   = `[role="progressbar"], [aria-busy="true"], tp-yt-paper-progress`
 	defaultEmptySelector  = `[data-testid="emptyState"],[data-testid="empty-state"],.empty-state,.no-content`
 	defaultEmptyTextRegex = `暂无作品|暂无帖子|暂无稿件|没有可显示的帖子|没有可显示的内容|No posts yet|No posts available|No content available`
