@@ -3,7 +3,6 @@
   "display_name": "Instagram",
   "origin": "https://www.instagram.com",
   "login_url": "https://www.instagram.com/accounts/login/",
-  "home": "",
   "list": "/{handle}/",
   "allowed_domains": [
     "instagram.com",

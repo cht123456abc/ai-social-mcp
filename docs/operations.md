@@ -1,5 +1,10 @@
 # 脱敏验证记录
 
+## 2026-12-18 · v2.3.1 新平台适配 Agent 行为硬约束与 `NEXT_ACTION` 状态机
+
+- **改动**：在最高优先级 [AGENTS.md](../AGENTS.md) 与 [SKILL.md](../.agents/skills/ai-social-maintenance/SKILL.md) 确立新平台适配 4 条硬约束（首轮零探索、禁改 `.go`/`.js` 围栏、异常走轻量 `flash` 子 Agent 生成配置、`promote -release` 免二次核查）；[capture.go](../internal/onboard/capture.go)、[verify.go](../internal/onboard/verify.go)、[promote.go](../internal/onboard/promote.go) 增加显式 `NEXT_ACTION` 状态机指令；[spec.go](../sites/spec.go) 为 `home` 补齐 `omitempty` 并清理 [sites/instagram/site.json](../sites/instagram/site.json) 空字段。
+- **验证**：`go vet ./...`、`go test -race -count=1 ./sites ./internal/sites ./internal/social ./internal/browser ./internal/onboard`（含 `TestComputeCaptureNextAction` 与 5 原型 E2E）与 `./bin/ai-social-mcp onboard verify -platform instagram -builtin -extra weibo -version 2.3.1` 全项通过。
+
 ## 2026-12-18 Instagram 内置只读声明式站点接入（v2.3.0）
 
 - **改动**：新增声明式站点包 `sites/instagram/site.json`，自动联动内置注册、域名白名单、`docs/instagram.md` 与能力表，核心引擎 0 侵入。

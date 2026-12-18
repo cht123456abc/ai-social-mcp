@@ -22,7 +22,7 @@ type Spec struct {
 	Origin         string       `json:"origin"`
 	LoginOrigin    string       `json:"login_origin,omitempty"`
 	LoginURL       string       `json:"login_url,omitempty"`
-	Home           string       `json:"home"`
+	Home           string       `json:"home,omitempty"`
 	List           string       `json:"list"`
 	AllowedDomains []string     `json:"allowed_domains"`
 	QRSelector     string       `json:"qr_selector,omitempty"`

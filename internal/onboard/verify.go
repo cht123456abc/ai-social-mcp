@@ -231,6 +231,7 @@ func runHotVerifyOpts(opts hotVerifyOptions) error {
 		platform, insDur, ins.Source, ins.Data["logged_in"], ins.Data["writes_enabled"],
 		handleStr != "", len([]rune(handleStr)), nickStr != "", len([]rune(nickStr)), len(ins.Capabilities))
 	if ins.Code != "" || ins.Data["logged_in"] != true || ins.Data["writes_enabled"] != false || ins.Account == "" {
+		fmt.Printf("NEXT_ACTION: refine ONLY %s identity/login fields (do NOT edit Go/JS source or write Python scripts), then re-run verify -platform %s\n", specPath, platform)
 		return fmt.Errorf("%s inspect failed or not logged in: %+v", platform, ins)
 	}
 	parts = append(parts, fmt.Sprintf("`%s.inspect` %s", platform, insDur))
@@ -249,6 +250,7 @@ func runHotVerifyOpts(opts hotVerifyOptions) error {
 	fmt.Printf("%s.list (%s): state=%s count=%d\n", platform, lstDur, lst.State, len(lst.Items))
 	if lst.Code != "" {
 		printListDiag(handleStr)
+		fmt.Printf("NEXT_ACTION: inspect %s.diag above and refine ONLY %s posts selectors (do NOT edit Go/JS source or write Python scripts), then re-run verify -platform %s\n", platform, specPath, platform)
 		return fmt.Errorf("%s list failed: %+v", platform, lst)
 	}
 	parts = append(parts, fmt.Sprintf("`%s.list` %s (count=%d)", platform, lstDur, len(lst.Items)))
@@ -339,6 +341,7 @@ func runHotVerifyOpts(opts hotVerifyOptions) error {
 
 	total := time.Since(t0).Round(10 * time.Millisecond)
 	fmt.Printf("HOT_VERIFY PASS (%s): %s (total %s)\n", platform, strings.Join(parts, ", "), total)
+	fmt.Printf("NEXT_ACTION: if promoting to repo built-in, run './bin/ai-social-mcp onboard promote -platform %s -release'; otherwise report completion now (do NOT read source files or run extra scripts)\n", platform)
 
 	ev := verifyEvidence{
 		Platform:   platform,

@@ -64,6 +64,7 @@ type captureReport struct {
 	Draft       *specpkg.Spec      `json:"draft,omitempty"`
 	DraftDryRun *draftDryRunReport `json:"draft_dry_run,omitempty"`
 	WarmKept    bool               `json:"warm_kept,omitempty"`
+	NextAction  string             `json:"next_action"`
 }
 
 type captureOptions struct {
@@ -952,6 +953,7 @@ func runCaptureOpts(opts captureOptions) (captureReport, error) {
 		}
 	}
 
+	report.NextAction = computeCaptureNextAction(loggedIn, report)
 	report.DurationMS = time.Since(tStart).Milliseconds()
 	if !opts.suppressStdout {
 		enc := json.NewEncoder(os.Stdout)
@@ -959,6 +961,20 @@ func runCaptureOpts(opts captureOptions) (captureReport, error) {
 		return report, enc.Encode(report)
 	}
 	return report, nil
+}
+
+func computeCaptureNextAction(loggedIn bool, rep captureReport) string {
+	if !loggedIn {
+		return fmt.Sprintf("reopen_capture_wait_login: do NOT edit Go/JS source; re-run capture for %s (optionally with -cookie <name>) and wait for user login", rep.Platform)
+	}
+	dr := rep.DraftDryRun
+	if dr != nil && dr.Valid && dr.IdentityState == "ok" && dr.HasID && dr.PostsOK &&
+		(dr.PostsCount == 0 || (dr.SamplePost != nil && dr.SamplePost.HasID && dr.SamplePost.TitleLen > 0)) {
+		if rep.DraftSpec != "" && rep.FinalSpec != "" {
+			return fmt.Sprintf("cp_and_verify: cp %s %s && ./bin/ai-social-mcp onboard verify -platform %s (do NOT read or edit Go/JS source)", rep.DraftSpec, rep.FinalSpec, rep.Platform)
+		}
+	}
+	return fmt.Sprintf("write_minimal_spec_then_verify: write concise 25-45 line %s (use SKILL.md schema or a flash subagent; do NOT edit Go/JS source or write scripts), then run onboard verify -platform %s", rep.FinalSpec, rep.Platform)
 }
 
 func startWarmReaper(wsURL string, pid int, delay time.Duration) error {

@@ -126,3 +126,33 @@ func TestBumpMinorVersion(t *testing.T) {
 		t.Fatalf("got %q want 2.1.0", got)
 	}
 }
+
+func TestComputeCaptureNextAction(t *testing.T) {
+	t.Parallel()
+	unauth := computeCaptureNextAction(false, captureReport{Platform: "demo"})
+	if !strings.HasPrefix(unauth, "reopen_capture_wait_login:") {
+		t.Fatalf("unexpected unauth next_action: %q", unauth)
+	}
+	pass := computeCaptureNextAction(true, captureReport{
+		Platform:  "demo",
+		DraftSpec: "/tmp/demo.draft.json",
+		FinalSpec: "/tmp/demo.json",
+		DraftDryRun: &draftDryRunReport{
+			Valid: true, IdentityState: "ok", HasID: true, PostsOK: true, PostsCount: 1,
+			SamplePost: &draftSamplePost{HasID: true, TitleLen: 12},
+		},
+	})
+	if !strings.HasPrefix(pass, "cp_and_verify:") {
+		t.Fatalf("unexpected pass next_action: %q", pass)
+	}
+	refine := computeCaptureNextAction(true, captureReport{
+		Platform:  "demo",
+		FinalSpec: "/tmp/demo.json",
+		DraftDryRun: &draftDryRunReport{
+			Valid: true, IdentityState: "", HasID: false, PostsOK: false,
+		},
+	})
+	if !strings.HasPrefix(refine, "write_minimal_spec_then_verify:") {
+		t.Fatalf("unexpected refine next_action: %q", refine)
+	}
+}

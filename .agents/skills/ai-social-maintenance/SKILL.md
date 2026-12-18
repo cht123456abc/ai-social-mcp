@@ -10,20 +10,21 @@ description: 排查、优化、验收或回滚 ai-social-mcp。
 - 专用 Go 驱动（小红书/抖音/视频号）：只读相关文件最小修改并补离线回归；真实写入测试须当次授权、只用私密笔记并核实恢复。
 
 ### 新平台适配 3 轮极速剧本（目标纯工程 ≤30s 热固化 / ≤60s 内置发版）
-默认直接按只读声明式路径推进。**三条铁律**：
-- **零读源码**：严禁前置 `find`/`ls` 或读取 `.go`、`runtime.js`、其他 `site.json`（下方速查卡已包含全部合法字段）。
+默认直接按只读声明式路径推进。**四条硬约束（见 `AGENTS.md`）**：
+- **零读源码**：严禁前置 `find`/`ls`/`git` 或读取 `.go`、`runtime.js`、其他 `site.json`（下方速查卡已包含全部合法字段）。
+- **禁改源码**：适配对话内**严禁编辑任何 `.go` / `.js` 文件或执行 `go build`**；若 `capture` 漏采或提前退出，只允许用 `-cookie`/`-list`/`-api` 重连或调用 `social_browser(snapshot)` 1 轮补看，工具改进留待交付后单提。
 - **零写探针脚本**：严禁手写 Python/Go/Node 脚本调 MCP 或探 DOM（`capture` 已内置深度解剖与 0.5s 现场试跑，`verify` 已内置脱敏抽检与失败 `diag`）。
-- **异步静等**：`capture`/`verify`/`promote` 转后台 `RUNNING` 后立刻结束本轮等待系统唤醒，严禁中途 `manage_task(status)` 轮询或插轮读文件。
+- **严格服从 `NEXT_ACTION` 与异步静等**：`capture`/`verify`/`promote` 转后台 `RUNNING` 后立刻停手等唤醒，严禁中途 `manage_task(status)` 轮询；`promote -release` 返回 `NEXT_ACTION: done_stop` 后立刻结束汇报，严禁再读生成文档、再 `grep` 版本或手跑 `go test`/`git`。
 
 1. **Turn 1（t=0s 立刻弹窗）**：
-   - 直接异步执行：`./bin/ai-social-mcp onboard capture -platform <slug> -home <https://...> [-login-url <https://...>] [-list <https://...>] [-list-selector <css>] [-api <urls>] -headed -keep-warm 3m`（自动解耦登录页/首页、多标签页检测登录、识别 `/recover` 等验证页、深度解剖卡片并现场试跑生成 `<data_dir>/sites/<slug>.draft.json`）。
+   - 直接异步执行：`./bin/ai-social-mcp onboard capture -platform <slug> -home <https://...> [-login-url <https://...>] [-list <https://...>] [-list-selector <css>] [-api <urls>] -headed -keep-warm 3m`（自动解耦登录页/首页、多标签页检测登录、识别验证页、深度解剖卡片并现场试跑生成 `<data_dir>/sites/<slug>.draft.json`）。
    - 用一句白话告知用户“已为你打开独立登录窗口，登录完成后我会自动继续”，然后立刻停手等通知。
 2. **Turn 2（1 轮极简出稿 + 原子验收/晋升）**：
-   - `capture` 输出已内联精简版 `draft`、脱敏蓝图与 `draft_dry_run`（无需额外 `read_file` 草稿或任何源码）。
-   - **直通快路径**：若 `draft_dry_run` 已 `identity_state:"ok"`、`has_id:true`、`posts_ok:true` 且 `sample_post` 字段齐全，可直接用单条命令 `cp <draft_spec> <final_spec> && ./bin/ai-social-mcp onboard verify -platform <slug>` 一次验收！
-   - **需微调时**：按下方速查卡把精简版（约 25–45 行，**无需手写通用验证/空态/文档套话**）写入 `<data_dir>/sites/<slug>.json`（严禁和 `verify` 并发同轮，先写文件再跑 `verify`）。
+   - `capture` 输出已内联精简版 `draft`、脱敏蓝图、`draft_dry_run` 与 `next_action`（无需额外 `read_file` 草稿或任何源码）。
+   - **直通快路径（`next_action` 为 `cp_and_verify`）**：直接用单条命令 `cp <draft_spec> <final_spec> && ./bin/ai-social-mcp onboard verify -platform <slug>` 一次验收！
+   - **需微调时（`next_action` 为 `write_minimal_spec_then_verify`）**：优先派发 1 个轻量 `flash` 子 Agent（仅传下方速查卡与 `capture` 脱敏输出，禁读源码）在 2–3 秒内产出约 25–45 行精简版 JSON，写入 `<data_dir>/sites/<slug>.json`（先写文件再跑 `verify`，严禁并发同轮）。
    - **热固化交付（默认）**：执行 `./bin/ai-social-mcp onboard verify -platform <slug>`（复用热 Chrome 完成全链路校验与脱敏抽检回显，约 8–12s）。
-   - **晋升仓库内置并发版（维护主仓或用户要求内置时）**：直接执行单条原子命令 `./bin/ai-social-mcp onboard promote -platform <slug> -release`（自动迁入 `sites/<slug>/site.json`、生成文档/能力表/版本号、跑共享 Chrome `-race`、重编、实机复验并 `commit/tag/push`，约 35–40s）。
+   - **晋升仓库内置并发版（维护主仓或用户要求内置时）**：直接执行单条原子命令 `./bin/ai-social-mcp onboard promote -platform <slug> -release`（自动迁入 `sites/<slug>/site.json`、生成文档/能力表/版本号、跑共享 Chrome `-race`、重编、实机复验并 `commit/tag/push`，约 35–40s；看到 `NEXT_ACTION: done_stop` 立刻汇报）。
 3. **Turn 3**：返回简明结构化交付结论。
 
 ### 声明式 `site.json` 极简速查卡（引擎自动补全默认值，只需写平台差异）

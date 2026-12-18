@@ -8,7 +8,7 @@
 
 A single Go binary (~18 MB, 3 direct dependencies, 10 shared MCP tools) driving **<!-- SITE_LIST_EN:START -->Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube · Reddit · Facebook · Instagram<!-- SITE_LIST_EN:END -->**, plus **zero-code onboarding & zero-compile hot-solidification** (`<data_dir>/sites/<slug>.json`) for any additional platform via a built-in sandboxed browser smart layer (`social_browser`) and integrated `onboard` engine.
 
-![Version](https://img.shields.io/badge/version-v2.3.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.3.1-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)

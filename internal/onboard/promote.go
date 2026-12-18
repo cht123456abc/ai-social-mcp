@@ -313,5 +313,10 @@ func runPromote(args []string) error {
 	}
 
 	fmt.Printf("PROMOTE COMPLETE (%s -> v%s) in %s\n", platform, targetVer, time.Since(t0).Round(10*time.Millisecond))
+	if doRelease {
+		fmt.Printf("NEXT_ACTION: done_stop (tests, docs, version v%s, binary, live verify, commit, tag, and push are ALL complete — report concise summary now; do NOT read generated files, grep versions, or run extra go test / git commands)\n", targetVer)
+	} else {
+		fmt.Printf("NEXT_ACTION: run './bin/ai-social-mcp onboard promote -platform %s -release' to commit/tag/push, or stop if local-only\n", platform)
+	}
 	return nil
 }
