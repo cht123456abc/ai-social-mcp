@@ -49,12 +49,9 @@ func runVerify(args []string) error {
 	}
 
 	// 2. Start binary in strict read-only mode across all built-in platforms.
-	overrides := []string{
-		"AI_SOCIAL_XHS_WRITES=0",
-		"AI_SOCIAL_DOUYIN_WRITES=0",
-		"AI_SOCIAL_CHANNELS_WRITES=0",
-		"AI_SOCIAL_BILIBILI_WRITES=0",
-		"AI_SOCIAL_X_WRITES=0",
+	overrides := make([]string, 0, len(social.BuiltinPlatforms)+1)
+	for _, meta := range social.BuiltinPlatforms {
+		overrides = append(overrides, meta.EnvPrefix+"_WRITES=0")
 	}
 	if extra != "" {
 		overrides = append(overrides, "AI_SOCIAL_EXTRA_PLATFORMS="+extra)
@@ -304,18 +301,8 @@ func runVerify(args []string) error {
 }
 
 func platformVerifyHome(platform string) string {
-	switch platform {
-	case "xiaohongshu":
-		return "https://www.xiaohongshu.com/explore"
-	case "douyin":
-		return "https://creator.douyin.com/"
-	case "wechat_channels":
-		return "https://channels.weixin.qq.com/platform"
-	case "bilibili":
-		return "https://member.bilibili.com/platform/home"
-	case "x":
-		return "https://x.com/home"
-	default:
-		return ""
+	if meta, ok := social.LookupPlatform(platform); ok {
+		return meta.VerifyHome
 	}
+	return ""
 }

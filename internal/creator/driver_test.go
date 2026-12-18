@@ -28,8 +28,10 @@ import (
 var sites = map[string]creator.Site{"douyin": douyin.Site(), "wechat_channels": wechat_channels.Site()}
 
 func TestLocalWorkflow(t *testing.T) {
+	t.Parallel()
 	for platform, site := range sites {
 		t.Run(platform, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			site.EditPath = site.Upload
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -200,6 +202,7 @@ func fakeQRDataURL(t *testing.T) string {
 }
 
 func TestBilibiliWorkflow(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	qrURL := fakeQRDataURL(t)
 	var loggedIn atomic.Bool
@@ -357,6 +360,7 @@ func TestBilibiliWorkflow(t *testing.T) {
 }
 
 func TestXWorkflow(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	var state atomic.Int32 // 0=logged_out, 1=verify, 2=logged_in_empty, 3=logged_in_posts
 	var unreadCount atomic.Int32

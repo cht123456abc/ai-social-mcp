@@ -2,6 +2,17 @@
 
 只保留可复用结论、适用版本和限制。历史实现查 Git。
 
+## 2026-12-18 · v1.6.1 新平台适配流程提速与单一元数据注册表
+
+- **架构与工具链收口**：
+  - [types.go](../internal/social/types.go) 新增 `BuiltinPlatforms` 单一元数据注册表（`Name`/`EnvPrefix`/`Source`/`VerifyHome`/`AllowedDomains`/`HasWrites`），[app.go](../internal/app/app.go)、[smart_url.go](../internal/browser/smart_url.go)、[verify.go](../cmd/platform-probe/verify.go) 与多模式/冒烟测试统一自动派生，新增内置平台不再需要散改多处列表。
+  - [probe.go](../cmd/platform-probe/probe.go) 与 [probe.js](../cmd/platform-probe/probe.js) 新增 `-list-selector`（自动解析同源动态个人主页并脱敏路径）、首页 `feed_cards` 脱敏采样与空列表 `empty_diagnostics`（同步脱敏 `UserAvatar-Container-*` 与长数字 ID），单条命令一次采齐首页与动态主页线索。
+  - [driver_test.go](../internal/creator/driver_test.go) 与 [publish_regression_test.go](../internal/creator/publish_regression_test.go) 隔离浏览器用例启用 `t.Parallel()`，`internal/creator` `-race` 回归由 48.35s 降至 **18.52s**（全套 `-race` + 编译总耗时 30s）。
+  - [维护卡](../.agents/skills/ai-social-maintenance/SKILL.md) 固化“零技术术语默认路径”：新平台默认按只读确定层 + 内置 `social_browser` 推进，未登录时直接弹窗并以通俗白话引导，不再向用户抛出晦涩架构选择题。
+- **离线回归与线上复验**（`bin/ai-social-mcp` `v1.6.1`，18 MB，10 工具）：
+  - 离线：`go vet ./...` 与 `go test -race -count=1 ./internal/creator ./internal/app ./internal/browser ./internal/social ./cmd/platform-probe`（含 `TestProbeDynamicListSelectorAndEmptyDiagnostics`）全部通过。
+  - 线上：单次 `platform-probe probe -platform x -builtin -home https://x.com/home -list-selector 'a[data-testid="AppTabBar_Profile_Link"]' -cookie twid` 一次采全首页卡片与动态空主页诊断且零 PII 泄漏；`platform-probe verify -platform x -extra weibo`（`version=1.6.1`、`tools=10`、`x.inspect` 1.62s、`x.list` 4.33s、`x.unread` 0.83s、内置 `social_browser` 与 `AI_SOCIAL_CDP=1`）全部通过。
+
 ## 2026-12-18 · v1.6.0 X (Twitter) 平台两阶段接入与探路工具国际化修复
 
 - **两阶段平滑接入实证**：

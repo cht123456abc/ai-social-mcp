@@ -42,12 +42,11 @@ func checkWriteGate(t *testing.T, d social.Driver, platform string, wantWrites b
 }
 
 func TestLoadDriversModesAndWrites(t *testing.T) {
-	expectedSources := map[string]string{
-		"xiaohongshu":     "xhs-rod",
-		"douyin":          "douyin-rod",
-		"wechat_channels": "wechat_channels-rod",
-		"bilibili":        "bilibili-rod",
-		"x":               "x-rod",
+	expectedSources := make(map[string]string, len(social.BuiltinPlatforms))
+	explicitRodEnv := make(map[string]string, len(social.BuiltinPlatforms))
+	for _, meta := range social.BuiltinPlatforms {
+		expectedSources[meta.Name] = meta.Source
+		explicitRodEnv[meta.EnvPrefix+"_MODE"] = "rod"
 	}
 
 	t.Run("default_all_enabled_read_only", func(t *testing.T) {
@@ -63,18 +62,16 @@ func TestLoadDriversModesAndWrites(t *testing.T) {
 			if d == nil || d.Source() != wantSource {
 				t.Fatalf("%s: got driver=%v", platform, d)
 			}
+			meta, _ := social.LookupPlatform(platform)
+			if d.Supports("delete_post") != meta.HasWrites {
+				t.Fatalf("%s: Supports(delete_post)=%v != meta.HasWrites=%v", platform, d.Supports("delete_post"), meta.HasWrites)
+			}
 			checkWriteGate(t, d, platform, false)
 		}
 	})
 
 	t.Run("explicit_rod_backward_compatible", func(t *testing.T) {
-		drivers, err := loadDrivers(t.TempDir(), "/not-a-browser", mapEnv(map[string]string{
-			"AI_SOCIAL_XHS_MODE":      "rod",
-			"AI_SOCIAL_DOUYIN_MODE":   "rod",
-			"AI_SOCIAL_CHANNELS_MODE": "rod",
-			"AI_SOCIAL_BILIBILI_MODE": "rod",
-			"AI_SOCIAL_X_MODE":        "rod",
-		}))
+		drivers, err := loadDrivers(t.TempDir(), "/not-a-browser", mapEnv(explicitRodEnv))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,26 +88,26 @@ func TestLoadDriversModesAndWrites(t *testing.T) {
 	})
 
 	t.Run("selective_off_and_writes_ignored_when_off", func(t *testing.T) {
-		for _, spec := range platformSpecs {
+		for _, meta := range social.BuiltinPlatforms {
 			env := map[string]string{
-				spec.prefix + "_MODE":   "off",
-				spec.prefix + "_WRITES": "1",
+				meta.EnvPrefix + "_MODE":   "off",
+				meta.EnvPrefix + "_WRITES": "1",
 			}
 			drivers, err := loadDrivers(t.TempDir(), "/not-a-browser", mapEnv(env))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if drivers[spec.platform] != nil {
-				t.Fatalf("%s should be disabled when *_MODE=off", spec.platform)
+			if drivers[meta.Name] != nil {
+				t.Fatalf("%s should be disabled when *_MODE=off", meta.Name)
 			}
-			if len(drivers) != len(platformSpecs)-1 {
-				t.Fatalf("expected %d remaining drivers, got %d", len(platformSpecs)-1, len(drivers))
+			if len(drivers) != len(social.BuiltinPlatforms)-1 {
+				t.Fatalf("expected %d remaining drivers, got %d", len(social.BuiltinPlatforms)-1, len(drivers))
 			}
 		}
 
-		allOffEnv := make(map[string]string, len(platformSpecs))
-		for _, spec := range platformSpecs {
-			allOffEnv[spec.prefix+"_MODE"] = "off"
+		allOffEnv := make(map[string]string, len(social.BuiltinPlatforms))
+		for _, meta := range social.BuiltinPlatforms {
+			allOffEnv[meta.EnvPrefix+"_MODE"] = "off"
 		}
 		allOff, err := loadDrivers(t.TempDir(), "/not-a-browser", mapEnv(allOffEnv))
 		if err != nil || len(allOff) != 0 {
@@ -119,29 +116,29 @@ func TestLoadDriversModesAndWrites(t *testing.T) {
 	})
 
 	t.Run("writes_require_1", func(t *testing.T) {
-		for _, spec := range platformSpecs {
+		for _, meta := range social.BuiltinPlatforms {
 			for _, raw := range []string{"", "0", "true", "yes"} {
 				drivers, err := loadDrivers(t.TempDir(), "/not-a-browser", mapEnv(map[string]string{
-					spec.prefix + "_WRITES": raw,
+					meta.EnvPrefix + "_WRITES": raw,
 				}))
 				if err != nil {
 					t.Fatal(err)
 				}
-				checkWriteGate(t, drivers[spec.platform], spec.platform, false)
+				checkWriteGate(t, drivers[meta.Name], meta.Name, false)
 			}
 			drivers, err := loadDrivers(t.TempDir(), "/not-a-browser", mapEnv(map[string]string{
-				spec.prefix + "_WRITES": "1",
+				meta.EnvPrefix + "_WRITES": "1",
 			}))
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkWriteGate(t, drivers[spec.platform], spec.platform, true)
+			checkWriteGate(t, drivers[meta.Name], meta.Name, true)
 		}
 	})
 
 	t.Run("invalid_mode_rejected_uniformly", func(t *testing.T) {
-		for _, spec := range platformSpecs {
-			modeEnv := spec.prefix + "_MODE"
+		for _, meta := range social.BuiltinPlatforms {
+			modeEnv := meta.EnvPrefix + "_MODE"
 			for _, bad := range []string{"fixture", "mock", "on", "1", "ROD", "OFF", "invalid"} {
 				_, err := loadDrivers(t.TempDir(), "/not-a-browser", mapEnv(map[string]string{modeEnv: bad}))
 				want := "unsupported " + modeEnv + ": use rod or off"
@@ -153,9 +150,9 @@ func TestLoadDriversModesAndWrites(t *testing.T) {
 	})
 
 	t.Run("os_getenv_integration", func(t *testing.T) {
-		for _, spec := range platformSpecs {
-			t.Setenv(spec.prefix+"_MODE", "")
-			t.Setenv(spec.prefix+"_WRITES", "")
+		for _, meta := range social.BuiltinPlatforms {
+			t.Setenv(meta.EnvPrefix+"_MODE", "")
+			t.Setenv(meta.EnvPrefix+"_WRITES", "")
 		}
 		t.Setenv("AI_SOCIAL_DOUYIN_MODE", "off")
 		t.Setenv("AI_SOCIAL_XHS_MODE", "rod")
@@ -172,8 +169,8 @@ func TestLoadDriversModesAndWrites(t *testing.T) {
 	})
 
 	t.Run("cdp_url_loopback_validation", func(t *testing.T) {
-		for _, spec := range platformSpecs {
-			cdpEnv := spec.prefix + "_CDP_URL"
+		for _, meta := range social.BuiltinPlatforms {
+			cdpEnv := meta.EnvPrefix + "_CDP_URL"
 			if _, err := loadDrivers(t.TempDir(), "/not-a-browser", mapEnv(map[string]string{
 				cdpEnv: "http://127.0.0.1:9222",
 			})); err != nil {
@@ -188,12 +185,21 @@ func TestLoadDriversModesAndWrites(t *testing.T) {
 	})
 
 	t.Run("platform_registry_and_unified_cdp_error", func(t *testing.T) {
+		if len(platformOpeners) != len(social.BuiltinPlatforms) {
+			t.Fatalf("platformOpeners (%d) diverged from BuiltinPlatforms (%d)", len(platformOpeners), len(social.BuiltinPlatforms))
+		}
 		var configured []string
-		for _, spec := range platformSpecs {
-			configured = append(configured, spec.platform)
+		for _, meta := range social.BuiltinPlatforms {
+			if platformOpeners[meta.Name] == nil {
+				t.Fatalf("missing driver opener for %s", meta.Name)
+			}
+			if len(meta.AllowedDomains) == 0 || meta.VerifyHome == "" {
+				t.Fatalf("incomplete BuiltinPlatforms metadata for %s: %+v", meta.Name, meta)
+			}
+			configured = append(configured, meta.Name)
 		}
 		if !slices.Equal(configured, social.Platforms) {
-			t.Fatalf("platformSpecs %v diverged from social.Platforms %v", configured, social.Platforms)
+			t.Fatalf("BuiltinPlatforms %v diverged from social.Platforms %v", configured, social.Platforms)
 		}
 		root := t.TempDir()
 		drivers, err := loadDrivers(root, "/not-a-browser", mapEnv(nil))
@@ -237,7 +243,7 @@ func TestLoadDriversModesAndWrites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(drivers) != len(platformSpecs)+2 || drivers["weibo"] == nil || drivers["x_2"] == nil {
+		if len(drivers) != len(social.BuiltinPlatforms)+2 || drivers["weibo"] == nil || drivers["x_2"] == nil {
 			t.Fatalf("unexpected drivers: %+v", drivers)
 		}
 		if drivers["weibo"].Source() != "weibo-browser" || drivers["x_2"].Source() != "x_2-browser" {

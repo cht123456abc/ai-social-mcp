@@ -20,18 +20,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type platformSpec struct {
-	platform string
-	prefix   string
-	open     func(root, chrome string, writes bool) social.Driver
-}
-
-var platformSpecs = []platformSpec{
-	{platform: "xiaohongshu", prefix: "AI_SOCIAL_XHS", open: xiaohongshu.New},
-	{platform: "douyin", prefix: "AI_SOCIAL_DOUYIN", open: douyin.New},
-	{platform: "wechat_channels", prefix: "AI_SOCIAL_CHANNELS", open: wechat_channels.New},
-	{platform: "bilibili", prefix: "AI_SOCIAL_BILIBILI", open: bilibili.New},
-	{platform: "x", prefix: "AI_SOCIAL_X", open: x.New},
+var platformOpeners = map[string]func(root, chrome string, writes bool) social.Driver{
+	"xiaohongshu":     xiaohongshu.New,
+	"douyin":          douyin.New,
+	"wechat_channels": wechat_channels.New,
+	"bilibili":        bilibili.New,
+	"x":               x.New,
 }
 
 // modeEnabled validates *_MODE uniformly across platforms: "" and "rod" enable
@@ -68,12 +62,8 @@ func validExtraPlatform(name string) bool {
 }
 
 func isBuiltinPlatform(name string) bool {
-	for _, spec := range platformSpecs {
-		if spec.platform == name {
-			return true
-		}
-	}
-	return false
+	_, ok := social.LookupPlatform(name)
+	return ok
 }
 
 func parseProfiles(envName, raw string) ([]string, error) {
@@ -118,38 +108,42 @@ func applyProfile(d social.Driver, alias string) {
 // profiles (<platform>:<profile>), and optional extra platforms configured via
 // AI_SOCIAL_EXTRA_PLATFORMS.
 func loadDrivers(root, chrome string, getenv func(string) string) (map[string]social.Driver, error) {
-	drivers := make(map[string]social.Driver, len(platformSpecs))
-	for _, spec := range platformSpecs {
-		modeEnv := spec.prefix + "_MODE"
+	drivers := make(map[string]social.Driver, len(social.BuiltinPlatforms))
+	for _, meta := range social.BuiltinPlatforms {
+		open := platformOpeners[meta.Name]
+		if open == nil {
+			return nil, fmt.Errorf("built-in platform %q missing driver opener", meta.Name)
+		}
+		modeEnv := meta.EnvPrefix + "_MODE"
 		enabled, err := modeEnabled(modeEnv, getenv(modeEnv))
 		if err != nil {
 			return nil, err
 		}
 		if enabled {
-			cdpEnv := spec.prefix + "_CDP_URL"
+			cdpEnv := meta.EnvPrefix + "_CDP_URL"
 			cdpURL := strings.TrimSpace(getenv(cdpEnv))
 			if err := browser.ValidateLoopbackCDP(cdpURL); err != nil {
 				return nil, fmt.Errorf("invalid %s: %w", cdpEnv, err)
 			}
-			d := spec.open(root, chrome, getenv(spec.prefix+"_WRITES") == "1")
+			d := open(root, chrome, getenv(meta.EnvPrefix+"_WRITES") == "1")
 			attachExternalCDP(d, cdpURL)
-			drivers[spec.platform] = d
+			drivers[meta.Name] = d
 
-			profilesEnv := spec.prefix + "_PROFILES"
+			profilesEnv := meta.EnvPrefix + "_PROFILES"
 			profiles, err := parseProfiles(profilesEnv, getenv(profilesEnv))
 			if err != nil {
 				return nil, err
 			}
 			for _, alias := range profiles {
-				slot := spec.platform + ":" + alias
-				profilePrefix := spec.prefix + "_" + strings.ToUpper(alias)
+				slot := meta.Name + ":" + alias
+				profilePrefix := meta.EnvPrefix + "_" + strings.ToUpper(alias)
 				pCDPEnv := profilePrefix + "_CDP_URL"
 				pCDPURL := strings.TrimSpace(getenv(pCDPEnv))
 				if err := browser.ValidateLoopbackCDP(pCDPURL); err != nil {
 					return nil, fmt.Errorf("invalid %s: %w", pCDPEnv, err)
 				}
 				// Secondary profiles default to read-only unless explicitly opted in.
-				pd := spec.open(root, chrome, getenv(profilePrefix+"_WRITES") == "1")
+				pd := open(root, chrome, getenv(profilePrefix+"_WRITES") == "1")
 				applyProfile(pd, alias)
 				attachExternalCDP(pd, pCDPURL)
 				drivers[slot] = pd

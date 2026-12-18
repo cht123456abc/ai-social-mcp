@@ -25,6 +25,7 @@ type probeConfig struct {
 	builtin      bool
 	homeURL      string
 	listURL      string
+	listSelector string
 	uploadURL    string
 	apiURLs      []string
 	cookieName   string
@@ -122,6 +123,42 @@ func evalAPIShapes(page *rod.Page, urls []string) map[string]any {
 	return out
 }
 
+func resolveListURL(page *rod.Page, homeOrigin, selector string) string {
+	selector = strings.TrimSpace(selector)
+	if selector == "" {
+		return ""
+	}
+	v, err := page.Timeout(8*time.Second).Eval(`(sel, homeOrigin) => {
+		const el = document.querySelector(sel)
+		const href = el?.getAttribute('href') || ''
+		if (!href) return ''
+		try {
+			const u = new URL(href, location.href)
+			return u.origin === homeOrigin ? u.href : ''
+		} catch {
+			return ''
+		}
+	}`, selector, homeOrigin)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(v.Value.Str())
+}
+
+func maskDynamicListPaths(report map[string]any) {
+	if report == nil {
+		return
+	}
+	report["pathname"] = "/DYNAMIC_PATH_MASKED"
+	if docs, ok := report["docs"].([]any); ok {
+		for _, item := range docs {
+			if m, ok := item.(map[string]any); ok {
+				m["pathname"] = "/DYNAMIC_PATH_MASKED"
+			}
+		}
+	}
+}
+
 func runProbe(args []string) error {
 	fs := flag.NewFlagSet("probe", flag.ContinueOnError)
 	var cfg probeConfig
@@ -131,6 +168,7 @@ func runProbe(args []string) error {
 	fs.BoolVar(&cfg.builtin, "builtin", false, "probe an already built-in platform instead of AI_SOCIAL_EXTRA_PLATFORMS")
 	fs.StringVar(&cfg.homeURL, "home", "", "creator center home URL")
 	fs.StringVar(&cfg.listURL, "list", "", "optional content management list URL")
+	fs.StringVar(&cfg.listSelector, "list-selector", "", "optional CSS selector on home page whose same-origin href locates the dynamic profile/list page")
 	fs.StringVar(&cfg.uploadURL, "upload", "", "optional upload page URL")
 	fs.StringVar(&rawAPIs, "api", "", "optional comma-separated read-only JSON API URLs to inspect key shapes")
 	fs.StringVar(&cfg.cookieName, "cookie", "", "optional non-secret cookie name confirming authenticated session")
@@ -272,10 +310,19 @@ func runProbe(args []string) error {
 			report.Home = home
 		}
 		report.APIShapes = evalAPIShapes(page, cfg.apiURLs)
-		if cfg.listURL != "" {
-			if page.Timeout(15*time.Second).Navigate(cfg.listURL) == nil {
+		targetList := cfg.listURL
+		dynamicList := false
+		if targetList == "" && cfg.listSelector != "" {
+			targetList = resolveListURL(page, homeOrigin, cfg.listSelector)
+			dynamicList = targetList != ""
+		}
+		if targetList != "" {
+			if page.Timeout(15*time.Second).Navigate(targetList) == nil {
 				time.Sleep(cfg.settle)
 				if lst, err := evalProbePhase(page, "list", homeOrigin, homePath, cfg.cookieName); err == nil {
+					if dynamicList {
+						maskDynamicListPaths(lst)
+					}
 					report.List = lst
 				}
 			}

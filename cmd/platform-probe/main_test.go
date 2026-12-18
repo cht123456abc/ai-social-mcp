@@ -153,3 +153,79 @@ func TestProbeJSOfflineSanitization(t *testing.T) {
 		t.Fatalf("upload probe missing expected controls: %s", upJSON)
 	}
 }
+
+func TestProbeDynamicListSelectorAndEmptyDiagnostics(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/home":
+			fmt.Fprint(w, `<!doctype html><html><body>
+<a data-testid="AppTabBar_Profile_Link" href="/SecretHandle99">Profile</a>
+<a data-testid="External_Link" href="https://evil.example.com/pwn">Ext</a>
+<article data-testid="tweet">
+  <a href="/SecretAuthor/status/1999999999999"><time datetime="2026-12-18T06:00:00.000Z">1h</time></a>
+  <button data-testid="like" aria-label="123 Likes">123</button>
+</article>
+</body></html>`)
+		case "/SecretHandle99":
+			fmt.Fprint(w, `<!doctype html><html><body>
+<div data-testid="primaryColumn">
+  <div data-testid="UserAvatar-Container-SecretHandle99"></div>
+  <div data-testid="UserName">Secret Name</div>
+  <div data-testid="cellInnerDiv"><div data-testid="UserCell">Rec</div></div>
+</div></body></html>`)
+		}
+	}))
+	defer srv.Close()
+
+	sess := browser.New(t.TempDir(), "probe-dyn-test", os.Getenv("AI_SOCIAL_CHROME"))
+	if err := sess.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Stop()
+
+	if err := sess.Page.Navigate(srv.URL + "/home"); err != nil {
+		t.Fatal(err)
+	}
+	sess.Page.MustWaitLoad()
+
+	// 1. Dynamic selector resolves same-origin href and rejects cross-origin href
+	got := resolveListURL(sess.Page, srv.URL, `a[data-testid="AppTabBar_Profile_Link"]`)
+	if got != srv.URL+"/SecretHandle99" {
+		t.Fatalf("resolveListURL=%q", got)
+	}
+	if bad := resolveListURL(sess.Page, srv.URL, `a[data-testid="External_Link"]`); bad != "" {
+		t.Fatalf("expected cross-origin selector rejected, got %q", bad)
+	}
+
+	// 2. Home probe captures sanitized feed_cards without leaking author or status ID
+	home, err := evalProbePhase(sess.Page, "home", srv.URL, "/home", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	homeJSON, _ := json.Marshal(home)
+	if strings.Contains(string(homeJSON), "SecretAuthor") || strings.Contains(string(homeJSON), "1999999999999") {
+		t.Fatalf("home feed_cards leaked PII: %s", homeJSON)
+	}
+	if !strings.Contains(string(homeJSON), "HANDLE_MASKED/status/NUM_MASKED") {
+		t.Fatalf("home feed_cards missing masked status pattern: %s", homeJSON)
+	}
+
+	// 3. Dynamic empty list page emits masked empty_diagnostics and masks dynamic pathname
+	if err := sess.Page.Navigate(got); err != nil {
+		t.Fatal(err)
+	}
+	sess.Page.MustWaitLoad()
+	lst, err := evalProbePhase(sess.Page, "list", srv.URL, "/home", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	maskDynamicListPaths(lst)
+	lstJSON, _ := json.Marshal(lst)
+	if strings.Contains(string(lstJSON), "SecretHandle99") || strings.Contains(string(lstJSON), "Secret Name") {
+		t.Fatalf("dynamic list leaked handle/name: %s", lstJSON)
+	}
+	if !strings.Contains(string(lstJSON), "UserAvatar-Container-MASKED") || !strings.Contains(string(lstJSON), "DYNAMIC_PATH_MASKED") {
+		t.Fatalf("missing masked diagnostics/pathname: %s", lstJSON)
+	}
+}

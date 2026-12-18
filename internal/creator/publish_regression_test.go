@@ -32,6 +32,7 @@ func prepareTestMedia(t *testing.T, root, name string) string {
 }
 
 func TestDouyinMultilineEmojiHashtagPublish(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	site := douyin.Site()
 	site.EditPath = site.Upload
@@ -234,6 +235,7 @@ func TestDouyinMultilineEmojiHashtagPublish(t *testing.T) {
 }
 
 func TestPublishConfigureTimeoutReturnsNotSent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	site := douyin.Site()
 	site.EditPath = site.Upload
@@ -333,6 +335,7 @@ func TestPublishConfigureTimeoutReturnsNotSent(t *testing.T) {
 }
 
 func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	site := wechat_channels.Site()
 	site.EditPath = site.Upload
