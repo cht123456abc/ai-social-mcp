@@ -17,9 +17,16 @@ func processAlive(pid int) bool {
 }
 
 func isolatedEnv(dir string) []string {
+	// Keep TMPDIR short (e.g. /tmp) instead of pointing at the deep profile
+	// directory: on Linux, Chromium creates $TMPDIR/.org.chromium.Chromium.XXXXXX/SingletonSocket,
+	// which exceeds Unix sockaddr_un.sun_path (108 bytes) when TMPDIR is too long.
+	tmp := os.TempDir()
+	if len(tmp) > 40 {
+		tmp = "/tmp"
+	}
 	env := []string{
 		"HOME=" + dir,
-		"TMPDIR=" + dir,
+		"TMPDIR=" + tmp,
 		"PATH=/usr/bin:/bin",
 	}
 	if runtime.GOOS == "linux" {

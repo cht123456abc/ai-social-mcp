@@ -2,6 +2,11 @@
 
 只保留可复用结论、适用版本和限制。历史实现查 Git。
 
+## 2026-12-18 · v1.5.1 修复 Linux 深路径下 Chrome `SingletonSocket` 超过 108 字节限制
+
+- **根因与修复**：[process_unix.go](../internal/browser/process_unix.go) 原将 `TMPDIR` 指向隔离 Profile 目录，在 Linux 上当 Profile 路径超过 ~60 字符时，Chromium 创建的 `$TMPDIR/.org.chromium.Chromium.XXXXXX/SingletonSocket` 超过 Unix `sun_path`（108 字节）上限导致启动失败；改为保持短 `TMPDIR`（超 40 字节回落 `/tmp`），`HOME`/`XDG_*` 仍保持目录隔离，并在 [session_test.go](../internal/browser/session_test.go) 补回归断言。
+- **验证**：`go vet ./...`、`go test -race -count=1 ./internal/browser ./internal/app` 与 `go run ./cmd/platform-probe verify -platform bilibili -extra weibo`（`version=1.5.1`、`tools=10`）全部通过。
+
 ## 2026-12-18 · v1.5.0 开源发布基线（独立数据目录、标准模块路径、Apache-2.0 与 CI/Release）
 
 - **数据目录三档解析与启动诊断**：新增 `AI_SOCIAL_DATA_DIR`（支持 `~/` 展开），未设时仓库内 `bin/ai-social-mcp` 继续沿用 `.local/data`（向后兼容本机登录态），独立预编译二进制自动回落至 `~/.ai-social-mcp`；[main.go](../main.go) 输出具体启动失败原因。

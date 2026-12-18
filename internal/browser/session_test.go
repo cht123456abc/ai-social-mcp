@@ -282,4 +282,16 @@ func TestResolveChromeCrossPlatform(t *testing.T) {
 	if ins.Data["profile"] != "work" {
 		t.Fatalf("expected profile=work in inspect data, got %+v", ins.Data)
 	}
+
+	// isolatedEnv keeps TMPDIR short even for deeply nested profile paths so Linux
+	// Chromium SingletonSocket never exceeds the 108-byte sun_path limit.
+	deepProfile := "/tmp/TestWeChatChannelsTranscodingAndVerify1234567890/001/wechat_channels-profile"
+	for _, entry := range isolatedEnv(deepProfile) {
+		if strings.HasPrefix(entry, "TMPDIR=") {
+			val := strings.TrimPrefix(entry, "TMPDIR=")
+			if len(val) > 40 || val == deepProfile {
+				t.Fatalf("TMPDIR too long for Unix SingletonSocket: %q", val)
+			}
+		}
+	}
 }
