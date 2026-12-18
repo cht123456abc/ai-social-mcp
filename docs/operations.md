@@ -2,6 +2,18 @@
 
 只保留可复用结论、适用版本和限制。历史实现查 Git。
 
+## 2026-12-18 · v1.7.1 新平台适配极致提速（单趟 Web Components 探路、契约测试复用与并行回归）
+
+- **适配速度量化与五项提速改造**：
+  - [VISION.md](../VISION.md) 正式将“新平台适配速度”纳入量化目标（阶段一 ≤1 分钟零代码；阶段二固化只读驱动总耗时 ≤5 分钟、纯工程 ≤3 分钟、单次 `probe` 采全、引擎 0 侵入、改动 ≤8 文件）。
+  - [probe.js](../cmd/platform-probe/probe.js) 与 [probe.go](../cmd/platform-probe/probe.go) 过滤不可见进度条并在列表页等待可见进度条结束（上限 8s），新增 Web Components 自定义元素分布、`table_headers` 表头、空状态与 `global_flags` 脱敏采样，全阶段 `pathname`/`href` 统一脱敏 `/channel/UC_MASKED` 与 `/video/VID_MASKED`（单趟采全 YouTube Studio，零二次补采）。
+  - [driver_test.go](../internal/creator/driver_test.go) 抽取共享 `runReadOnlySiteContract`，重构 X 与 YouTube 只读工作流用例（后续新只读平台仅补 HTML fixture 与期望值，测试样板减约 75%）。
+  - [tools.go](../internal/app/tools.go) 与两份 `SKILL.md` 去平台枚举化，[维护卡](../.agents/skills/ai-social-maintenance/SKILL.md) 固化 `. ./env.sh` 提示、“先弹窗登录再并行读最小参考”人机流水线与按改动范围分层 `-race` 策略。
+  - `internal/platforms/xiaohongshu` 4 个隔离浏览器离线用例与 `cmd/platform-probe` 用例补齐 `t.Parallel()`：`xiaohongshu` `-race` 由 47.87s 降至 **28.79s**（-40%），`cmd/platform-probe` `-race` 由 8.20s 降至 **2.95s**（-64%），全仓 `-race` 由 51s 降至 **33s**（-35%）。
+- **离线回归与线上复验**（`bin/ai-social-mcp` `v1.7.1`，18 MB，10 工具）：
+  - 离线：`go vet ./...` 与全量 `go test -race -count=1 ./...`（含新增 `TestProbeWebComponentsAndHiddenProgressbar` 与 `runReadOnlySiteContract`）全部通过。
+  - 线上：单次 `platform-probe probe -platform youtube -builtin -home https://studio.youtube.com/ -list-selector 'a[href*="/videos"]'` 一次采全 `ytcp-inbox-trigger`、`global_flags`、`ytcp-video-section-content`、`table_headers`（6 列）与 `has_empty_state=true`、`has_progressbar=false` 且零 PII 泄漏；`platform-probe verify -platform youtube -extra weibo`（`version=1.7.1`、`tools=10`、`youtube.inspect` 2.87s、`youtube.list` 4.68s、`youtube.unread` 1.30s、内置 `social_browser` 与 `AI_SOCIAL_CDP=1`）全部通过。
+
 ## 2026-12-18 · v1.7.0 YouTube (YouTube Studio) 只读驱动接入与新架构首次实证
 
 - **基于 `v1.6.1` 单一注册表架构的端到端接入**：

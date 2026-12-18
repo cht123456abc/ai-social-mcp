@@ -145,6 +145,21 @@ func resolveListURL(page *rod.Page, homeOrigin, selector string) string {
 	return strings.TrimSpace(v.Value.Str())
 }
 
+func waitForVisibleProgressbarDone(page *rod.Page, maxWait time.Duration) {
+	deadline := time.Now().Add(maxWait)
+	for time.Now().Before(deadline) {
+		v, err := page.Timeout(3 * time.Second).Eval(`() => {
+			return [...document.querySelectorAll('[role="progressbar"],tp-yt-paper-progress')].some(e =>
+				e.getClientRects().length > 0 && !e.hidden && e.getAttribute('aria-hidden') !== 'true'
+			)
+		}`)
+		if err != nil || !v.Value.Bool() {
+			return
+		}
+		time.Sleep(350 * time.Millisecond)
+	}
+}
+
 func maskDynamicListPaths(report map[string]any) {
 	if report == nil {
 		return
@@ -319,6 +334,7 @@ func runProbe(args []string) error {
 		if targetList != "" {
 			if page.Timeout(15*time.Second).Navigate(targetList) == nil {
 				time.Sleep(cfg.settle)
+				waitForVisibleProgressbarDone(page, 8*time.Second)
 				if lst, err := evalProbePhase(page, "list", homeOrigin, homePath, cfg.cookieName); err == nil {
 					if dynamicList {
 						maskDynamicListPaths(lst)

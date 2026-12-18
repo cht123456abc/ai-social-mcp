@@ -55,6 +55,7 @@ func (c *offlineCDP) Call(ctx context.Context, sid, m string, arg any) ([]byte, 
 	return c.CDPClient.Call(ctx, sid, m, arg)
 }
 func TestRodOffline(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
 	defer cancel()
 	tmp := t.TempDir()

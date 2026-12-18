@@ -125,6 +125,7 @@ func (f *creatorSite) serve(h *rod.Hijack) {
 	}
 }
 func TestRodOfflineCreator(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 210*time.Second)
 	defer cancel()
 	root := t.TempDir()

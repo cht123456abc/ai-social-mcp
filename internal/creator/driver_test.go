@@ -360,9 +360,147 @@ func TestBilibiliWorkflow(t *testing.T) {
 	}
 }
 
+type readOnlyContract struct {
+	Site            creator.Site
+	State           *atomic.Int32 // 0=logged_out, 1=verify, 2=empty, 3=populated
+	UnreadCount     *atomic.Int32
+	ServerURL       string
+	WantHandle      string
+	WantNickname    string
+	WantCapsCount   int
+	WantItems       []social.Item
+	SearchKeyword   string
+	WantSearchID    string
+	DetailID        string
+	WantDetailTitle string
+	WantDetailPub   string
+	WantDetailVis   string
+	ExtraDetailID   string
+	WantExtraStatus string
+	StatsID         string
+	WantStats       map[string]string
+}
+
+func runReadOnlySiteContract(t *testing.T, cfg readOnlyContract) {
+	t.Helper()
+	root := t.TempDir()
+	platform := cfg.Site.Platform
+	site := cfg.Site
+	site.Origin = cfg.ServerURL
+	site.LoginOrigin = cfg.ServerURL
+	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
+
+	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{platform: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
+	// 1. Logged-out redirect + QR cleanly unsupported
+	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform}, Op: social.Inspect})
+	if ins.Code != "" || ins.Data["logged_in"] != false || ins.Data["writes_enabled"] != false || !strings.Contains(ins.Advice, "social_browser") {
+		t.Fatalf("%s unexpected logged-out inspect: %+v", platform, ins)
+	}
+	if slices.Contains(ins.Capabilities, "get_login_qrcode") {
+		t.Fatalf("%s should not advertise get_login_qrcode: %+v", platform, ins.Capabilities)
+	}
+	qr := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform}, Op: "get_login_qrcode"})
+	if qr.Code != "unsupported" || qr.Stage != "capability" {
+		t.Fatalf("%s expected unsupported qr, got %+v", platform, qr)
+	}
+
+	// 2. Verification challenge route
+	cfg.State.Store(1)
+	ver := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform}, Op: social.Inspect})
+	if ver.Code != "verification" {
+		t.Fatalf("%s expected verification, got %+v", platform, ver)
+	}
+
+	// 3. Logged in with empty content list
+	cfg.State.Store(2)
+	ins = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform}, Op: social.Inspect})
+	if ins.Code != "" || ins.Account == "" || ins.Data["handle"] != cfg.WantHandle || ins.Data["nickname"] != cfg.WantNickname || ins.Data["writes_enabled"] != false {
+		t.Fatalf("%s unexpected logged-in inspect: %+v", platform, ins)
+	}
+	if slices.Contains(ins.Capabilities, "get_login_qrcode") || slices.Contains(ins.Capabilities, "publish_with_video") || slices.Contains(ins.Capabilities, "delete_post") || slices.Contains(ins.Capabilities, "browser_cdp") || !slices.Contains(ins.Capabilities, "browser_open") || len(ins.Capabilities) != cfg.WantCapsCount {
+		t.Fatalf("%s unexpected capabilities: %+v", platform, ins.Capabilities)
+	}
+	emptyLst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "list_feeds"})
+	if emptyLst.Code != "" || len(emptyLst.Items) != 0 || emptyLst.Data["count"] != 0 {
+		t.Fatalf("%s expected empty list, got %+v", platform, emptyLst)
+	}
+
+	// 4. Populated content list: list, search, detail, stats, unread
+	cfg.State.Store(3)
+	lst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "list_feeds"})
+	if lst.Code != "" || len(lst.Items) != len(cfg.WantItems) {
+		t.Fatalf("%s unexpected list: %+v", platform, lst)
+	}
+	for i, want := range cfg.WantItems {
+		if lst.Items[i].ID != want.ID || (want.Title != "" && lst.Items[i].Title != want.Title) {
+			t.Fatalf("%s item[%d] got %+v want %+v", platform, i, lst.Items[i], want)
+		}
+	}
+	srch := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "search_feeds", Keyword: cfg.SearchKeyword})
+	if srch.Code != "" || len(srch.Items) != 1 || srch.Items[0].ID != cfg.WantSearchID || srch.Data["scope"] != "own_page" {
+		t.Fatalf("%s unexpected search: %+v", platform, srch)
+	}
+	det := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_feed_detail", Feed: cfg.DetailID})
+	if det.Code != "" || det.Data["title"] != cfg.WantDetailTitle || det.Data["published"] != cfg.WantDetailPub || det.Data["visibility"] != cfg.WantDetailVis {
+		t.Fatalf("%s unexpected detail: %+v", platform, det)
+	}
+	if cfg.ExtraDetailID != "" {
+		extraDet := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_feed_detail", Feed: cfg.ExtraDetailID})
+		if extraDet.Code != "" || extraDet.Data["status"] != cfg.WantExtraStatus {
+			t.Fatalf("%s unexpected extra detail: %+v", platform, extraDet)
+		}
+	}
+	stats := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_note_stats", Feed: cfg.StatsID})
+	metrics, _ := stats.Data["metrics"].(map[string]string)
+	if stats.Code != "" {
+		t.Fatalf("%s unexpected stats: %+v", platform, stats)
+	}
+	for k, want := range cfg.WantStats {
+		if metrics[k] != want {
+			t.Fatalf("%s metric %s=%q want %q (all=%+v)", platform, k, metrics[k], want, metrics)
+		}
+	}
+	unread := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_unread_count"})
+	if unread.Code != "" || unread.Data["has_indicator"] != true {
+		t.Fatalf("%s expected unread true, got %+v", platform, unread)
+	}
+	cfg.UnreadCount.Store(0)
+	unread = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_unread_count"})
+	if unread.Code != "" || unread.Data["has_indicator"] != false {
+		t.Fatalf("%s expected unread false, got %+v", platform, unread)
+	}
+
+	// 5. Write operations cleanly return unsupported
+	del := s.Invoke(ctx, social.Command{
+		Scope: social.Scope{Platform: platform, Account: ins.Account, Confirm: true, Key: platform + "-del"},
+		Op:    "delete_post",
+		Feed:  cfg.DetailID,
+		Patch: &social.Edit{Title: cfg.WantDetailTitle},
+	})
+	if del.Code != "unsupported" || del.Stage != "capability" {
+		t.Fatalf("%s expected unsupported delete_post, got %+v", platform, del)
+	}
+
+	// 6. Release & re-inspect
+	rel := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform}, Op: "release_session"})
+	if rel.Code != "" || rel.Data["released"] != true || d.Browser != nil {
+		t.Fatalf("%s unexpected release: %+v", platform, rel)
+	}
+	again := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform}, Op: social.Inspect})
+	if again.Account != ins.Account {
+		t.Fatalf("%s expected same account after release, got %+v", platform, again)
+	}
+}
+
 func TestXWorkflow(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
 	var state atomic.Int32 // 0=logged_out, 1=verify, 2=logged_in_empty, 3=logged_in_posts
 	var unreadCount atomic.Int32
 	unreadCount.Store(3)
@@ -441,107 +579,28 @@ func TestXWorkflow(t *testing.T) {
 	}))
 	defer xSrv.Close()
 
-	site := x.Site()
-	site.Origin = xSrv.URL
-	site.LoginOrigin = xSrv.URL
-	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-
-	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"x": d})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-	defer cancel()
-
-	// 1. Logged-out redirect to "/" + QR cleanly unsupported
-	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: social.Inspect})
-	if ins.Code != "" || ins.Data["logged_in"] != false || ins.Data["writes_enabled"] != false || !strings.Contains(ins.Advice, "social_browser") {
-		t.Fatalf("unexpected logged-out inspect: %+v", ins)
-	}
-	if slices.Contains(ins.Capabilities, "get_login_qrcode") {
-		t.Fatalf("x should not advertise get_login_qrcode: %+v", ins.Capabilities)
-	}
-	qr := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: "get_login_qrcode"})
-	if qr.Code != "unsupported" || qr.Stage != "capability" {
-		t.Fatalf("expected unsupported qr for x, got %+v", qr)
-	}
-
-	// 2. Verification challenge route (/account/access)
-	state.Store(1)
-	ver := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: social.Inspect})
-	if ver.Code != "verification" {
-		t.Fatalf("expected verification on /account/access, got %+v", ver)
-	}
-
-	// 3. Logged in with empty profile (0 posts + UserCell recommendations)
-	state.Store(2)
-	ins = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: social.Inspect})
-	if ins.Code != "" || ins.Account == "" || ins.Data["handle"] != "TestXHandle" || ins.Data["nickname"] != "Test Display" || ins.Data["writes_enabled"] != false {
-		t.Fatalf("unexpected logged-in inspect: %+v", ins)
-	}
-	if slices.Contains(ins.Capabilities, "get_login_qrcode") || slices.Contains(ins.Capabilities, "publish_with_video") || slices.Contains(ins.Capabilities, "delete_post") || slices.Contains(ins.Capabilities, "browser_cdp") || !slices.Contains(ins.Capabilities, "browser_open") || len(ins.Capabilities) != 14 {
-		t.Fatalf("unexpected x capabilities: %+v", ins.Capabilities)
-	}
-	emptyLst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "list_feeds"})
-	if emptyLst.Code != "" || len(emptyLst.Items) != 0 || emptyLst.Data["count"] != 0 {
-		t.Fatalf("expected empty list on 0-post profile, got %+v", emptyLst)
-	}
-
-	// 4. Populated profile: dedup pinned copy, media-only fallback title, skip promoted card, detail, search, stats, unread
-	state.Store(3)
-	lst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "list_feeds"})
-	if lst.Code != "" || len(lst.Items) != 2 || lst.Items[0].ID != "1900000000000000001" || lst.Items[1].ID != "1900000000000000002" || lst.Items[1].Title != "[Photo]" {
-		t.Fatalf("unexpected x list: %+v", lst)
-	}
-	srch := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "search_feeds", Keyword: "ai-social-mcp"})
-	if srch.Code != "" || len(srch.Items) != 1 || srch.Items[0].ID != "1900000000000000001" || srch.Data["scope"] != "own_page" {
-		t.Fatalf("unexpected x search: %+v", srch)
-	}
-	det := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "get_feed_detail", Feed: "1900000000000000001"})
-	if det.Code != "" || det.Data["title"] != "Hello X from ai-social-mcp" || det.Data["published"] != "2026-12-18T06:00:00.000Z" || det.Data["visibility"] != "公开可见" {
-		t.Fatalf("unexpected x detail: %+v", det)
-	}
-	stats := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "get_note_stats", Feed: "1900000000000000001"})
-	metrics, _ := stats.Data["metrics"].(map[string]string)
-	if stats.Code != "" || metrics["replies"] != "2" || metrics["reposts"] != "5" || metrics["likes"] != "1,234" || metrics["views"] != "8.8K" {
-		t.Fatalf("unexpected x stats: %+v", stats)
-	}
-	unread := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "get_unread_count"})
-	if unread.Code != "" || unread.Data["has_indicator"] != true {
-		t.Fatalf("expected x unread true, got %+v", unread)
-	}
-	unreadCount.Store(0)
-	unread = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x", Account: ins.Account}, Op: "get_unread_count"})
-	if unread.Code != "" || unread.Data["has_indicator"] != false {
-		t.Fatalf("expected x unread false, got %+v", unread)
-	}
-
-	// 5. Write operations cleanly return unsupported
-	del := s.Invoke(ctx, social.Command{
-		Scope: social.Scope{Platform: "x", Account: ins.Account, Confirm: true, Key: "x-del"},
-		Op:    "delete_post",
-		Feed:  "1900000000000000001",
-		Patch: &social.Edit{Title: "Hello X from ai-social-mcp"},
+	runReadOnlySiteContract(t, readOnlyContract{
+		Site:            x.Site(),
+		State:           &state,
+		UnreadCount:     &unreadCount,
+		ServerURL:       xSrv.URL,
+		WantHandle:      "TestXHandle",
+		WantNickname:    "Test Display",
+		WantCapsCount:   14,
+		WantItems:       []social.Item{{ID: "1900000000000000001"}, {ID: "1900000000000000002", Title: "[Photo]"}},
+		SearchKeyword:   "ai-social-mcp",
+		WantSearchID:    "1900000000000000001",
+		DetailID:        "1900000000000000001",
+		WantDetailTitle: "Hello X from ai-social-mcp",
+		WantDetailPub:   "2026-12-18T06:00:00.000Z",
+		WantDetailVis:   "公开可见",
+		StatsID:         "1900000000000000001",
+		WantStats:       map[string]string{"replies": "2", "reposts": "5", "likes": "1,234", "views": "8.8K"},
 	})
-	if del.Code != "unsupported" || del.Stage != "capability" {
-		t.Fatalf("expected unsupported delete_post on x, got %+v", del)
-	}
-
-	// 6. Release & re-inspect
-	rel := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: "release_session"})
-	if rel.Code != "" || rel.Data["released"] != true || d.Browser != nil {
-		t.Fatalf("unexpected x release: %+v", rel)
-	}
-	again := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "x"}, Op: social.Inspect})
-	if again.Account != ins.Account {
-		t.Fatalf("expected same x account after release, got %+v", again)
-	}
 }
 
 func TestYouTubeReadOnlyWorkflow(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
 	var state atomic.Int32 // 0=logged_out, 1=verify, 2=empty, 3=populated
 	var unreadCount atomic.Int32
 	unreadCount.Store(2)
@@ -614,106 +673,26 @@ func TestYouTubeReadOnlyWorkflow(t *testing.T) {
 	}))
 	defer ytSrv.Close()
 
-	site := youtube.Site()
-	site.Origin = ytSrv.URL
-	site.LoginOrigin = ytSrv.URL
-	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-
-	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"youtube": d})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-	defer cancel()
-
-	// 1. Logged-out redirect + QR cleanly unsupported
-	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: social.Inspect})
-	if ins.Code != "" || ins.Data["logged_in"] != false || ins.Data["writes_enabled"] != false || !strings.Contains(ins.Advice, "social_browser") {
-		t.Fatalf("unexpected logged-out inspect: %+v", ins)
-	}
-	if slices.Contains(ins.Capabilities, "get_login_qrcode") {
-		t.Fatalf("youtube should not advertise get_login_qrcode: %+v", ins.Capabilities)
-	}
-	qr := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: "get_login_qrcode"})
-	if qr.Code != "unsupported" || qr.Stage != "capability" {
-		t.Fatalf("expected unsupported qr for youtube, got %+v", qr)
-	}
-
-	// 2. Verification challenge route (/v3/signin/challenge/pwd)
-	state.Store(1)
-	ver := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: social.Inspect})
-	if ver.Code != "verification" {
-		t.Fatalf("expected verification on /v3/signin/challenge/pwd, got %+v", ver)
-	}
-
-	// 3. Logged in with empty video list (hidden progressbar + .no-content)
-	state.Store(2)
-	ins = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: social.Inspect})
-	if ins.Code != "" || ins.Account == "" || ins.Data["handle"] != "UCTestChannel123456" || ins.Data["nickname"] != "测试频道" || ins.Data["writes_enabled"] != false {
-		t.Fatalf("unexpected logged-in inspect: %+v", ins)
-	}
-	if slices.Contains(ins.Capabilities, "get_login_qrcode") || slices.Contains(ins.Capabilities, "publish_with_video") || slices.Contains(ins.Capabilities, "delete_post") || slices.Contains(ins.Capabilities, "browser_cdp") || !slices.Contains(ins.Capabilities, "browser_open") || len(ins.Capabilities) != 14 {
-		t.Fatalf("unexpected youtube capabilities: %+v", ins.Capabilities)
-	}
-	emptyLst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "list_feeds"})
-	if emptyLst.Code != "" || len(emptyLst.Items) != 0 || emptyLst.Data["count"] != 0 {
-		t.Fatalf("expected empty list on 0-video channel, got %+v", emptyLst)
-	}
-
-	// 4. Populated channel: dedup, visibility/status normalization, detail, search, stats, unread
-	state.Store(3)
-	lst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "list_feeds"})
-	if lst.Code != "" || len(lst.Items) != 2 || lst.Items[0].ID != "dQw4w9WgXcQ" || lst.Items[1].ID != "AbCdEfGh123" {
-		t.Fatalf("unexpected youtube list: %+v", lst)
-	}
-	srch := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "search_feeds", Keyword: "MCP Demo"})
-	if srch.Code != "" || len(srch.Items) != 1 || srch.Items[0].ID != "dQw4w9WgXcQ" || srch.Data["scope"] != "own_page" {
-		t.Fatalf("unexpected youtube search: %+v", srch)
-	}
-	det := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_feed_detail", Feed: "dQw4w9WgXcQ"})
-	if det.Code != "" || det.Data["title"] != "YouTube MCP Demo Video" || det.Data["published"] != "2026年12月18日" || det.Data["visibility"] != "公开可见" {
-		t.Fatalf("unexpected youtube detail: %+v", det)
-	}
-	draftDet := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_feed_detail", Feed: "AbCdEfGh123"})
-	if draftDet.Code != "" || draftDet.Data["status"] != "草稿" {
-		t.Fatalf("unexpected youtube draft detail: %+v", draftDet)
-	}
-	stats := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_note_stats", Feed: "dQw4w9WgXcQ"})
-	metrics, _ := stats.Data["metrics"].(map[string]string)
-	if stats.Code != "" || metrics["views"] != "1,234" || metrics["comments"] != "12" || metrics["likes"] != "100%" {
-		t.Fatalf("unexpected youtube stats: %+v", stats)
-	}
-	unread := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_unread_count"})
-	if unread.Code != "" || unread.Data["has_indicator"] != true {
-		t.Fatalf("expected youtube unread true, got %+v", unread)
-	}
-	unreadCount.Store(0)
-	unread = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube", Account: ins.Account}, Op: "get_unread_count"})
-	if unread.Code != "" || unread.Data["has_indicator"] != false {
-		t.Fatalf("expected youtube unread false, got %+v", unread)
-	}
-
-	// 5. Write operations cleanly return unsupported
-	del := s.Invoke(ctx, social.Command{
-		Scope: social.Scope{Platform: "youtube", Account: ins.Account, Confirm: true, Key: "yt-del"},
-		Op:    "delete_post",
-		Feed:  "dQw4w9WgXcQ",
-		Patch: &social.Edit{Title: "YouTube MCP Demo Video"},
+	runReadOnlySiteContract(t, readOnlyContract{
+		Site:            youtube.Site(),
+		State:           &state,
+		UnreadCount:     &unreadCount,
+		ServerURL:       ytSrv.URL,
+		WantHandle:      "UCTestChannel123456",
+		WantNickname:    "测试频道",
+		WantCapsCount:   14,
+		WantItems:       []social.Item{{ID: "dQw4w9WgXcQ"}, {ID: "AbCdEfGh123"}},
+		SearchKeyword:   "MCP Demo",
+		WantSearchID:    "dQw4w9WgXcQ",
+		DetailID:        "dQw4w9WgXcQ",
+		WantDetailTitle: "YouTube MCP Demo Video",
+		WantDetailPub:   "2026年12月18日",
+		WantDetailVis:   "公开可见",
+		ExtraDetailID:   "AbCdEfGh123",
+		WantExtraStatus: "草稿",
+		StatsID:         "dQw4w9WgXcQ",
+		WantStats:       map[string]string{"views": "1,234", "comments": "12", "likes": "100%"},
 	})
-	if del.Code != "unsupported" || del.Stage != "capability" {
-		t.Fatalf("expected unsupported delete_post on youtube, got %+v", del)
-	}
-
-	// 6. Release & re-inspect
-	rel := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: "release_session"})
-	if rel.Code != "" || rel.Data["released"] != true || d.Browser != nil {
-		t.Fatalf("unexpected youtube release: %+v", rel)
-	}
-	again := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "youtube"}, Op: social.Inspect})
-	if again.Account != ins.Account {
-		t.Fatalf("expected same youtube account after release, got %+v", again)
-	}
 }
 
 func renderPosts(w http.ResponseWriter, row string) {

@@ -39,6 +39,7 @@ func TestParseOriginAndFilteredEnv(t *testing.T) {
 }
 
 func TestProbeJSOfflineSanitization(t *testing.T) {
+	t.Parallel()
 	passportSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, `<!doctype html><html><body style="margin:0">
@@ -155,6 +156,7 @@ func TestProbeJSOfflineSanitization(t *testing.T) {
 }
 
 func TestProbeDynamicListSelectorAndEmptyDiagnostics(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		switch r.URL.Path {
@@ -227,5 +229,68 @@ func TestProbeDynamicListSelectorAndEmptyDiagnostics(t *testing.T) {
 	}
 	if !strings.Contains(string(lstJSON), "UserAvatar-Container-MASKED") || !strings.Contains(string(lstJSON), "DYNAMIC_PATH_MASKED") {
 		t.Fatalf("missing masked diagnostics/pathname: %s", lstJSON)
+	}
+}
+
+func TestProbeWebComponentsAndHiddenProgressbar(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/channel/UCSecretChannel999":
+			fmt.Fprint(w, `<!doctype html><html><body>
+<script>window.ytcfg = {data_: {CHANNEL_ID: "UCSecretChannel999", LOGGED_IN: true}};</script>
+<ytcp-inbox-trigger style="display:inline-block;width:40px;height:40px"><ytcp-icon-button aria-label="通知" style="display:inline-block;width:40px;height:40px"></ytcp-icon-button></ytcp-inbox-trigger>
+<ytcp-navigation-drawer style="display:block"><div id="entity-name">Secret Channel</div><a href="/channel/UCSecretChannel999/videos/upload">内容</a></ytcp-navigation-drawer>
+</body></html>`)
+		case "/channel/UCSecretChannel999/videos/upload":
+			fmt.Fprint(w, `<!doctype html><html><body>
+<tp-yt-paper-progress hidden></tp-yt-paper-progress>
+<ytcp-video-section-content id="video-list" style="display:block">
+  <ytcp-table-header style="display:block"><h3>视频</h3><h3>公开范围</h3><button>日期</button></ytcp-table-header>
+  <div class="no-content" style="display:block"><div class="no-content-header">没有可显示的内容</div></div>
+</ytcp-video-section-content>
+</body></html>`)
+		}
+	}))
+	defer srv.Close()
+
+	sess := browser.New(t.TempDir(), "probe-wc-test", os.Getenv("AI_SOCIAL_CHROME"))
+	if err := sess.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Stop()
+
+	if err := sess.Page.Navigate(srv.URL + "/channel/UCSecretChannel999"); err != nil {
+		t.Fatal(err)
+	}
+	sess.Page.MustWaitLoad()
+
+	home, err := evalProbePhase(sess.Page, "home", srv.URL, "/", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	homeJSON, _ := json.Marshal(home)
+	if strings.Contains(string(homeJSON), "UCSecretChannel999") || strings.Contains(string(homeJSON), "Secret Channel") {
+		t.Fatalf("home probe leaked channel ID or name: %s", homeJSON)
+	}
+	if !strings.Contains(string(homeJSON), "/channel/UC_MASKED") || !strings.Contains(string(homeJSON), `"has_ytcfg_channel_id":true`) || !strings.Contains(string(homeJSON), "ytcp-inbox-trigger") {
+		t.Fatalf("home probe missing Web Components / global_flags clues: %s", homeJSON)
+	}
+
+	if err := sess.Page.Navigate(srv.URL + "/channel/UCSecretChannel999/videos/upload"); err != nil {
+		t.Fatal(err)
+	}
+	sess.Page.MustWaitLoad()
+	lst, err := evalProbePhase(sess.Page, "list", srv.URL, "/", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lstJSON, _ := json.Marshal(lst)
+	if strings.Contains(string(lstJSON), "UCSecretChannel999") {
+		t.Fatalf("list probe leaked channel ID: %s", lstJSON)
+	}
+	if !strings.Contains(string(lstJSON), `"has_progressbar":false`) || !strings.Contains(string(lstJSON), `"has_empty_state":true`) || !strings.Contains(string(lstJSON), "ytcp-video-section-content") || !strings.Contains(string(lstJSON), `"公开范围"`) {
+		t.Fatalf("list probe missing hidden-progressbar filtering or Web Components empty_diagnostics: %s", lstJSON)
 	}
 }

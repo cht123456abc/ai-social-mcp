@@ -11,6 +11,7 @@ import (
 )
 
 func TestDeleteNote(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<html><meta charset=utf-8><body>暂无笔记
  <div class="note-item"><a href="/explore/123456789012345678901234" class="title">样例</a>
@@ -41,6 +42,7 @@ func TestDeleteNote(t *testing.T) {
 }
 
 func TestNoteCardHoverDelete(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<html><meta charset=utf-8><style>
  .note-card{padding:16px;width:400px}
