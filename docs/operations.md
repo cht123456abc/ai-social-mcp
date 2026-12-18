@@ -1,5 +1,10 @@
 # 脱敏验证记录
 
+## 2026-12-18 · v2.3.2 修复 `go test` 下 `startWarmReaper` 递归拉起测试进程缺陷
+
+- **改动**：[capture.go](../internal/onboard/capture.go) 的 `startWarmReaper` 增加 `testing.Testing()` 与 `.test` 后缀守卫，彻底禁止测试二进制自我递归启动 `_reap`；[e2e_test.go](../internal/onboard/e2e_test.go) 为各热会话子测试补齐 `t.Cleanup` 强制回收，确保失败路径同样 0 进程残留。
+- **验证**：`go vet ./...`、`go test -race -count=1 ./internal/onboard` 全绿，测试结束后实测 `ps` 确认 `ai-social-mcp/.local/tmp/` 下残留测试 Chrome 与 `onboard.test` 均为 0。
+
 ## 2026-12-18 · v2.3.1 新平台适配 Agent 行为硬约束与 `NEXT_ACTION` 状态机
 
 - **改动**：在最高优先级 [AGENTS.md](../AGENTS.md) 与 [SKILL.md](../.agents/skills/ai-social-maintenance/SKILL.md) 确立新平台适配 4 条硬约束（首轮零探索、禁改 `.go`/`.js` 围栏、异常走轻量 `flash` 子 Agent 生成配置、`promote -release` 免二次核查）；[capture.go](../internal/onboard/capture.go)、[verify.go](../internal/onboard/verify.go)、[promote.go](../internal/onboard/promote.go) 增加显式 `NEXT_ACTION` 状态机指令；[spec.go](../sites/spec.go) 为 `home` 补齐 `omitempty` 并清理 [sites/instagram/site.json](../sites/instagram/site.json) 空字段。

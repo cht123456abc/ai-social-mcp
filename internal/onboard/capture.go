@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
@@ -978,9 +979,19 @@ func computeCaptureNextAction(loggedIn bool, rep captureReport) string {
 }
 
 func startWarmReaper(wsURL string, pid int, delay time.Duration) error {
+	// Never spawn a detached self-reaper under `go test`: os.Executable() is
+	// `<pkg>.test`, which ignores "onboard _reap" and recursively re-runs the
+	// entire test suite. Tests must clean up via t.Cleanup instead.
+	if testing.Testing() || wsURL == "" {
+		return nil
+	}
 	exe, err := os.Executable()
-	if err != nil || wsURL == "" {
+	if err != nil {
 		return err
+	}
+	base := strings.ToLower(filepath.Base(exe))
+	if strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe") {
+		return nil
 	}
 	args := []string{"onboard", "_reap", "-ws", wsURL, "-after", delay.String()}
 	if pid > 0 {

@@ -223,6 +223,12 @@ setTimeout(() => {
 		defer srv.Close()
 
 		dataDir := t.TempDir()
+		t.Cleanup(func() {
+			if st := loadWarmState(dataDir, "mockfb"); st.WSURL != "" {
+				closeWarmChrome(st.WSURL, st.PID)
+				clearWarmWS(dataDir, "mockfb")
+			}
+		})
 		rep, err := runCaptureOpts(captureOptions{
 			Platform:          "mockfb",
 			HomeURL:           srv.URL + "/",
@@ -322,6 +328,12 @@ b.count = 4;
 		defer srv.Close()
 
 		dataDir := t.TempDir()
+		t.Cleanup(func() {
+			if st := loadWarmState(dataDir, "mockshadow"); st.WSURL != "" {
+				closeWarmChrome(st.WSURL, st.PID)
+				clearWarmWS(dataDir, "mockshadow")
+			}
+		})
 		rep, err := runCaptureOpts(captureOptions{
 			Platform:          "mockshadow",
 			HomeURL:           srv.URL + "/",
@@ -372,6 +384,12 @@ b.count = 4;
 		defer srv.Close()
 
 		dataDir := t.TempDir()
+		t.Cleanup(func() {
+			if st := loadWarmState(dataDir, "mocksso"); st.WSURL != "" {
+				closeWarmChrome(st.WSURL, st.PID)
+				clearWarmWS(dataDir, "mocksso")
+			}
+		})
 		rep, err := runCaptureOpts(captureOptions{
 			Platform:          "mocksso",
 			HomeURL:           srv.URL + "/",
