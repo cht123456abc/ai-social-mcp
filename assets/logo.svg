@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="55%" stop-color="#111C38"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="64" cy="64" r="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.28"/>
+      <stop offset="65%" stop-color="#6366F1" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="28" y1="28" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="54" y1="52" x2="74" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#BAE6FD"/>
+    </linearGradient>
+    <linearGradient id="border" x1="8" y1="8" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded icon container -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="4.75" y="4.75" width="118.5" height="118.5" rx="27.25" stroke="url(#border)" stroke-width="1.5"/>
+  <circle cx="64" cy="64" r="46" fill="url(#glow)"/>
+
+  <!-- Outer dashed orbit (extensible social_browser layer) -->
+  <circle cx="64" cy="64" r="43" stroke="#94A3B8" stroke-opacity="0.30" stroke-width="1.5" stroke-dasharray="4 6"/>
+
+  <!-- Inner deterministic ring -->
+  <circle cx="64" cy="64" r="24" stroke="url(#ring)" stroke-opacity="0.55" stroke-width="1.75"/>
+
+  <!-- Spokes connecting hub to 4 platform nodes -->
+  <g stroke="#CBD5E1" stroke-opacity="0.35" stroke-width="2" stroke-linecap="round">
+    <line x1="64" y1="64" x2="36" y2="36"/>
+    <line x1="64" y1="64" x2="92" y2="36"/>
+    <line x1="64" y1="64" x2="36" y2="92"/>
+    <line x1="64" y1="64" x2="92" y2="92"/>
+  </g>
+
+  <!-- 4 built-in platform nodes -->
+  <!-- Top-left: Xiaohongshu (Coral) -->
+  <circle cx="36" cy="36" r="10.5" fill="#FB7185" fill-opacity="0.18"/>
+  <circle cx="36" cy="36" r="6" fill="#FB7185" stroke="#0F172A" stroke-width="1.5"/>
+
+  <!-- Top-right: Bilibili (Sky Blue) -->
+  <circle cx="92" cy="36" r="10.5" fill="#38BDF8" fill-opacity="0.18"/>
+  <circle cx="92" cy="36" r="6" fill="#38BDF8" stroke="#0F172A" stroke-width="1.5"/>
+
+  <!-- Bottom-left: WeChat Channels (Emerald) -->
+  <circle cx="36" cy="92" r="10.5" fill="#34D399" fill-opacity="0.18"/>
+  <circle cx="36" cy="92" r="6" fill="#34D399" stroke="#0F172A" stroke-width="1.5"/>
+
+  <!-- Bottom-right: Douyin (Violet-Cyan) -->
+  <circle cx="92" cy="92" r="10.5" fill="#A78BFA" fill-opacity="0.20"/>
+  <circle cx="92" cy="92" r="6" fill="#A78BFA" stroke="#0F172A" stroke-width="1.5"/>
+
+  <!-- Central AI MCP Core -->
+  <circle cx="64" cy="64" r="17.5" fill="#0B1224" stroke="url(#ring)" stroke-width="2.25"/>
+  <path d="M64 51.5C65.4 59.3 68.7 62.6 76.5 64C68.7 65.4 65.4 68.7 64 76.5C62.6 68.7 59.3 65.4 51.5 64C59.3 62.6 62.6 59.3 64 51.5Z" fill="url(#spark)"/>
+</svg>

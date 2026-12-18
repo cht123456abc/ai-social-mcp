@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.svg" alt="AI Social MCP Logo" width="88" height="88" />
+
 # AI Social MCP
 
 **Lightweight, self-evolving, highly extensible AI-native social media MCP server**
@@ -17,6 +19,14 @@ A single Go binary (~18 MB, 3 direct dependencies, 10 shared MCP tools) driving 
 [简体中文](README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
 
 </div>
+
+---
+
+## Overview
+
+**AI Social MCP** is a **local-first, cross-platform social media MCP server** built for AI agents (Claude Desktop, Cursor, Cherry Studio, Antigravity, and any stdio MCP host). It gives agents a unified, token-efficient, and safety-guarded interface to inspect accounts, research feeds, read creator analytics, and perform explicitly authorized publishing across platforms.
+
+Instead of juggling fragile per-platform scripts or heavy Python/Node browser runtimes, AI Social MCP packages **Xiaohongshu (RedNote), Douyin, WeChat Channels, and Bilibili** into a single ~18 MB Go binary exposing **10 shared MCP tools**, plus a built-in sandboxed browser smart layer (`social_browser`) that unlocks **zero-code onboarding for any additional platform** and resilient fallback when pages change. All browser profiles, SQLite idempotency ledgers, and media stay strictly local on your machine, running read-only by default.
 
 ---
 
