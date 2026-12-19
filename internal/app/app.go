@@ -261,6 +261,13 @@ func Run() error {
 	if err != nil {
 		return err
 	}
+	chrome := os.Getenv("AI_SOCIAL_CHROME")
+	s.SetBrowserFactory(func(name string) social.ConnectDriver {
+		if !validExtraPlatform(name) || isBuiltinPlatform(name) || os.Getenv("AI_SOCIAL_"+strings.ToUpper(name)+"_MODE") == "off" {
+			return nil
+		}
+		return browser.NewCDPDriver(name, root, chrome)
+	})
 	s.SetCDPEnabled(os.Getenv("AI_SOCIAL_CDP") == "1")
 	s.SetRiskGuard(social.NewRiskGuard(social.DefaultRiskPolicy()))
 	defer s.Close()

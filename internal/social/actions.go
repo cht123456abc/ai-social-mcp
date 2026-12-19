@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const Version = "2.4.0"
+const Version = "2.5.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -33,6 +33,7 @@ func (o Options) Empty() bool {
 }
 
 type AccountArgs struct {
+	URL string `json:"url,omitempty" jsonschema:"Official HTTPS homepage for connect"`
 	Scope
 	Tab    string `json:"tab,omitempty"`
 	Headed bool   `json:"headed,omitempty"`
@@ -135,6 +136,7 @@ func Capabilities() []string {
 	slices.Sort(names)
 	return names
 }
+
 // FilterCapabilities returns the subset of supported operations permitted for
 // the current login state and write switch.
 func FilterCapabilities(supported []string, loggedIn, writes bool) []string {

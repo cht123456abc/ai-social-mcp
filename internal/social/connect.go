@@ -1,0 +1,115 @@
+package social
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+// ConnectDriver owns one entire interactive call. Never hold a DB transaction
+// while the user is logging in, or block unrelated accounts.
+type ConnectDriver interface {
+	Driver
+	Connect(context.Context, string) Result
+}
+
+// SetBrowserFactory is installed once at startup. Built-ins and configured
+// profiles always take precedence over the local registry.
+func (s *Service) SetBrowserFactory(f func(string) ConnectDriver) { s.newBrowser = f }
+
+func (s *Service) driver(name string) Driver {
+	if d := s.drivers[name]; d != nil || s.newBrowser == nil || platformOK(name) {
+		return d
+	}
+	if d, ok := s.dynamic.Load(name); ok {
+		return d.(Driver)
+	}
+	var registered int
+	if s.store.QueryRow("SELECT 1 FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&registered) != nil {
+		return nil
+	}
+	d := s.newBrowser(name)
+	if d == nil {
+		return nil
+	}
+	entry, _ := s.dynamic.LoadOrStore(name, d)
+	return entry.(Driver)
+}
+
+// Connect receives a validated slug and canonical HTTPS origin from the MCP
+// handler. A short lease also protects the gap between the two Chrome runs.
+func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
+	start := time.Now()
+	defer func() {
+		out = guidance(out)
+		out.Platform, out.Action, out.AdapterVersion = name, "connect", Version
+		out.Source = name + "-browser"
+		s.store.record(name, "connect", out.Source, out, time.Since(start).Milliseconds())
+	}()
+	if s.newBrowser == nil || platformOK(name) {
+		return Unsupported()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	if r := s.guard.Before(ctx, name, "connect"); r.Code != "" {
+		return r
+	}
+	if home == "" {
+		err := s.store.QueryRowContext(ctx, "SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&home)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Fail("invalid_input", "connect", "首次接入需提供官方 HTTPS 首页。")
+		}
+		if err != nil {
+			return dbFailure()
+		}
+	}
+	d := s.driver(name)
+	if d == nil {
+		d = s.newBrowser(name)
+	}
+	driver, ok := d.(ConnectDriver)
+	if !ok {
+		return Unsupported()
+	}
+	now := time.Now().UnixMilli()
+	lease := now + int64(6*time.Minute/time.Millisecond)
+	res, err := s.store.ExecContext(ctx, `INSERT INTO connected_platforms(platform,home,busy_until) VALUES(?,?,?)
+ ON CONFLICT(platform) DO UPDATE SET busy_until=excluded.busy_until,home=excluded.home
+ WHERE busy_until<=? AND (ready=0 OR home=excluded.home)`, name, home, lease, now)
+	if err != nil {
+		return dbFailure()
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var bound string
+		if s.store.QueryRow("SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&bound) == nil && bound != home {
+			return Fail("platform_conflict", "connect", "平台已绑定其他官网，未更改登录环境。")
+		}
+		return Fail("busy", "connect", "该平台正在接入，请勿重复启动。")
+	}
+	defer func() {
+		if recover() != nil {
+			out = Fail("browser_unavailable", "connect", "浏览器意外关闭。")
+		}
+		if ctx.Err() != nil {
+			out = Fail("cancelled", "connect", "接入已取消。")
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				out = Fail("timeout", "connect", "登录等待超时。")
+			}
+		}
+		// A failed first attempt must never publish the platform. Preserve an
+		// existing registration even if this particular login has expired.
+		res, err := s.store.Exec("UPDATE connected_platforms SET busy_until=0,ready=MAX(ready,?) WHERE platform=? AND busy_until=?", out.State == "ok", name, lease)
+		if err != nil {
+			out = dbFailure()
+		} else if n, _ := res.RowsAffected(); n != 1 {
+			out = dbFailure()
+		}
+		s.guard.After(name, "connect", out)
+	}()
+	out = driver.Connect(ctx, home)
+	if out.State == "ok" && out.Data["login"] != "verified" {
+		return Fail("unconfirmed", "reopen", "缺少登录复验证据。")
+	}
+	return out
+}

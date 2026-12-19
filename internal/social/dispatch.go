@@ -27,7 +27,7 @@ type smartBrowser interface {
 }
 
 func (s *Service) platformKnown(p string) bool {
-	return platformOK(p) || s.drivers[p] != nil
+	return platformOK(p) || s.driver(p) != nil
 }
 
 func guidance(r Result) Result {
@@ -55,7 +55,7 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	d := s.drivers[c.Platform]
+	d := s.driver(c.Platform)
 	if d == nil {
 		return Fail("offline", "connect", "该平台未启用。")
 	}

@@ -1,0 +1,141 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type connectFixture struct {
+	*browser.CDPDriver
+	run func(context.Context, string) social.Result
+}
+
+func (f *connectFixture) Connect(ctx context.Context, home string) social.Result {
+	return f.run(ctx, home)
+}
+
+func TestConnectMCP(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "tasks.sqlite")
+	var calls atomic.Int32
+	entered, finish := make(chan struct{}), make(chan struct{})
+	newService := func() *social.Service {
+		s, err := social.New(path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		s.SetBrowserFactory(func(name string) social.ConnectDriver {
+			return &connectFixture{browser.NewCDPDriver(name, root, ""), func(ctx context.Context, home string) social.Result {
+				if home != "https://test.example/" {
+					t.Errorf("wrong home %s", home)
+				}
+				switch name {
+				case "demo":
+					if calls.Add(1) == 1 {
+						close(entered)
+						select {
+						case <-finish:
+						case <-ctx.Done():
+						}
+					}
+				case "inconclusive":
+					return social.Success()
+				case "cancelled":
+					return social.Fail("cancelled", "connect", "")
+				case "timeout":
+					<-ctx.Done()
+				}
+				return social.DataResult("", map[string]any{"login": "verified"})
+			}}
+		})
+		return s
+	}
+	s, other := newService(), newService()
+	a, b := mcp.NewInMemoryTransports()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	ss, err := server(s).Connect(ctx, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	client, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	call := func(name, url string) social.Result {
+		r, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "social_account", Arguments: map[string]any{"platform": name, "action": "connect", "url": url}})
+		if err != nil {
+			t.Error(err)
+			return social.Result{}
+		}
+		data, _ := json.Marshal(r.StructuredContent)
+		var out social.Result
+		if err := json.Unmarshal(data, &out); err != nil {
+			t.Error(err)
+		}
+		return out
+	}
+	inspect := func(s *social.Service, name string) social.Result {
+		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: name}, Op: social.Inspect})
+	}
+	for _, p := range []string{"reddit", "demo:work", "../bad", "A"} {
+		if r := call(p, "https://test.example"); r.Code != "invalid_input" {
+			t.Fatal(r)
+		}
+	}
+	for _, u := range []string{"", "https://localhost", "https://test.example/?private"} {
+		if r := call("demo", u); r.Code != "invalid_input" {
+			t.Fatal(r)
+		}
+	}
+	done := make(chan social.Result, 1)
+	go func() { done <- call("demo", "https://test.example") }()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("connect not reached")
+	}
+	if r := other.Connect(ctx, "demo", "https://test.example/"); r.Code != "busy" {
+		t.Fatal(r)
+	}
+	if r := inspect(other, "demo"); r.Code == "" {
+		t.Fatal("published before verification")
+	}
+	close(finish)
+	if r := <-done; r.State != "ok" || r.Data["login"] != "verified" || calls.Load() != 1 {
+		t.Fatal(r)
+	}
+	for _, service := range []*social.Service{s, other, newService()} {
+		if r := inspect(service, "demo"); r.Code != "" || r.Data["mode"] != "browser_only" {
+			t.Fatal(r)
+		}
+	}
+	if r := call("demo", "https://different.example"); r.Code != "platform_conflict" {
+		t.Fatal(r)
+	}
+	if r := call("demo", ""); r.State != "ok" {
+		t.Fatal(r)
+	}
+	if r := call("cancelled", "https://test.example"); r.Code != "cancelled" || inspect(s, "cancelled").Code == "" {
+		t.Fatal(r)
+	}
+	if r := call("inconclusive", "https://test.example"); r.Code != "unconfirmed" || inspect(s, "inconclusive").Code == "" {
+		t.Fatal(r)
+	}
+	short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stop()
+	if r := other.Connect(short, "timeout", "https://test.example/"); r.Code != "timeout" || inspect(s, "timeout").Code == "" {
+		t.Fatal(r)
+	}
+}

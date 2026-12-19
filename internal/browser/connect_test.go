@@ -1,0 +1,135 @@
+package browser
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-rod/rod"
+)
+
+func TestConnectHome(t *testing.T) {
+	for raw, want := range map[string]bool{"https://www.demo.example/feed": true, "https://demo.example/": true, "http://demo.example": false, "https://demo.example.evil": false, "https://idp.example": false} {
+		u, _ := url.Parse(raw)
+		if sameHome(u, "https://demo.example/") != want {
+			t.Error(raw)
+		}
+	}
+	for _, bad := range []string{"https://localhost", "https://169.254.169.254", "https://127.1", "https://0x7f.0x1", "https://[::1]", "https://demo.local", "http://demo.example", "file:///tmp", "https://u:p@demo.example", "https://demo.example:8443/", "https://demo.example/?token=secret", "https://demo.example/#data", "https://demo.example/profile", "https://a..b"} {
+		if _, ok := ConnectHome(bad); ok {
+			t.Error(bad)
+		}
+	}
+	if h, ok := ConnectHome("https://DEMO.example:443"); !ok || h != "https://demo.example/" {
+		t.Fatal(h)
+	}
+}
+
+// Click the real local confirmation tab with Chrome's input primitives. Test
+// pages use only a synthetic localStorage flag, never real login data.
+func clickPanel(p *rod.Page, id string) error {
+	for range 60 {
+		pages, err := p.Browser().Pages()
+		if err != nil {
+			return err
+		}
+		for _, tab := range pages {
+			info, err := tab.Info()
+			if err == nil && strings.Contains(info.Title, "AI Social") {
+				if _, err := tab.Activate(); err != nil {
+					return err
+				}
+				b, err := tab.Timeout(3 * time.Second).Element("#" + id)
+				if err != nil {
+					return err
+				}
+				return b.Click("left", 1)
+			}
+		}
+		time.Sleep(75 * time.Millisecond)
+	}
+	return fmt.Errorf("no control tab")
+}
+
+func TestConnectBrowser(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, `<!doctype html><body><script>
+   document.body.innerHTML=localStorage.demo==='yes'?'<nav><a href="/logout">Sign out</a></nav>':localStorage.demo==='unclear'?'Public page':'<input type="password">'
+  </script></body>`)
+	}))
+	defer site.Close()
+	for _, tc := range []struct {
+		mode, want string
+		prompts    int
+	}{{"yes", "", 1}, {"no", "login_required", 1}, {"cancel", "cancelled", 1}, {"unclear", "unconfirmed", 2}, {"manual", "", 2}} {
+		t.Run(tc.mode, func(t *testing.T) {
+			d := NewCDPDriver("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			calls := 0
+			var pids []int
+
+			result := d.connect(ctx, site.URL+"/", false, func(ctx context.Context, p *rod.Page, home string, verify bool) string {
+				calls++
+				pids = append(pids, d.launcher.PID())
+				if !verify {
+					value := tc.mode
+					if value == "manual" {
+						value = "unclear"
+					}
+					if _, err := p.Eval(`value=>localStorage.demo=value`, value); err != nil {
+						t.Fatal(err)
+					}
+				}
+				id := "done"
+				if tc.mode == "cancel" || (verify && tc.mode == "unclear") {
+					id = "cancel"
+				}
+				done := make(chan error, 1)
+				go func() {
+					e := clickPanel(p, id)
+					if e != nil {
+						cancel()
+					}
+					done <- e
+				}()
+				code := confirmLogin(ctx, p, home, verify)
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				return code
+			})
+			if result.Code != tc.want || calls != tc.prompts || d.Browser != nil {
+				t.Fatalf("calls=%d result=%+v", calls, result)
+			}
+			if tc.mode == "yes" && result.Data["verification"] != "logout_control" {
+				t.Error(result)
+			}
+			if tc.mode == "manual" && result.Data["verification"] != "user_confirmed" {
+				t.Error(result)
+			}
+			for _, pid := range pids {
+				if processAlive(pid) {
+					t.Errorf("Chrome still running")
+				}
+			}
+			t.Log(result.Data)
+			if tc.mode == "yes" {
+				reused := d.connect(ctx, site.URL+"/", false, func(context.Context, *rod.Page, string, bool) string {
+					t.Error("unexpected prompt for existing login")
+					return "cancelled"
+				})
+				if reused.Data["verification"] != "logout_control" || reused.Data["wait_ms"] != int64(0) || d.Browser != nil {
+					t.Fatal(reused)
+				}
+			}
+		})
+	}
+}

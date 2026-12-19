@@ -1,6 +1,10 @@
 package social
 
+import "sync"
+
 type Service struct {
+	newBrowser func(string) ConnectDriver
+	dynamic    sync.Map // dynamically registered default profiles only
 	drivers    map[string]Driver
 	store      *ledger
 	guard      *RiskGuard
@@ -34,6 +38,7 @@ func (s *Service) Close() error {
 	for _, d := range s.drivers {
 		d.Close()
 	}
+	s.dynamic.Range(func(_, d any) bool { d.(Driver).Close(); return true })
 	return s.store.Close()
 }
 

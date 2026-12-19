@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -81,7 +82,17 @@ func server(s *social.Service) *mcp.Server {
 	return srv
 }
 func registerActions(srv *mcp.Server, s *social.Service) {
-	register(srv, "social_account", "release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
+	register(srv, "social_account", "新平台只调用一次 connect(platform,url=官方 HTTPS 首页)，请用户登录后切回接入标签确认，自动重启复验并释放。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
+		if v.Action == "connect" {
+			home, ok := browser.ConnectHome(v.URL)
+			if !ok || !validExtraPlatform(v.Platform) || isBuiltinPlatform(v.Platform) || v.Tab != "" || v.Headed || v.Account != "" || v.Key != "" || v.Confirm {
+				return social.Fail("invalid_input", "validate", "仅限新平台标识和官方 HTTPS 首页，内置平台请使用原账号流程。")
+			}
+			return s.Connect(ctx, v.Platform, home)
+		}
+		if v.URL != "" {
+			return social.Fail("invalid_input", "validate", "仅 connect 接受 url。")
+		}
 		return s.Invoke(ctx, social.Command{Scope: v.Scope, Op: social.Action("account", v.Action), Tab: v.Tab, Headed: v.Headed})
 	})
 	register(srv, "social_browser", "内置极简智能层（独立标签页，复用平台登录态，零外部依赖）：open(url,可选headed)/snapshot/screenshot(会话内展示截图)/act(kind=click/type/press/scroll/select/upload)/wait/close。upload 必传 confirm=true 且限 .local/data/media；任何会修改/发布/删除平台内容的交互前须先取得用户当次明确授权。", func(ctx context.Context, v social.BrowserArgs) social.Result {

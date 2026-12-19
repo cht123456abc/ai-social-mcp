@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>{{title}} · AI Social</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.7 system-ui,sans-serif}
+body{margin:0;display:grid;min-height:100vh;place-items:center}
+main{max-width:29rem;padding:2rem}
+small{letter-spacing:.12em;font-weight:600;color:#158675}
+h1{font-size:1.6rem;margin:.5rem 0}
+strong{overflow-wrap:anywhere}
+p{margin:1rem 0 1.75rem}
+button{font:inherit;border:0;border-radius:.55rem;background:#86868620;cursor:pointer;padding:.65rem 1.15rem;margin:.2rem}
+#done{background:#087665;color:white}
+button:hover{filter:brightness(1.15)}
+</style>
+<main><small>AI SOCIAL &nbsp; / &nbsp; {{step}}</small>
+<h1>{{title}}</h1><strong>{{home}}</strong>
+<p>{{message}}</p>
+<button id="done">{{button}}</button>
+<button id="cancel">{{cancel}}</button>
+</main>
+<script>
+for (const b of document.querySelectorAll("button")) b.onclick = e => {
+ if (e.isTrusted && !document.body.dataset.choice) document.body.dataset.choice=b.id
+}
+</script></html>

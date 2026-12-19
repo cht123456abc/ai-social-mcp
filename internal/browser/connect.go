@@ -1,0 +1,216 @@
+package browser
+
+import (
+	"context"
+	_ "embed"
+	"html"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
+)
+
+// ConnectHome accepts only public HTTPS homepages. Never store login links,
+// query parameters, account paths or redirected URLs in the registry.
+func ConnectHome(raw string) (string, bool) {
+	if raw == "" {
+		return "", true
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawPath != "" || strings.ContainsAny(raw, "?#") || (u.Port() != "" && u.Port() != "443") {
+		return "", false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if !strings.Contains(host, ".") || isPrivateOrLocalHost(host) || len(host) > 253 {
+		return "", false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return "", false
+			}
+		}
+	}
+	// Chrome accepts several numeric spellings of IPv4 hosts.
+	tld := host[strings.LastIndexByte(host, '.')+1:]
+	if tld[0] < 'a' || tld[0] > 'z' {
+		return "", false
+	}
+	return "https://" + host + "/", true
+}
+
+//go:embed connect.html
+var connectHTML string
+
+// Only the separate, browser-owned about:blank tab accepts confirmation.
+// Nothing is injected into the site's UI and no local HTTP listener is needed.
+func confirmLogin(ctx context.Context, site *rod.Page, home string, verify bool) string {
+	panel, err := site.Browser().Context(ctx).Page(proto.TargetCreateTarget{Background: true})
+	if err != nil {
+		return "cancelled"
+	}
+	title, step, button, cancel := "登录后点这里", "01", "已完成登录", "取消接入"
+	message := "请在旁边的网站标签页完成登录，再回到这里确认。确认后将关闭此独立窗口，并自动重新打开官网检查登录状态。"
+	if verify {
+		title, step, button, cancel = "复核登录状态", "02", "重启后仍已登录", "无法确认"
+		message = "浏览器已重启。请先查看旁边的网站标签页，确认无需重新登录即可看到自己的账号。如需再次登录或无法判断，请选择「无法确认」。"
+	}
+	content := strings.NewReplacer("{{title}}", title, "{{home}}", html.EscapeString(home), "{{step}}", step, "{{button}}", button, "{{cancel}}", cancel, "{{message}}", message).Replace(connectHTML)
+	if panel.SetDocumentContent(content) != nil {
+		return "cancelled"
+	}
+	if verify {
+		_, _ = panel.Activate()
+	} else {
+		_, _ = site.Activate()
+	}
+	for ctx.Err() == nil {
+		if _, err := site.Timeout(2 * time.Second).Info(); err != nil {
+			return "cancelled"
+		}
+		info, err := panel.Timeout(2 * time.Second).Info()
+		if err != nil || info.URL != "about:blank" {
+			return "cancelled"
+		}
+		value, err := panel.Timeout(2 * time.Second).Eval(`()=>location.href==="about:blank" && document.body.dataset.choice || ""`)
+		if err != nil {
+			return "cancelled"
+		}
+		switch value.Value.Str() {
+		case "done":
+			return ""
+		case "cancel":
+			if verify {
+				return "unconfirmed"
+			}
+			return "cancelled"
+		}
+		_ = Sleep(ctx, 350*time.Millisecond)
+	}
+	return "cancelled"
+}
+
+// Keep the post-login check on the supplied site, allowing the usual
+// bare-host/www redirect. Never use the URL of an SSO intermediary as proof.
+func sameHome(u *url.URL, home string) bool {
+	if u.User != nil {
+		return false
+	}
+	origin := u.Scheme + "://" + u.Host + "/"
+	if origin == home {
+		return true
+	}
+	base := strings.TrimPrefix(strings.TrimPrefix(home, "https://"), "www.")
+	return u.Scheme == "https" && strings.TrimPrefix(u.Host, "www.")+"/" == base
+}
+
+// A visible logout action is stronger evidence than a restored directory or
+// the absence of a login button. Conflicting signals require human review.
+func loginEvidence(p *rod.Page, home string) string {
+	raw, err := MainFrameURL(p)
+	u, parseErr := url.Parse(raw)
+	if err != nil || parseErr != nil || !sameHome(u, home) {
+		return "unconfirmed"
+	}
+	if code := ClassifyPath(u.EscapedPath()); code != "" {
+		return code
+	}
+	v, err := p.Timeout(2 * time.Second).Eval(`() => {
+  const visible=e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true}) && e.getClientRects().length>0
+  if ([...document.querySelectorAll('input[type=password]')].some(visible)) return 'login_required'
+  const controls=[...document.querySelectorAll('nav a,header a,button,[role=button],[role=menuitem],a[href*="logout"],a[href*="signout"]')].filter(visible)
+  const label=e=>(e.getAttribute('aria-label')||e.innerText||'').trim()
+  if (controls.some(e=>/^(登录|登入|注册|sign in|log in|login|sign up)$/i.test(label(e)))) return 'unconfirmed'
+  return controls.some(e=>e.closest('nav,header,[role=menu],[role=menuitem],a[href*="logout"],a[href*="signout"]') &&
+   /^(退出登录|退出登录账号|登出|注销登录|log out|logout|sign out)$/i.test(label(e)))?'verified':'unconfirmed'
+ }`)
+	if err != nil {
+		return "unconfirmed"
+	}
+	return v.Value.Str()
+}
+
+func (d *CDPDriver) Connect(ctx context.Context, home string) social.Result {
+	if h, ok := ConnectHome(home); !ok || h == "" || h != home || d.ExternalCDP != "" {
+		return social.Fail("invalid_input", "connect", "仅支持本机隔离环境与官方 HTTPS 首页。")
+	}
+	return d.connect(ctx, home, true, confirmLogin)
+}
+
+func (d *CDPDriver) connect(ctx context.Context, home string, headed bool, confirm func(context.Context, *rod.Page, string, bool) string) (out social.Result) {
+	if !d.mu.TryLock() {
+		return social.Fail("busy", "connect", "浏览器正在使用。")
+	}
+	defer d.mu.Unlock()
+	if d.Browser != nil {
+		return social.Fail("busy", "connect", "请先结束该平台已有的浏览器操作并 release。")
+	}
+	start := time.Now()
+	var waiting time.Duration
+	metrics := map[string]any{"mode": "browser_only"}
+	defer func() {
+		d.Stop()
+		metrics["elapsed_ms"] = time.Since(start).Milliseconds()
+		metrics["wait_ms"] = waiting.Milliseconds()
+		out.Data = metrics
+	}()
+	for _, verify := range []bool{false, true} {
+		if ctx.Err() != nil {
+			return social.Fail("cancelled", "connect", "接入已取消。")
+		}
+		if d.ensureStarted(headed, true) != nil {
+			return social.Fail("browser_unavailable", "connect", "无法启动独立浏览器，请检查 Chrome 或会话占用。")
+		}
+		p := d.Page.Context(ctx)
+		if p.Timeout(15*time.Second).Navigate(home) != nil {
+			return social.Fail("unreachable", "connect", "无法打开官网。")
+		}
+		if !verify {
+			metrics["open_ms"] = time.Since(start).Milliseconds()
+		}
+		_ = p.Timeout(4 * time.Second).WaitLoad()
+		_ = Sleep(ctx, 450*time.Millisecond)
+		code := loginEvidence(p, home)
+		if verify && code != "verified" {
+			// Allow a short hydration delay before making a negative decision.
+			_ = Sleep(ctx, 750*time.Millisecond)
+			code = loginEvidence(p, home)
+			if code == RouteLogin || code == RouteVerification {
+				return social.Fail(code, "reopen", "重启后仍需登录或验证。")
+			}
+		}
+		if code != "verified" {
+			before := time.Now()
+			problem := confirm(ctx, p, home, verify)
+			waiting += time.Since(before)
+			if problem != "" {
+				return social.Fail(problem, "connect", "接入已取消或未获确认，未判定登录成功。")
+			}
+			if verify {
+				code = loginEvidence(p, home)
+				if code == RouteLogin || code == RouteVerification {
+					return social.Fail(code, "reopen", "仍需登录或验证。")
+				}
+				raw, err := MainFrameURL(p)
+				u, parseErr := url.Parse(raw)
+				if err != nil || parseErr != nil || !sameHome(u, home) {
+					return social.Fail("unconfirmed", "reopen", "未返回已登记的官网。")
+				}
+				metrics["verification"] = "user_confirmed"
+			}
+		} else if verify {
+			metrics["verification"] = "logout_control"
+		}
+		if !verify {
+			d.Stop()
+		}
+	}
+	metrics["login"] = "verified"
+	return social.Success()
+}

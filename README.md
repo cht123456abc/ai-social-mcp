@@ -8,7 +8,7 @@
 
 单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube · Reddit**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.4.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.5.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -43,15 +43,29 @@
 - **自我进化闭环**：`页面改版 / 新需求 → social_browser（或开发者 platform-probe）实机探路 → 提取脱敏线索 → 按维护卡固化进驱动并补离线回归测试 → 重编切换`。高频稳定路径沉淀为确定层，低频边缘路径留在智能层，系统越用越稳而不膨胀。
 
 ### 3. 高扩展性（新平台两阶段快速接入）
-- **阶段一 · 零代码开箱探索（普通用户与低频平台终点）**：设置 `AI_SOCIAL_EXTRA_PLATFORMS=weibo,threads` 即可为任意新平台自动分配独立隔离目录（`<data_dir>/<platform>-profile`），立即支持 `social_inspect`、`social_browser`（`open`/`snapshot`/`screenshot`/`act`/`wait`/`close`）与 `release`，无需写一行代码、无需安装 Go 或额外浏览器 MCP 即可完成登录并跑通日常操作。
+- **阶段一 · 一次调用接入**。v2.5.0 新增 `social_account` 的 `connect` 动作。按[接入卡](.agents/skills/ai-social-connect/SKILL.md)保存并复验登录态后即可使用 `social_browser`。保留 `AI_SOCIAL_EXTRA_PLATFORMS` 兼容已有配置。
 - **阶段二 · 渐进固化进确定层（开发者 / Coding Agent 按需沉淀）**：跑熟高频路径后，用 `cmd/platform-probe` 提取脱敏页面线索，创作者后台与内容主页类平台仅需约 80–160 行配置与页面脚本即可复用 `internal/creator` 引擎（支持跨域 `LoginOrigin`、自定义身份源、动态 `/{handle}` 主页路由、可选扫码与按能力渐进开放）平滑升级为完整双层驱动，不需要新增 MCP 工具（B站 `internal/platforms/bilibili`、X `internal/platforms/x`、YouTube `internal/platforms/youtube` 与 Reddit `internal/platforms/reddit` 均经此两阶段实机验证落地）。
+
+#### 接入一个新平台
+
+确认平台官网后向 `social_account` 发送以下参数，将示例地址换成平台的正式 HTTPS 首页（只含主机名）。
+
+```json
+{"action":"connect","platform":"demo_site","url":"https://demo.example/"}
+```
+
+1. 在独立 Chrome 窗口登录，切回「登录后点这里」标签确认。已有明确登录迹象时自动继续。
+2. 程序关闭并用原目录重开 Chrome。若缺少明确的退出登录控件，请按「复核登录状态」提示查看官网，无需重新登录且能看到自己的账号才确认。
+3. 仅 `state=ok` 且 `data.login=verified` 表示通过。`verification` 区分页面控件判断和人工确认。窗口自动释放，登录环境保留。请勿把 `social_inspect` 的 `browser_only` 当作实时登录证明。
+
+使用默认账号环境，不支持外接 CDP。首次接入成功后立即可用，后续复验可省略 `url`。平台与官网绑定保存在现有本地 SQLite 中，登录资料留在独立 Chrome 目录。接入不写业务代码，不读取帖子。调用最长 5 分钟，客户端超时可能更短。取消、验证失败或无法确认时停止，不自动重试。不会因失败删除原环境。
 
 ```mermaid
 flowchart LR
     Agent["Agent 客户端"] -->|"9 个业务工具 + social_browser (stdio)"| MCP["Go 单二进制 MCP"]
     MCP --> Guard["风控守卫 · 幂等账本 (SQLite)"]
     Guard --> Drivers["内置平台驱动 (小红书 / 抖音 / 视频号 / B站 / X / YouTube / Reddit)"]
-    Guard --> Extra["新平台探索态 (AI_SOCIAL_EXTRA_PLATFORMS)"]
+    Guard --> Extra["新平台 (connect / 环境变量)"]
     Guard --> Smart["内置极简智能层 (social_browser · 独立标签页)"]
     Drivers --> Chrome["独立 Chrome 会话 (按需启停)"]
     Extra --> Chrome
@@ -85,7 +99,7 @@ flowchart LR
 
 ## 快速开始与配置
 
-当前正式版 **v2.4.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.5.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 
@@ -125,7 +139,7 @@ flowchart LR
 }
 ```
 
-首次使用直接让 AI 调用 `social_inspect` 查看状态，未登录时调 `social_account(platform, action="qr")` 在会话内扫码即可（默认严格只读，写入需显式开启 `*_WRITES=1`）。
+使用内置平台时让 AI 调用 `social_inspect` 查看状态，未登录时调 `social_account(platform, action="qr")` 在会话内扫码即可（默认严格只读，写入需显式开启 `*_WRITES=1`）。
 
 > **数据目录解析顺序**：优先使用 `AI_SOCIAL_DATA_DIR`（支持 `~/` 展开）；未设置时，若从源码仓库 `bin/ai-social-mcp` 运行则自动使用仓库内 `.local/data`，独立预编译二进制默认落盘至 `~/.ai-social-mcp`。上传素材统一放在 `<data_dir>/media/`。
 
