@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const Version = "2.10.0"
+const Version = "2.11.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -32,12 +32,15 @@ func (o Options) Empty() bool {
 	return len(o.Images) == 0 && o.Visibility == "" && !o.Original && !o.AI
 }
 
+// Account actions never submit writes. Keep write-only fields out of discovery.
 type AccountArgs struct {
-	Relogin bool   `json:"relogin,omitempty" jsonschema:"Connect only: reopen sign-in for a registered platform. Omit url."`
-	URL     string `json:"url,omitempty" jsonschema:"Only for first connect: official HTTPS homepage. Omit for registered platforms."`
-	Scope
-	Tab    string `json:"tab,omitempty"`
-	Headed bool   `json:"headed,omitempty"`
+	Platform string `json:"platform"`
+	Action   string `json:"action"`
+	URL      string `json:"url,omitempty"`
+	Relogin  bool   `json:"relogin,omitempty"`
+	Account  string `json:"account,omitempty" jsonschema:"ID from social_inspect"`
+	Tab      string `json:"tab,omitempty"`
+	Headed   bool   `json:"headed,omitempty"`
 }
 type Edit struct {
 	Title string `json:"title,omitempty"`

@@ -7,7 +7,7 @@ description: 排查、优化、验收或回滚 ai-social-mcp。
 
 若为页面改版或选择器失效（page_changed / delete_unavailable 等），优先用内置 `social_browser`（open/snapshot/screenshot）检查真实页面的路由、`iframe`、弹窗与控件选择器（仅需深度抓包时设 `AI_SOCIAL_CDP=1` 开启 `action=cdp`），直接定位并自动修复对应驱动，补充最小离线回归测试，无需中途询问。只读相关代码和必要章节，故障模拟隔离真实环境。真实写入测试仍须当次授权，只用私密笔记并核实恢复。
 
-普通新平台接入走[接入卡](../ai-social-connect/SKILL.md)，确认接入后结束，不复验登录。仅在用户明确要求内置具体能力或确认固化高频路径后才启动驱动开发。按需用 `. ./env.sh && go run ./cmd/platform-probe probe -platform <slug> -home <url>` 采集脱敏线索。只实现请求的能力及必要身份核验，保留智能层兜底。
+常规接入直接按 `social_account` 说明执行，成功即停。仅异常或参数不明时查[接入卡](../ai-social-connect/SKILL.md)。仅在用户明确要求内置具体能力或确认固化高频路径后才启动驱动开发。按需用 `. ./env.sh && go run ./cmd/platform-probe probe -platform <slug> -home <url>` 采集脱敏线索。只实现请求的能力及必要身份核验，保留智能层兜底。
 
 写只读新平台驱动时仅读 `internal/creator/driver.go`、`internal/social/types.go` 与一个最小同构样例（如 `x` 或 `youtube`），优先复用 `internal/creator`（支持跨域 `LoginOrigin`、自定义 `Identity`、动态 `List: "/channel/{handle}/..."`、无扫码 `LoginAdvice` 与按能力渐进声明），新平台元数据统一登记在 `internal/social/types.go` 的 `BuiltinPlatforms` 并在 `internal/app/app.go` 的 `platformOpeners` 加一行注册即可自动联动域名白名单、`verify` 与多模式测试；离线单测直接复用 `internal/creator/driver_test.go` 的 `runReadOnlySiteContract` 仅补站点 HTML fixture 与期望字段，无需重复编写样板断言；写入类须补齐幂等去重、失败 `unknown` 冻结与只读回读核实。
 

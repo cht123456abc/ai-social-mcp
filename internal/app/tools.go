@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -50,8 +49,17 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 		if r.Code != "" {
 			text = strings.TrimSpace(r.Code + " " + r.Advice)
 		}
-		if r.Action == "connect" && r.State == "ok" && r.Code == "" && r.Data["connected"] == true {
-			text = fmt.Sprintf("ok connected=true platform=%s elapsed_ms=%v wait_ms=%v active_ms=%v", r.Platform, r.Data["elapsed_ms"], r.Data["wait_ms"], r.Data["active_ms"])
+		if !full && r.Action == "connect" && r.State == "ok" && r.Code == "" && r.Data["connected"] == true {
+			// Connect has already recorded timings locally. Keep the normal
+			// envelope and expose only the flags needed by the caller.
+			text = "ok connected=true"
+			reused := r.Data["reused"] == true
+			r = social.Success()
+			r.Data = map[string]any{"connected": true}
+			if reused {
+				r.Data["reused"] = true
+				text += " reused=true"
+			}
 		}
 		if full {
 			raw, _ := json.Marshal(r)
@@ -97,7 +105,7 @@ func server(s *social.Service) *mcp.Server {
 					names := slices.DeleteFunc(s.ConnectedPlatforms(ctx), func(name string) bool { return !validExtraPlatform(name) })
 					if len(names) > 0 {
 						copyTool := *tool
-						copyTool.Description = "已登记（仅传 platform/action，免查官网） " + strings.Join(names, ",") + "。" + tool.Description
+						copyTool.Description = "已登记 " + strings.Join(names, ",") + "。" + tool.Description
 						list.Tools[i] = &copyTool
 					}
 				}
@@ -108,10 +116,10 @@ func server(s *social.Service) *mcp.Server {
 	return srv
 }
 func registerActions(srv *mcp.Server, s *social.Service) {
-	register(srv, "social_account", "接入只调用一次 connect(platform)，已登记不传 url、不搜索，首次加 url=官方 HTTPS 首页。登录后关闭本次打开的浏览器即完成接入。connected=true 仅表示已接入。使用时发现掉线，先 release 再 connect(relogin=true)。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
+	register(srv, "social_account", "接入调一次 connect(platform)，仅首次加 url=官网 HTTPS 首页。已登记免查。提示登录后关窗，放弃请取消调用。connected=true 即停。掉线先 release 再 connect(relogin=true)。status/qr(会话展示)/me、release 关浏览器、cdp(headed) 默认关闭。", func(ctx context.Context, v social.AccountArgs) social.Result {
 		if v.Action == "connect" {
 			home, ok := browser.ConnectHome(v.URL)
-			if !ok || !validExtraPlatform(v.Platform) || isBuiltinPlatform(v.Platform) || v.Tab != "" || v.Headed || v.Account != "" || v.Key != "" || v.Confirm {
+			if !ok || !validExtraPlatform(v.Platform) || isBuiltinPlatform(v.Platform) || v.Tab != "" || v.Headed || v.Account != "" {
 				return social.Fail("invalid_input", "validate", "仅限新平台标识和官方 HTTPS 首页，内置平台请使用原账号流程。")
 			}
 			return s.Connect(ctx, v.Platform, home, v.Relogin)
@@ -119,7 +127,7 @@ func registerActions(srv *mcp.Server, s *social.Service) {
 		if v.URL != "" || v.Relogin {
 			return social.Fail("invalid_input", "validate", "仅 connect 接受 url 或 relogin。")
 		}
-		return s.Invoke(ctx, social.Command{Scope: v.Scope, Op: social.Action("account", v.Action), Tab: v.Tab, Headed: v.Headed})
+		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account}, Op: social.Action("account", v.Action), Tab: v.Tab, Headed: v.Headed})
 	})
 	register(srv, "social_browser", "内置极简智能层（独立标签页，复用平台登录态，零外部依赖）：open(url,可选headed)/snapshot/screenshot(会话内展示截图)/act(kind=click/type/press/scroll/select/upload)/wait/close。upload 必传 confirm=true 且限 .local/data/media；任何会修改/发布/删除平台内容的交互前须先取得用户当次明确授权。", func(ctx context.Context, v social.BrowserArgs) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: v.Scope, Op: social.Action("browser", v.Action), Browser: v.Browser})

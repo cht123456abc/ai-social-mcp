@@ -24,7 +24,15 @@ func (f *connectFixture) Connect(ctx context.Context, home string, allowReuse bo
 }
 
 func TestConnectMCP(t *testing.T) {
-	t.Setenv("AI_SOCIAL_FULL_TEXT", "0")
+	for _, mode := range []string{"0", "1"} {
+		t.Run("full="+mode, func(t *testing.T) {
+			t.Setenv("AI_SOCIAL_FULL_TEXT", mode)
+			testConnectMCP(t, mode == "1")
+		})
+	}
+}
+
+func testConnectMCP(t *testing.T, full bool) {
 	root := t.TempDir()
 	path := filepath.Join(root, "tasks.sqlite")
 	var calls atomic.Int32
@@ -64,7 +72,11 @@ func TestConnectMCP(t *testing.T) {
 				case "timeout":
 					<-ctx.Done()
 				}
-				return social.DataResult("", map[string]any{"connected": true})
+				data := map[string]any{"connected": true, "mode": "browser_only"}
+				if allowReuse {
+					data["reused"] = true
+				}
+				return social.DataResult("", data)
 			}}
 		})
 		return s
@@ -93,6 +105,13 @@ func TestConnectMCP(t *testing.T) {
 			if tool.Name != "social_account" {
 				continue
 			}
+			if !full && !want {
+				raw, _ := json.Marshal(tool)
+				t.Logf("social_account discovery (no registrations): %d bytes", len(raw))
+				if len(raw) > 900 {
+					t.Errorf("discovery budget exceeded: %d bytes", len(raw))
+				}
+			}
 			if strings.Contains(tool.Description, "demo") != want || strings.Contains(tool.Description, "test.example") || strings.Contains(tool.Description, "cancelled") || strings.Count(tool.Description, "demo") > 1 {
 				t.Fatal(tool.Description)
 			}
@@ -118,11 +137,21 @@ func TestConnectMCP(t *testing.T) {
 		}
 		text := r.Content[0].(*mcp.TextContent).Text
 		if out.State == "ok" {
-			if !strings.HasPrefix(text, "ok connected=true platform="+name+" elapsed_ms=") || !strings.Contains(text, " wait_ms=0 active_ms=") || strings.Contains(text, "<nil>") {
-				t.Errorf("incomplete receipt %q", text)
-			}
-			if out.Data["elapsed_ms"] != out.Data["active_ms"] {
-				t.Error(out.Data)
+			if full {
+				if !json.Valid([]byte(text)) || out.Data["elapsed_ms"] == nil || out.Data["elapsed_ms"] != out.Data["active_ms"] || out.Platform != name {
+					t.Errorf("missing full receipt: %s", text)
+				}
+			} else {
+				want := "ok connected=true"
+				if out.Data["reused"] == true {
+					want += " reused=true"
+				}
+				// Count the two model-facing fields independently of SDK metadata.
+				raw, _ := json.Marshal(map[string]any{"content": r.Content, "structuredContent": r.StructuredContent})
+				t.Logf("%s: %d bytes", text, len(raw))
+				if text != want || len(raw) > 180 || out.Data["connected"] != true || out.Data["active_ms"] != nil {
+					t.Errorf("unexpected receipt: %s", raw)
+				}
 			}
 		} else if strings.Contains(text, "connected=true") {
 			t.Errorf("false positive %q", text)
@@ -167,10 +196,10 @@ func TestConnectMCP(t *testing.T) {
 		}
 	}
 	checkHint(true)
-	if r := call("demo", "https://different.example"); r.Code != "platform_conflict" {
+	if r := call("demo", "https://different.example"); r.Code != "platform_conflict" || r.Advice == "" {
 		t.Fatal(r)
 	}
-	if r := call("demo", ""); r.State != "ok" {
+	if r := call("demo", ""); r.State != "ok" || r.Data["reused"] != true {
 		t.Fatal(r)
 	}
 	for _, bad := range []social.Result{request("demo", "", "status", true), request("demo", "https://test.example", "connect", true), request("fresh", "", "connect", true)} {
@@ -181,10 +210,10 @@ func TestConnectMCP(t *testing.T) {
 	if r := request("demo", "", "connect", true); r.Code != "cancelled" || r.Data["connected"] != nil {
 		t.Fatal(r)
 	}
-	if r := call("demo", ""); r.State != "ok" {
+	if r := call("demo", ""); r.State != "ok" || r.Data["reused"] != true {
 		t.Fatal(r)
 	}
-	if r := request("demo", "", "connect", true); r.State != "ok" || calls.Load() != 5 {
+	if r := request("demo", "", "connect", true); r.State != "ok" || r.Data["reused"] != nil || calls.Load() != 5 {
 		t.Fatal(r)
 	}
 	if r := call("cancelled", "https://test.example"); r.Code != "cancelled" || inspect(s, "cancelled").Code == "" {
