@@ -9,15 +9,6 @@
   - `go vet ./...` 与全量 `go test -race -count=1 ./...` 全部通过（33s）。
   - stdio 实测 `initialize` 返回 `version=2.4.0`、`tools/list` 返回 10 个共享工具。
 
-## 2026-12-18 · v1.8.0 Reddit 只读驱动接入
-
-- **基于单一注册表与共享只读契约的端到端接入**：
-  - **阶段一探路与线索采样**：`platform-probe probe -platform reddit -home https://www.reddit.com/settings/ -api https://www.reddit.com/api/me.json -headed` 完成独立窗口登录并保存至 `<data_dir>/reddit-profile`（30s），验证页面常规内嵌不可见 `reCAPTCHA`（`size=invisible`）需排除于验证码拦截判定之外；随后无头采样首页 Shreddit Web Components（`shreddit-app[user-logged-in][logged-in-username]`、`#notifications-inbox-button` / `dynamic-badge[data-id="notification-count-element"]`）与 `/user/{handle}/submitted/` 发帖列表（`shreddit-post` 各项属性及空列表提示）。
-  - **阶段二（内置 `reddit-rod` 驱动）**：零修改 `internal/creator`、`internal/browser`、`internal/app/app_test.go`、`internal/app/smoke_test.go` 与 `cmd/platform-probe`，仅新建 `internal/platforms/reddit`（[driver.go](../internal/platforms/reddit/driver.go) 79 行 + [posts.js](../internal/platforms/reddit/posts.js) 78 行，共 **157 行**），并在 [types.go](../internal/social/types.go) `BuiltinPlatforms` 登记元数据与 [app.go](../internal/app/app.go) `platformOpeners` 加 1 行注册即自动联动官方域名白名单（`reddit.com`/`redd.it`/`redditmedia.com`/`redditstatic.com`/`accounts.google.com`）、多模式/多账号测试与 `verify`。保持 **10 个共享工具、3 个直接依赖、18 MB 单二进制**不变。
-- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.8.0`，18 MB，10 工具）：
-  - 离线：`go vet ./...` 与 `go test -race -count=1 ./internal/creator ./internal/app ./internal/browser ./internal/social ./cmd/platform-probe` 全部通过（含复用 `runReadOnlySiteContract` 的并行用例 `TestRedditReadOnlyWorkflow` 1.42s 与 `TestValidateSmartURL` 白名单测试）。
-  - 线上（`go run ./cmd/platform-probe verify -platform reddit -extra weibo`）：`collision_guard (reddit): PASS`、`version=1.8.0`、`tools=10`、`weibo.inspect`（0s）、`reddit.inspect`（2.10s，`source=reddit-rod`、`logged_in=true`、`writes=false`、`has_handle=true`、`has_nickname=true`、`caps=14`）、`reddit.me`（1.84s）、`reddit.list`（6.47s，0 帖空主页正常返回 `count=0`）、`reddit.unread`（1.76s）、`reddit.write_guard`（`unsupported`/`not_sent`）、`reddit.cdp_default_off`（`permission`）、`social_browser` 实机 `open`（6.56s）/`screenshot`（60ms，`attached=true`、`bytes=109119`）/`close`（40ms）、`reddit.release`（500ms）与 `AI_SOCIAL_CDP=1` 借出校验（420ms）全部通过。
-
 ## 2026-12-18 · v1.7.1 新平台适配极致提速（单趟 Web Components 探路、契约测试复用与并行回归）
 
 - **适配速度量化与五项提速改造**：

@@ -71,14 +71,6 @@ var BuiltinPlatforms = []PlatformMeta{
 		AllowedDomains: []string{"youtube.com", "youtu.be", "accounts.google.com"},
 		HasWrites:      false,
 	},
-	{
-		Name:           "reddit",
-		EnvPrefix:      "AI_SOCIAL_REDDIT",
-		Source:         "reddit-rod",
-		VerifyHome:     "https://www.reddit.com/",
-		AllowedDomains: []string{"reddit.com", "redd.it", "redditmedia.com", "redditstatic.com", "accounts.google.com"},
-		HasWrites:      false,
-	},
 }
 
 // Platforms lists the built-in platform identifiers derived from BuiltinPlatforms.
