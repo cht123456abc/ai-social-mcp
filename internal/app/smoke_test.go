@@ -200,7 +200,7 @@ func checkTools(t *testing.T, ctx context.Context, transport mcp.Transport, fx *
 		t.Fatal(info)
 	}
 	list, err := cs.ListTools(ctx, nil)
-	if err != nil || len(list.Tools) != 10 {
+	if err != nil || len(list.Tools) != 11 {
 		t.Fatalf("tools: %v %v", list, err)
 	}
 	t.Logf("MCP %s, %s, %d tools", info.ProtocolVersion, info.ServerInfo.Name, len(list.Tools))

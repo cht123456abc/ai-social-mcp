@@ -8,12 +8,12 @@
 
 单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.11.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.12.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
 ![Deps](https://img.shields.io/badge/direct%20deps-3-2563eb)
-![Tools](https://img.shields.io/badge/MCP%20tools-10-7c3aed)
+![Tools](https://img.shields.io/badge/MCP%20tools-11-7c3aed)
 ![Safety](https://img.shields.io/badge/default-read--only-f59e0b)
 
 [English](README_EN.md) · [宗旨](VISION.md) · [路线](ROADMAP.md) · [小红书](docs/xiaohongshu.md) · [抖音](docs/douyin.md) · [微信视频号](docs/wechat_channels.md) · [B站](docs/bilibili.md) · [X](docs/x.md) · [YouTube](docs/youtube.md) · [验收记录](docs/operations.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [运营卡](.agents/skills/ai-social-ops/SKILL.md) · [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)
@@ -26,7 +26,7 @@
 
 **AI Social MCP** 是一个面向 AI Agent（Claude Desktop、Cursor、Cherry Studio、Antigravity 等）的**本地优先（Local-First）跨平台社媒 MCP 服务器**，旨在让 AI 用极低的上下文成本与严格的安全护栏，统一完成多平台账号管理、内容调研、数据分析与授权发布。
 
-针对传统社媒自动化工具普遍存在的**多套脚本难维护、依赖笨重、页面改版即瘫痪、写入易误发或重发**等痛点，本项目以单一 Go 二进制（~18 MB，零 Python/Node 依赖）收敛出 **10 个共享 MCP 工具**，内置**小红书、抖音、微信视频号、B站、X、YouTube**六平台驱动，并通过内置受限智能浏览器 `social_browser` 支持任意新平台**零代码开箱扩展**与页面改版自愈。所有登录会话、SQLite 任务账本与素材均严格保留在用户本机，默认只读运行，不上传任何凭证或第三方云端数据。
+针对传统社媒自动化工具普遍存在的**多套脚本难维护、依赖笨重、页面改版即瘫痪、写入易误发或重发**等痛点，本项目以单一 Go 二进制（~18 MB，零 Python/Node 依赖）收敛出 **11 个共享 MCP 工具**，内置**小红书、抖音、微信视频号、B站、X、YouTube**六平台驱动，并通过内置受限智能浏览器 `social_browser` 支持任意新平台**零代码开箱扩展**与页面改版自愈。所有登录会话、SQLite 任务账本与素材均严格保留在用户本机，默认只读运行，不上传任何凭证或第三方云端数据。
 
 ---
 
@@ -34,33 +34,33 @@
 
 ### 1. 双维度轻量化（程序资源 + AI 上下文）
 - **极简底座**：纯 Go 单文件二进制（约 **18 MB**），零 Python/Node 运行时，全仓仅 **3 个直接依赖**（`rod`、`modelcontextprotocol/go-sdk`、`modernc.org/sqlite`）。按需启动独立 Chrome，空闲自动释放，主进程空闲 CPU 趋近于零。
-- **极低 Token 成本**：所有平台收敛为 **10 个共享工具**（9 个确定层业务工具 + 1 个内置极简智能层 `social_browser`）；完整数据放在 `structuredContent`，文本默认只返回摘要；二维码与截图仅通过标准 `ImageContent` 附带，默认从 `structuredContent` 剔除原始 Base64 仅保留紧凑元信息（`image_attached`/`image_mime`/`image_bytes`），媒体与页面快照自动去噪，减少 AI 的上下文占用与调用往返。
+- **极低 Token 成本**：所有平台收敛为 **11 个共享工具**（10 个确定层业务工具 + 1 个内置极简智能层 `social_browser`）；完整数据放在 `structuredContent`，文本默认只返回摘要；二维码与截图仅通过标准 `ImageContent` 附带，默认从 `structuredContent` 剔除原始 Base64 仅保留紧凑元信息（`image_attached`/`image_mime`/`image_bytes`），媒体与页面快照自动去噪，减少 AI 的上下文占用与调用往返。
 
 ### 2. 原生自我进化（确定层业务工具 + 内置极简智能层）
-- **确定层（9 个业务工具）**：承接高频、高风险、强护栏操作——账号核验、默认只读开关、幂等 `key` 与 SQLite 任务账本、`unknown` 自动冻结禁重发、平台节流冷却与拟人化交互。
+- **确定层（10 个业务工具）**：承接高频、高风险、强护栏操作——账号核验、默认只读开关、幂等 `key` 与 SQLite 任务账本、`unknown` 自动冻结禁重发、平台节流冷却与拟人化交互。
 - **内置极简智能层（`social_browser`）**：直接复用本进程各平台已登录的隔离 Chrome（独立临时标签页），提供 `open` / `snapshot` / `screenshot` / `act` / `wait` / `close` 六个原子动作。**无需 Node.js、无需额外安装 Chrome DevTools MCP 或配置端口**，在任意 MCP 客户端（含无终端聊天客户端）均可单二进制开箱即用，承接低频运营、页面改版排障与新平台探路。
 - **开发者外接逃生舱（`AI_SOCIAL_CDP=1`，默认关闭）**：对外借出 `127.0.0.1` CDP 端口默认关闭以缩小安全面；开发者如需用 `cmd/platform-probe` 或 Chrome DevTools / Playwright 深度抓包调试，设 `AI_SOCIAL_CDP=1` 一键开启。
 - **自我进化闭环**：`页面改版 / 新需求 → social_browser（或开发者 platform-probe）实机探路 → 提取脱敏线索 → 按维护卡固化进驱动并补离线回归测试 → 重编切换`。高频稳定路径沉淀为确定层，低频边缘路径留在智能层，系统越用越稳而不膨胀。
 
 ### 3. 高扩展性（新平台两阶段快速接入）
-- **阶段一 · 一次调用接入**。v2.5.0 新增 `social_account` 的 `connect` 动作。完成接入后即可使用 `social_browser`。保留 `AI_SOCIAL_EXTRA_PLATFORMS` 兼容已有配置。
+- **阶段一 · 一次调用接入**。使用 `social_connect`，只需 `platform`，首次另传 `url`。完成接入后即可使用 `social_browser`。保留 `AI_SOCIAL_EXTRA_PLATFORMS` 兼容已有配置。
 - **阶段二 · 渐进固化进确定层（开发者 / Coding Agent 按需沉淀）**：跑熟高频路径后，用 `cmd/platform-probe` 提取脱敏页面线索，创作者后台与内容主页类平台仅需约 80–160 行配置与页面脚本即可复用 `internal/creator` 引擎（支持跨域 `LoginOrigin`、自定义身份源、动态 `/{handle}` 主页路由、可选扫码与按能力渐进开放）平滑升级为完整双层驱动，不需要新增 MCP 工具（B站 `internal/platforms/bilibili`、X `internal/platforms/x`、YouTube `internal/platforms/youtube` 均经此两阶段实机验证落地）。
 
 #### 接入一个新平台
 
-v2.11.0 起，常规接入直接按工具说明操作，已知官网无需搜索，无需读卡或调用终端。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。Reddit 等通用平台后续使用 `social_browser`。
+v2.12.0 起，常规接入直接按工具说明操作，已知官网无需搜索，无需读卡或调用终端。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。Reddit 等通用平台后续使用 `social_browser`。
 
-1. **首次接入**调用一次 `social_account`，例如 `{"action":"connect","platform":"demo_site","url":"https://demo.example/"}`。请换成官方 HTTPS 首页。请在官网登录后关闭本次打开的独立 Chrome 窗口。若已登录，直接关窗即可。若打开了多个登录窗口，请全部关闭。
-2. **再次接入**只传 `{"action":"connect","platform":"demo_site"}`。已登记且本地 Chrome 环境存在时直接返回 `data.reused=true`，无需启动浏览器。环境缺失时重新打开官网。工具说明最多列出 12 个已登记标识，未列出的已登记平台也可省略网址。
-3. **使用时发现掉线**，先用 `social_account` 的 `release` 释放该平台浏览器，再调用 `{"action":"connect","platform":"demo_site","relogin":true}`。程序在原环境中重新打开官网，登录后关窗即可。取消调用会保留原登记。回到任务时核对页面与账号，提交结果不明时禁止重发。
+1. **首次接入**调用一次 `social_connect`，例如 `{"platform":"demo_site","url":"https://demo.example/"}`。请换成官方 HTTPS 首页。请在官网登录后关闭本次打开的独立 Chrome 窗口。若已登录，直接关窗即可。若打开了多个登录窗口，请全部关闭。
+2. **再次接入**调用 `social_connect` 只传 `{"platform":"demo_site"}`。已登记且本地 Chrome 环境存在时直接返回 `data.reused=true`，无需启动浏览器。环境缺失时重新打开官网。工具说明最多列出 12 个已登记标识，未列出的已登记平台也可省略网址。
+3. **使用时发现掉线**，先用 `social_account` 的 `release` 释放该平台浏览器，再向 `social_account` 发送 `{"action":"connect","platform":"demo_site","relogin":true}`。程序在原环境中重新打开官网，登录后关窗即可。取消调用会保留原登记。回到任务时核对页面与账号，提交结果不明时禁止重发。
 
-成功回执为 `state=ok` 且 `data.connected=true`，纯文本以 `ok connected=true` 开头。收到成功回执即停止，不复验登录。默认成功回执省略平台、版本和耗时等诊断字段。依赖完整回执的客户端可设置 `AI_SOCIAL_FULL_TEXT=1`。调用 `social_account` 时请移除无关的 `key` 和 `confirm` 参数。原有登记继续可用。官网与登记状态保存在本地 SQLite，登录资料留在独立 Chrome 默认账号目录，不支持外接 CDP。
+成功回执为 `state=ok` 且 `data.connected=true`，纯文本以 `ok connected=true` 开头。收到成功回执即停止，不复验登录。默认成功回执省略平台、版本和耗时等诊断字段。依赖完整回执的客户端可设置 `AI_SOCIAL_FULL_TEXT=1`。原 `social_account(action="connect")` 仍兼容旧客户端。原有登记继续可用。官网与登记状态保存在本地 SQLite，登录资料留在独立 Chrome 默认账号目录，不支持外接 CDP。
 
-最长等待 5 分钟。提前关窗也会完成接入，如需放弃，请在客户端取消调用。超时或调用中断不计为成功。耗时以毫秒计，`active_ms = elapsed_ms - wait_ms`。本地 `diagnostics.connect_timing` 记录等待和实际处理耗时，按流程记录首次打开耗时 `open_ms` 或复用标记 `reused`。
+最长等待 5 分钟。提前关窗也会完成接入，如需放弃，请在客户端取消调用。超时或调用中断不计为成功。耗时以毫秒计，`active_ms = elapsed_ms - wait_ms`。本地 `diagnostics.connect_timing` 记录接入开始时间 `started_at_ms`（Unix 毫秒）、等待和实际处理耗时，按流程记录首次打开耗时 `open_ms` 或复用标记 `reused`。
 
 ```mermaid
 flowchart LR
-    Agent["Agent 客户端"] -->|"9 个业务工具 + social_browser (stdio)"| MCP["Go 单二进制 MCP"]
+    Agent["Agent 客户端"] -->|"10 个业务工具 + social_browser (stdio)"| MCP["Go 单二进制 MCP"]
     MCP --> Guard["风控守卫 · 幂等账本 (SQLite)"]
     Guard --> Drivers["内置平台驱动 (小红书 / 抖音 / 视频号 / B站 / X / YouTube)"]
     Guard --> Extra["新平台 (connect / 环境变量)"]
@@ -97,7 +97,7 @@ flowchart LR
 
 ## 快速开始与配置
 
-当前正式版 **v2.11.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.12.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 
@@ -181,7 +181,7 @@ flowchart LR
 cmd/
 └── platform-probe/          # 新平台标准化脱敏探路（probe）与只读验收（verify）CLI（不编入 MCP 入口）
 internal/
-├── app/                     # MCP stdio 入口、平台注册（含 AI_SOCIAL_EXTRA_PLATFORMS、AI_SOCIAL_CDP）与 10 个统一工具
+├── app/                     # MCP stdio 入口、平台注册（含 AI_SOCIAL_EXTRA_PLATFORMS、AI_SOCIAL_CDP）与 11 个统一工具
 ├── social/                  # 参数校验、调度、风控节流冷却、SQLite 幂等账本与事后复核
 ├── browser/                 # 独立 Chrome 会话管理、内置 social_browser 引擎与域名/SSRF 守卫、可选 CDP 借出、拟人化交互、通用删除引擎
 ├── media/                   # 本地素材安全校验与内容指纹哈希

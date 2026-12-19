@@ -77,7 +77,7 @@ func runVerify(args []string) error {
 		return err
 	}
 	fmt.Printf("server: name=%s version=%s tools=%d\n", info.ServerInfo.Name, info.ServerInfo.Version, len(tools.Tools))
-	if info.ServerInfo.Name != "ai-social-mcp" || info.ServerInfo.Version != wantVersion || len(tools.Tools) != 10 {
+	if info.ServerInfo.Name != "ai-social-mcp" || info.ServerInfo.Version != wantVersion || len(tools.Tools) != 11 {
 		return fmt.Errorf("unexpected server metadata: name=%s version=%s tools=%d", info.ServerInfo.Name, info.ServerInfo.Version, len(tools.Tools))
 	}
 

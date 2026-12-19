@@ -69,7 +69,9 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 		ms := time.Since(start).Milliseconds()
 		wait, _ := out.Data["wait_ms"].(int64)
 		out.Data["elapsed_ms"], out.Data["wait_ms"], out.Data["active_ms"] = ms, wait, ms-wait
+		out.Data["started_at_ms"] = start.UnixMilli()
 		s.store.record(name, "connect", out.Source, out, ms)
+		delete(out.Data, "started_at_ms")
 	}()
 	if s.newBrowser == nil || platformOK(name) {
 		return Unsupported()

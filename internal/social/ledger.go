@@ -164,7 +164,7 @@ func (l *ledger) record(platform, op, source string, r Result, ms int64) {
 	if op == "connect" {
 		// Do not persist the result, page content, origin, or account metadata.
 		fields := map[string]any{}
-		for _, key := range []string{"open_ms", "wait_ms", "active_ms"} {
+		for _, key := range []string{"started_at_ms", "open_ms", "wait_ms", "active_ms"} {
 			if n, ok := r.Data[key].(int64); ok {
 				fields[key] = n
 			}

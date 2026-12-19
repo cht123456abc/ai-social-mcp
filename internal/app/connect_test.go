@@ -102,13 +102,21 @@ func testConnectMCP(t *testing.T, full bool) {
 			t.Fatal(err)
 		}
 		for _, tool := range list.Tools {
-			if tool.Name != "social_account" {
+			if tool.Name != "social_connect" {
 				continue
+			}
+			var schema struct {
+				Properties map[string]any `json:"properties"`
+				Required   []string       `json:"required"`
+			}
+			rawSchema, _ := json.Marshal(tool.InputSchema)
+			if json.Unmarshal(rawSchema, &schema) != nil || len(schema.Properties) != 2 || schema.Properties["url"] == nil || schema.Properties["platform"] == nil || len(schema.Required) != 1 || schema.Required[0] != "platform" {
+				t.Fatalf("unexpected connect input: %s", rawSchema)
 			}
 			if !full && !want {
 				raw, _ := json.Marshal(tool)
-				t.Logf("social_account discovery (no registrations): %d bytes", len(raw))
-				if len(raw) > 900 {
+				t.Logf("social_connect discovery (no registrations): %d bytes", len(raw))
+				if len(raw) > 600 {
 					t.Errorf("discovery budget exceeded: %d bytes", len(raw))
 				}
 			}
@@ -117,15 +125,20 @@ func testConnectMCP(t *testing.T, full bool) {
 			}
 			return
 		}
-		t.Fatal("social_account missing")
+		t.Fatal("social_connect missing")
 	}
 	checkHint(false)
 	request := func(name, url, action string, relogin bool) social.Result {
-		args := map[string]any{"platform": name, "action": action, "relogin": relogin}
+		tool := "social_connect"
+		args := map[string]any{"platform": name}
+		if action != "" {
+			tool = "social_account"
+			args["action"], args["relogin"] = action, relogin
+		}
 		if url != "" {
 			args["url"] = url
 		}
-		r, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "social_account", Arguments: args})
+		r, err := client.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 		if err != nil {
 			t.Error(err)
 			return social.Result{}
@@ -158,7 +171,7 @@ func testConnectMCP(t *testing.T, full bool) {
 		}
 		return out
 	}
-	call := func(name, url string) social.Result { return request(name, url, "connect", false) }
+	call := func(name, url string) social.Result { return request(name, url, "", false) }
 	inspect := func(s *social.Service, name string) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: name}, Op: social.Inspect})
 	}
@@ -199,7 +212,7 @@ func testConnectMCP(t *testing.T, full bool) {
 	if r := call("demo", "https://different.example"); r.Code != "platform_conflict" || r.Advice == "" {
 		t.Fatal(r)
 	}
-	if r := call("demo", ""); r.State != "ok" || r.Data["reused"] != true {
+	if r := request("demo", "", "connect", false); r.State != "ok" || r.Data["reused"] != true {
 		t.Fatal(r)
 	}
 	for _, bad := range []social.Result{request("demo", "", "status", true), request("demo", "https://test.example", "connect", true), request("fresh", "", "connect", true)} {

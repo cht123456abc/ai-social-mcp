@@ -8,4 +8,4 @@
 
 ## 新平台接入
 
-适配、添加或接入新平台直接按 `social_account` 说明调用一次 `connect`。常规免读卡、免终端，已知官网不搜索。成功即停，不验登、不测业务、不改代码。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。明确要求内置能力才开发驱动。
+适配、添加或接入新平台直接调用一次 `social_connect`。常规免读卡、免终端，已知官网不搜索。成功即停，不验登、不测业务、不改代码。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。明确要求内置能力才开发驱动。

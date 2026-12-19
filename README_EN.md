@@ -6,14 +6,14 @@
 
 **Lightweight, self-evolving, highly extensible AI-native social media MCP server**
 
-A single Go binary (~18 MB, 3 direct dependencies, 10 shared MCP tools) driving **Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube**, plus **zero-code onboarding for any additional platform** via a built-in sandboxed browser smart layer (`social_browser`).
+A single Go binary (~18 MB, 3 direct dependencies, 11 shared MCP tools) driving **Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube**, plus **zero-code onboarding for any additional platform** via a built-in sandboxed browser smart layer (`social_browser`).
 
-![Version](https://img.shields.io/badge/version-v2.11.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.12.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
 ![Deps](https://img.shields.io/badge/direct%20deps-3-2563eb)
-![Tools](https://img.shields.io/badge/MCP%20tools-10-7c3aed)
+![Tools](https://img.shields.io/badge/MCP%20tools-11-7c3aed)
 ![Safety](https://img.shields.io/badge/default-read--only-f59e0b)
 
 [简体中文](README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
@@ -26,31 +26,31 @@ A single Go binary (~18 MB, 3 direct dependencies, 10 shared MCP tools) driving 
 
 **AI Social MCP** is a **local-first, cross-platform social media MCP server** built for AI agents (Claude Desktop, Cursor, Cherry Studio, Antigravity, and any stdio MCP host). It gives agents a unified, token-efficient, and safety-guarded interface to inspect accounts, research feeds, read creator analytics, and perform explicitly authorized publishing across platforms.
 
-Instead of juggling fragile per-platform scripts or heavy Python/Node browser runtimes, AI Social MCP packages **Xiaohongshu (RedNote), Douyin, WeChat Channels, Bilibili, X, and YouTube** into a single ~18 MB Go binary exposing **10 shared MCP tools**, plus a built-in sandboxed browser smart layer (`social_browser`) that unlocks **zero-code onboarding for any additional platform** and resilient fallback when pages change. All browser profiles, SQLite idempotency ledgers, and media stay strictly local on your machine, running read-only by default.
+Instead of juggling fragile per-platform scripts or heavy Python/Node browser runtimes, AI Social MCP packages **Xiaohongshu (RedNote), Douyin, WeChat Channels, Bilibili, X, and YouTube** into a single ~18 MB Go binary exposing **11 shared MCP tools**, including a built-in sandboxed browser smart layer (`social_browser`) that unlocks **zero-code onboarding for any additional platform** and resilient fallback when pages change. All browser profiles, SQLite idempotency ledgers, and media stay strictly local on your machine, running read-only by default.
 
 ---
 
 ## Why AI Social MCP?
 
-- **Lightweight in both runtime & AI tokens**: Single pure-Go binary (`rod`, `modelcontextprotocol/go-sdk`, `modernc.org/sqlite`), zero Python/Node runtime, Chrome launched on demand and released when idle. All platforms share **10 MCP tools**; QR codes and screenshots are attached via standard `ImageContent` (stripped of raw Base64 from `structuredContent` by default) to keep AI context minimal.
+- **Lightweight in both runtime & AI tokens**: Single pure-Go binary (`rod`, `modelcontextprotocol/go-sdk`, `modernc.org/sqlite`), zero Python/Node runtime, Chrome launched on demand and released when idle. All platforms share **11 MCP tools**; QR codes and screenshots are attached via standard `ImageContent` (stripped of raw Base64 from `structuredContent` by default) to keep AI context minimal.
 - **Two-layer architecture (Deterministic + Built-in Smart Layer)**:
-  - **9 deterministic tools** (`social_inspect`, `social_account`, `social_posts`, `social_search`, `social_interact`, `social_notifications`, `social_analytics`, `social_publish`, `social_task`) with default read-only switches, idempotency keys, SQLite task ledger, persistent cross-process risk cooldowns, and post-publish read-back verification.
+  - **10 deterministic tools** (`social_inspect`, `social_connect`, `social_account`, `social_posts`, `social_search`, `social_interact`, `social_notifications`, `social_analytics`, `social_publish`, `social_task`) with default read-only switches, idempotency keys, SQLite task ledger, persistent cross-process risk cooldowns, and post-publish read-back verification.
   - **1 built-in smart layer (`social_browser`)**: Reuses each platform's isolated logged-in Chrome session in a dedicated tab (`open` / `snapshot` / `screenshot` / `act` / `wait` / `close`). No external Node/Playwright/DevTools MCP required — works out of the box in any stdio MCP client.
 - **Two-stage extensibility for new platforms**:
-  - **Stage 1** uses one `social_account` call to connect a new platform. Use `social_browser` for subsequent tasks. Existing `AI_SOCIAL_EXTRA_PLATFORMS` settings still work.
+  - **Stage 1** uses one `social_connect` call to connect a new platform. Use `social_browser` for subsequent tasks. Existing `AI_SOCIAL_EXTRA_PLATFORMS` settings still work.
   - **Stage 2 (Optional deterministic codification)**: Once high-frequency flows stabilize, developers can run `cmd/platform-probe` to collect PII-sanitized DOM/API clues and reuse `internal/creator` (~80 lines per creator-studio platform) without adding new MCP tools.
 
-### Connect a platform in v2.11.0
+### Connect a platform in v2.12.0
 
-For routine setup, follow the tool description directly. Skip the playbook and terminal, and skip search when the homepage is known. Generic platforms such as Reddit use `social_account` for setup and `social_browser` for subsequent work.
+For routine setup, follow the tool description directly. Skip the playbook and terminal, and skip search when the homepage is known. Generic platforms such as Reddit use `social_connect` for setup and `social_browser` for subsequent work.
 
-1. **First connection** — Call `{"action":"connect","platform":"demo_site","url":"https://demo.example/"}` with the official HTTPS homepage. Sign in and close all Chrome windows opened for this connection. If already signed in, simply close the window.
-2. **Returning platform** — Call `{"action":"connect","platform":"demo_site"}`. An existing registration and local Chrome profile return `data.reused=true` without launching Chrome. A missing profile reopens the site. The tool lists up to 12 identifiers. All registered platforms can omit the URL.
-3. **Signed out during use** — Release the platform browser with `social_account` action `release`, then call `{"action":"connect","platform":"demo_site","relogin":true}`. Sign in on the stored homepage using the same profile, then close the window. Cancellation preserves the registration. Check the page and account when resuming. Never repeat a submission with an unknown outcome.
+1. **First connection** — Call `{"platform":"demo_site","url":"https://demo.example/"}` with the official HTTPS homepage. Sign in and close all Chrome windows opened for this connection. If already signed in, simply close the window.
+2. **Returning platform** — Call `{"platform":"demo_site"}`. An existing registration and local Chrome profile return `data.reused=true` without launching Chrome. A missing profile reopens the site. The tool lists up to 12 identifiers. All registered platforms can omit the URL.
+3. **Signed out during use** — Release the platform browser with `social_account` action `release`, then call `social_account` with `{"action":"connect","platform":"demo_site","relogin":true}`. Sign in on the stored homepage using the same profile, then close the window. Cancellation preserves the registration. Check the page and account when resuming. Never repeat a submission with an unknown outcome.
 
-Success returns `state=ok` with `data.connected=true` or text starting with `ok connected=true`. Stop on success. Default success responses omit platform, version and timing details. Set `AI_SOCIAL_FULL_TEXT=1` for the full response. Remove unused `key` and `confirm` parameters from `social_account` calls. Session validity is assessed during use. Existing registrations remain usable. SQLite stores the registration and origin locally. Sign-in data stays in the isolated default Chrome profile. External CDP is unsupported for setup.
+Success returns `state=ok` with `data.connected=true` or text starting with `ok connected=true`. Stop on success. Default success responses omit platform, version and timing details. Set `AI_SOCIAL_FULL_TEXT=1` for the full response. Existing clients can still use `social_account(action="connect")`. Session validity is assessed during use. Existing registrations remain usable. SQLite stores the registration and origin locally. Sign-in data stays in the isolated default Chrome profile. External CDP is unsupported for setup.
 
-Closing the window early also completes setup. To abort, cancel the call in the client. Cancellation and the five-minute timeout do not count as success. Timings use milliseconds, with `active_ms = elapsed_ms - wait_ms`. Local `diagnostics.connect_timing` records wait and active time plus `open_ms` or `reused` when applicable.
+Closing the window early also completes setup. To abort, cancel the call in the client. Cancellation and the five-minute timeout do not count as success. Timings use milliseconds, with `active_ms = elapsed_ms - wait_ms`. Local `diagnostics.connect_timing` records `started_at_ms` (Unix milliseconds), wait and active time plus `open_ms` or `reused` when applicable.
 
 ---
 

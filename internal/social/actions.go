@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const Version = "2.11.0"
+const Version = "2.12.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -30,6 +30,11 @@ type Options struct {
 
 func (o Options) Empty() bool {
 	return len(o.Images) == 0 && o.Visibility == "" && !o.Original && !o.AI
+}
+
+type ConnectArgs struct {
+	Platform string `json:"platform"`
+	URL      string `json:"url,omitempty"`
 }
 
 // Account actions never submit writes. Keep write-only fields out of discovery.

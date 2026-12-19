@@ -40,15 +40,16 @@ func TestConnectTimingUpgrade(t *testing.T) {
 	s.SetBrowserFactory(func(string) ConnectDriver { return timedConnect{} })
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
+	before := time.Now().UnixMilli()
 	r := s.Connect(ctx, "example", "https://test.example/", false)
 	if r.Code != "timeout" || r.Data["connected"] != nil {
 		t.Fatal(r)
 	}
-	var ms, active, wait, open int64
+	var ms, active, wait, open, started int64
 	var raw string
 	err = s.store.QueryRow(`SELECT elapsed_ms,connect_timing,json_extract(connect_timing,'$.active_ms'),json_extract(connect_timing,'$.wait_ms'),
- json_extract(connect_timing,'$.open_ms') FROM diagnostics WHERE code='timeout'`).Scan(&ms, &raw, &active, &wait, &open)
-	if err != nil || ms != active+wait || ms != r.Data["elapsed_ms"] || open != 1 || wait != 5 || strings.Contains(raw, "do-not-store") {
+ json_extract(connect_timing,'$.open_ms'),json_extract(connect_timing,'$.started_at_ms') FROM diagnostics WHERE code='timeout'`).Scan(&ms, &raw, &active, &wait, &open, &started)
+	if err != nil || started < before || started > time.Now().UnixMilli() || r.Data["started_at_ms"] != nil || ms != active+wait || ms != r.Data["elapsed_ms"] || open != 1 || wait != 5 || strings.Contains(raw, "do-not-store") {
 		t.Fatal(err, ms, raw)
 	}
 }

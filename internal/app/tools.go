@@ -99,7 +99,7 @@ func server(s *social.Service) *mcp.Server {
 			res, err := next(ctx, method, req)
 			if list, ok := res.(*mcp.ListToolsResult); ok && err == nil {
 				for i, tool := range list.Tools {
-					if tool.Name != "social_account" {
+					if tool.Name != "social_connect" {
 						continue
 					}
 					names := slices.DeleteFunc(s.ConnectedPlatforms(ctx), func(name string) bool { return !validExtraPlatform(name) })
@@ -116,13 +116,23 @@ func server(s *social.Service) *mcp.Server {
 	return srv
 }
 func registerActions(srv *mcp.Server, s *social.Service) {
-	register(srv, "social_account", "接入调一次 connect(platform)，仅首次加 url=官网 HTTPS 首页。已登记免查。提示登录后关窗，放弃请取消调用。connected=true 即停。掉线先 release 再 connect(relogin=true)。status/qr(会话展示)/me、release 关浏览器、cdp(headed) 默认关闭。", func(ctx context.Context, v social.AccountArgs) social.Result {
+	connect := func(ctx context.Context, platform, url string, relogin bool) social.Result {
+		home, ok := browser.ConnectHome(url)
+		if !ok || !validExtraPlatform(platform) || isBuiltinPlatform(platform) {
+			return social.Fail("invalid_input", "validate", "仅限新平台标识和官方 HTTPS 首页，内置平台请使用原账号流程。")
+		}
+		return s.Connect(ctx, platform, home, relogin)
+	}
+	register(srv, "social_connect", "适配新平台。已登记只传 platform，首次加 url=官方 HTTPS 首页。提示登录后关窗，放弃请取消调用。connected=true 即停。", func(ctx context.Context, v social.ConnectArgs) social.Result {
+		return connect(ctx, v.Platform, v.URL, false)
+	})
+	register(srv, "social_account", "status/qr(会话展示)/me、release 关浏览器、cdp(headed) 默认关闭。掉线先 release 再 connect(relogin=true)。", func(ctx context.Context, v social.AccountArgs) social.Result {
+		// Existing clients and re-login share the same checks and registry.
 		if v.Action == "connect" {
-			home, ok := browser.ConnectHome(v.URL)
-			if !ok || !validExtraPlatform(v.Platform) || isBuiltinPlatform(v.Platform) || v.Tab != "" || v.Headed || v.Account != "" {
-				return social.Fail("invalid_input", "validate", "仅限新平台标识和官方 HTTPS 首页，内置平台请使用原账号流程。")
+			if v.Tab != "" || v.Headed || v.Account != "" {
+				return social.Fail("invalid_input", "validate", "接入不接受 tab、headed 或 account。")
 			}
-			return s.Connect(ctx, v.Platform, home, v.Relogin)
+			return connect(ctx, v.Platform, v.URL, v.Relogin)
 		}
 		if v.URL != "" || v.Relogin {
 			return social.Fail("invalid_input", "validate", "仅 connect 接受 url 或 relogin。")
