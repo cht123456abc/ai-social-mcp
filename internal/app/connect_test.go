@@ -95,6 +95,12 @@ func testConnectMCP(t *testing.T, full bool) {
 		t.Fatal(err)
 	}
 	defer client.Close()
+	instructions := client.InitializeResult().Instructions
+	for _, rule := range []string{"social_connect", "已知官网免搜索", "不验登", "social_browser"} {
+		if !strings.Contains(instructions, rule) {
+			t.Fatalf("missing %q in instructions: %s", rule, instructions)
+		}
+	}
 	checkHint := func(want bool) {
 		t.Helper()
 		list, err := client.ListTools(ctx, nil)
@@ -106,12 +112,23 @@ func testConnectMCP(t *testing.T, full bool) {
 				continue
 			}
 			var schema struct {
-				Properties map[string]any `json:"properties"`
-				Required   []string       `json:"required"`
+				Properties map[string]*struct{ Description string } `json:"properties"`
+				Required   []string                                 `json:"required"`
 			}
 			rawSchema, _ := json.Marshal(tool.InputSchema)
 			if json.Unmarshal(rawSchema, &schema) != nil || len(schema.Properties) != 2 || schema.Properties["url"] == nil || schema.Properties["platform"] == nil || len(schema.Required) != 1 || schema.Required[0] != "platform" {
 				t.Fatalf("unexpected connect input: %s", rawSchema)
+			}
+			if !strings.Contains(schema.Properties["platform"].Description, "小写") || !strings.Contains(schema.Properties["url"].Description, "官方 HTTPS 首页") {
+				t.Fatal(string(rawSchema))
+			}
+			for _, rule := range []string{"适配", "添加", "接入", "已登记只传 platform", "已知官网免搜索", "connected=true", "不验登"} {
+				if !strings.Contains(tool.Description, rule) {
+					t.Fatalf("missing %q in %s", rule, tool.Description)
+				}
+			}
+			if want && !strings.Contains(tool.Description, "最多列12个") {
+				t.Fatal(tool.Description)
 			}
 			if !full && !want {
 				raw, _ := json.Marshal(tool)
@@ -209,7 +226,7 @@ func testConnectMCP(t *testing.T, full bool) {
 		}
 	}
 	checkHint(true)
-	if r := call("demo", "https://different.example"); r.Code != "platform_conflict" || r.Advice == "" {
+	if r := call("demo", "https://different.example"); r.Code != "platform_conflict" || !strings.Contains(r.Advice, "停止并核对") {
 		t.Fatal(r)
 	}
 	if r := request("demo", "", "connect", false); r.State != "ok" || r.Data["reused"] != true {

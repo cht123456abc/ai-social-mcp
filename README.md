@@ -8,7 +8,7 @@
 
 单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.12.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.13.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -48,7 +48,9 @@
 
 #### 接入一个新平台
 
-v2.12.0 起，常规接入直接按工具说明操作，已知官网无需搜索，无需读卡或调用终端。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。Reddit 等通用平台后续使用 `social_browser`。
+v2.13.0 在 MCP 初始化时提供工具选择和接入指引。即使客户端忽略服务级指令，Agent 也可从 `social_connect` 的工具说明和参数定义获取接入规则。参数错误或官网冲突时，返回结果会提示如何处理。
+
+常规接入直接按工具说明操作，已知官网无需搜索，无需读卡或调用终端。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。Reddit 等通用平台后续使用 `social_browser`。
 
 1. **首次接入**调用一次 `social_connect`，例如 `{"platform":"demo_site","url":"https://demo.example/"}`。请换成官方 HTTPS 首页。请在官网登录后关闭本次打开的独立 Chrome 窗口。若已登录，直接关窗即可。若打开了多个登录窗口，请全部关闭。
 2. **再次接入**调用 `social_connect` 只传 `{"platform":"demo_site"}`。已登记且本地 Chrome 环境存在时直接返回 `data.reused=true`，无需启动浏览器。环境缺失时重新打开官网。工具说明最多列出 12 个已登记标识，未列出的已登记平台也可省略网址。
@@ -97,7 +99,7 @@ flowchart LR
 
 ## 快速开始与配置
 
-当前正式版 **v2.12.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.13.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 

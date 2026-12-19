@@ -87,7 +87,7 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 	if home == "" {
 		err := s.store.QueryRowContext(ctx, "SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&home)
 		if errors.Is(err, sql.ErrNoRows) {
-			return Fail("invalid_input", "connect", "首次接入需提供官方 HTTPS 首页。")
+			return Fail("invalid_input", "connect", "首次接入请补充 url（官方 HTTPS 首页，仅域名）。")
 		}
 		if err != nil {
 			return dbFailure()
@@ -110,7 +110,7 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 	if errors.Is(err, sql.ErrNoRows) {
 		var bound string
 		if s.store.QueryRow("SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&bound) == nil && bound != home {
-			return Fail("platform_conflict", "connect", "平台已绑定其他官网，未更改登录环境。")
+			return Fail("platform_conflict", "connect", "平台已绑定其他官网，请停止并核对平台标识和域名。")
 		}
 		return Fail("busy", "connect", "该平台正在接入，请勿重复启动。")
 	}
@@ -130,9 +130,9 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 			if stage == "" {
 				stage = "connect"
 			}
-			out = Fail("call_cancelled", stage, "接入调用已中断。")
+			out = Fail("call_cancelled", stage, "接入调用已中断，请勿自动重试。")
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				out = Fail("timeout", stage, "接入等待超时。")
+				out = Fail("timeout", stage, "接入等待超时，请勿自动重试。")
 			}
 		}
 		// A failed first attempt must never publish the platform. Preserve an

@@ -73,7 +73,10 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 	})
 }
 func server(s *social.Service) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{
+		Instructions: "适配、添加或接入新平台，直接调用一次 social_connect。提示用户登录后关闭本次全部登录窗口，放弃请取消调用。常规接入无需读文档、运行终端或写代码，已知官网免搜索。接入成功即停，不验登、不测业务。" +
+			"操作内置平台优先用专用工具，其他平台或未覆盖的操作用 social_browser。异常时参考返回的处理建议。",
+	})
 	register(srv, "social_inspect", "查渠道、账号、能力。", func(ctx context.Context, v social.Target) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform}, Op: social.Inspect})
 	})
@@ -105,7 +108,7 @@ func server(s *social.Service) *mcp.Server {
 					names := slices.DeleteFunc(s.ConnectedPlatforms(ctx), func(name string) bool { return !validExtraPlatform(name) })
 					if len(names) > 0 {
 						copyTool := *tool
-						copyTool.Description = "已登记 " + strings.Join(names, ",") + "。" + tool.Description
+						copyTool.Description = "已登记（最多列12个）" + strings.Join(names, ",") + "。" + tool.Description
 						list.Tools[i] = &copyTool
 					}
 				}
@@ -118,12 +121,18 @@ func server(s *social.Service) *mcp.Server {
 func registerActions(srv *mcp.Server, s *social.Service) {
 	connect := func(ctx context.Context, platform, url string, relogin bool) social.Result {
 		home, ok := browser.ConnectHome(url)
-		if !ok || !validExtraPlatform(platform) || isBuiltinPlatform(platform) {
-			return social.Fail("invalid_input", "validate", "仅限新平台标识和官方 HTTPS 首页，内置平台请使用原账号流程。")
+		if isBuiltinPlatform(platform) {
+			return social.Fail("invalid_input", "validate", "内置平台请使用 social_account 的账号流程。")
+		}
+		if !validExtraPlatform(platform) {
+			return social.Fail("invalid_input", "validate", "platform 需以小写英文字母开头，仅含小写字母、数字或下划线，最长 32 位。")
+		}
+		if !ok {
+			return social.Fail("invalid_input", "validate", "url 请填写官方 HTTPS 首页（仅域名），已登记请省略 url。")
 		}
 		return s.Connect(ctx, platform, home, relogin)
 	}
-	register(srv, "social_connect", "适配新平台。已登记只传 platform，首次加 url=官方 HTTPS 首页。提示登录后关窗，放弃请取消调用。connected=true 即停。", func(ctx context.Context, v social.ConnectArgs) social.Result {
+	register(srv, "social_connect", "适配、添加、接入新平台调一次。已登记只传 platform，已知官网免搜索。提示登录后关闭所有登录窗，放弃则取消。connected=true 即停，不验登、不测业务。", func(ctx context.Context, v social.ConnectArgs) social.Result {
 		return connect(ctx, v.Platform, v.URL, false)
 	})
 	register(srv, "social_account", "status/qr(会话展示)/me、release 关浏览器、cdp(headed) 默认关闭。掉线先 release 再 connect(relogin=true)。", func(ctx context.Context, v social.AccountArgs) social.Result {

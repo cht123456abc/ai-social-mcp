@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const Version = "2.12.0"
+const Version = "2.13.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -33,8 +33,8 @@ func (o Options) Empty() bool {
 }
 
 type ConnectArgs struct {
-	Platform string `json:"platform"`
-	URL      string `json:"url,omitempty"`
+	Platform string `json:"platform" jsonschema:"小写标识"`
+	URL      string `json:"url,omitempty" jsonschema:"首次必填官方 HTTPS 首页（仅域名）"`
 }
 
 // Account actions never submit writes. Keep write-only fields out of discovery.
