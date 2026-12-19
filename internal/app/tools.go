@@ -50,8 +50,8 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 		if r.Code != "" {
 			text = strings.TrimSpace(r.Code + " " + r.Advice)
 		}
-		if r.Action == "connect" && r.State == "ok" && r.Code == "" && r.Data["login"] == "verified" {
-			text = fmt.Sprintf("ok login=verified platform=%s elapsed_ms=%v wait_ms=%v active_ms=%v", r.Platform, r.Data["elapsed_ms"], r.Data["wait_ms"], r.Data["active_ms"])
+		if r.Action == "connect" && r.State == "ok" && r.Code == "" && r.Data["connected"] == true {
+			text = fmt.Sprintf("ok connected=true platform=%s elapsed_ms=%v wait_ms=%v active_ms=%v", r.Platform, r.Data["elapsed_ms"], r.Data["wait_ms"], r.Data["active_ms"])
 		}
 		if full {
 			raw, _ := json.Marshal(r)
@@ -108,16 +108,16 @@ func server(s *social.Service) *mcp.Server {
 	return srv
 }
 func registerActions(srv *mcp.Server, s *social.Service) {
-	register(srv, "social_account", "接入只调用一次 connect(platform)，已登记不传 url、不搜索，首次加 url=官方 HTTPS 首页。已有登录静默复验，成功返回 ok login=verified。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
+	register(srv, "social_account", "接入只调用一次 connect(platform)，已登记不传 url、不搜索，首次加 url=官方 HTTPS 首页。登录后点完成接入。connected=true 仅表示已接入。使用时发现掉线，先 release 再 connect(relogin=true)。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
 		if v.Action == "connect" {
 			home, ok := browser.ConnectHome(v.URL)
 			if !ok || !validExtraPlatform(v.Platform) || isBuiltinPlatform(v.Platform) || v.Tab != "" || v.Headed || v.Account != "" || v.Key != "" || v.Confirm {
 				return social.Fail("invalid_input", "validate", "仅限新平台标识和官方 HTTPS 首页，内置平台请使用原账号流程。")
 			}
-			return s.Connect(ctx, v.Platform, home)
+			return s.Connect(ctx, v.Platform, home, v.Relogin)
 		}
-		if v.URL != "" {
-			return social.Fail("invalid_input", "validate", "仅 connect 接受 url。")
+		if v.URL != "" || v.Relogin {
+			return social.Fail("invalid_input", "validate", "仅 connect 接受 url 或 relogin。")
 		}
 		return s.Invoke(ctx, social.Command{Scope: v.Scope, Op: social.Action("account", v.Action), Tab: v.Tab, Headed: v.Headed})
 	})

@@ -19,8 +19,8 @@ type connectFixture struct {
 	run func(context.Context, string, bool) social.Result
 }
 
-func (f *connectFixture) Connect(ctx context.Context, home string, registered bool) social.Result {
-	return f.run(ctx, home, registered)
+func (f *connectFixture) Connect(ctx context.Context, home string, allowReuse bool) social.Result {
+	return f.run(ctx, home, allowReuse)
 }
 
 func TestConnectMCP(t *testing.T) {
@@ -36,15 +36,19 @@ func TestConnectMCP(t *testing.T) {
 		}
 		t.Cleanup(func() { s.Close() })
 		s.SetBrowserFactory(func(name string) social.ConnectDriver {
-			return &connectFixture{browser.NewCDPDriver(name, root, ""), func(ctx context.Context, home string, registered bool) social.Result {
+			return &connectFixture{browser.NewCDPDriver(name, root, ""), func(ctx context.Context, home string, allowReuse bool) social.Result {
 				if home != "https://test.example/" {
 					t.Errorf("wrong home %s", home)
 				}
 				switch name {
 				case "demo":
-					first := calls.Add(1) == 1
-					if first == registered {
-						t.Errorf("first=%v registered=%v", first, registered)
+					n := calls.Add(1)
+					first := n == 1
+					if (n == 2 || n == 4) != allowReuse {
+						t.Errorf("first=%v allowReuse=%v", first, allowReuse)
+					}
+					if n == 3 {
+						return social.Fail("cancelled", "connect", "")
 					}
 					if first {
 						close(entered)
@@ -60,7 +64,7 @@ func TestConnectMCP(t *testing.T) {
 				case "timeout":
 					<-ctx.Done()
 				}
-				return social.DataResult("", map[string]any{"login": "verified"})
+				return social.DataResult("", map[string]any{"connected": true})
 			}}
 		})
 		return s
@@ -97,8 +101,8 @@ func TestConnectMCP(t *testing.T) {
 		t.Fatal("social_account missing")
 	}
 	checkHint(false)
-	call := func(name, url string) social.Result {
-		args := map[string]any{"platform": name, "action": "connect"}
+	request := func(name, url, action string, relogin bool) social.Result {
+		args := map[string]any{"platform": name, "action": action, "relogin": relogin}
 		if url != "" {
 			args["url"] = url
 		}
@@ -114,17 +118,18 @@ func TestConnectMCP(t *testing.T) {
 		}
 		text := r.Content[0].(*mcp.TextContent).Text
 		if out.State == "ok" {
-			if !strings.HasPrefix(text, "ok login=verified platform="+name+" elapsed_ms=") || !strings.Contains(text, " wait_ms=0 active_ms=") || strings.Contains(text, "<nil>") {
+			if !strings.HasPrefix(text, "ok connected=true platform="+name+" elapsed_ms=") || !strings.Contains(text, " wait_ms=0 active_ms=") || strings.Contains(text, "<nil>") {
 				t.Errorf("incomplete receipt %q", text)
 			}
 			if out.Data["elapsed_ms"] != out.Data["active_ms"] {
 				t.Error(out.Data)
 			}
-		} else if strings.Contains(text, "login=verified") {
+		} else if strings.Contains(text, "connected=true") {
 			t.Errorf("false positive %q", text)
 		}
 		return out
 	}
+	call := func(name, url string) social.Result { return request(name, url, "connect", false) }
 	inspect := func(s *social.Service, name string) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: name}, Op: social.Inspect})
 	}
@@ -145,15 +150,15 @@ func TestConnectMCP(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("connect not reached")
 	}
-	if r := other.Connect(ctx, "demo", "https://test.example/"); r.Code != "busy" {
+	if r := other.Connect(ctx, "demo", "https://test.example/", false); r.Code != "busy" {
 		t.Fatal(r)
 	}
 	if r := inspect(other, "demo"); r.Code == "" {
-		t.Fatal("published before verification")
+		t.Fatal("published before confirmation")
 	}
 	checkHint(false)
 	close(finish)
-	if r := <-done; r.State != "ok" || r.Data["login"] != "verified" || calls.Load() != 1 {
+	if r := <-done; r.State != "ok" || r.Data["connected"] != true || calls.Load() != 1 {
 		t.Fatal(r)
 	}
 	for _, service := range []*social.Service{s, other, newService()} {
@@ -168,6 +173,20 @@ func TestConnectMCP(t *testing.T) {
 	if r := call("demo", ""); r.State != "ok" {
 		t.Fatal(r)
 	}
+	for _, bad := range []social.Result{request("demo", "", "status", true), request("demo", "https://test.example", "connect", true), request("fresh", "", "connect", true)} {
+		if bad.Code != "invalid_input" {
+			t.Fatal(bad)
+		}
+	}
+	if r := request("demo", "", "connect", true); r.Code != "cancelled" || r.Data["connected"] != nil {
+		t.Fatal(r)
+	}
+	if r := call("demo", ""); r.State != "ok" {
+		t.Fatal(r)
+	}
+	if r := request("demo", "", "connect", true); r.State != "ok" || calls.Load() != 5 {
+		t.Fatal(r)
+	}
 	if r := call("cancelled", "https://test.example"); r.Code != "cancelled" || inspect(s, "cancelled").Code == "" {
 		t.Fatal(r)
 	}
@@ -177,7 +196,7 @@ func TestConnectMCP(t *testing.T) {
 	checkHint(true)
 	short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer stop()
-	if r := other.Connect(short, "timeout", "https://test.example/"); r.Code != "timeout" || inspect(s, "timeout").Code == "" {
+	if r := other.Connect(short, "timeout", "https://test.example/", false); r.Code != "timeout" || inspect(s, "timeout").Code == "" {
 		t.Fatal(r)
 	}
 }

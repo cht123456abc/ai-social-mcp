@@ -3,7 +3,7 @@ name: ai-social-ops
 description: 通过 ai-social-mcp 查询、编辑、互动、处理通知或发布。
 ---
 
-新增平台先按[接入卡](../ai-social-connect/SKILL.md)接入。
+新增平台先按[接入卡](../ai-social-connect/SKILL.md)接入。通用平台实际使用时若页面明确要求登录，先 release，再调 social_account(action="connect", platform=原平台, relogin=true)，不传 url。用户完成后重新打开任务页核对账号。取消或仍未登录时停止，不自动重提写入。
 
 同一任务复用已核验的渠道与稳定账号 ID，缺失、offline 或变化时用 social_inspect（多账号副配置以 `platform:profile` 访问，如 `xiaohongshu:work`）。内置平台默认开启只读（`*_MODE` 未设或 `rod` 开启，`off` 禁用，`*_WRITES=1` 开写入；未开放确定层写入的平台走 `social_browser`）；身份、登录或权限问题交用户。只读正文用 detail 加 brief=true。
 

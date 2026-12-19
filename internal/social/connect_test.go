@@ -13,7 +13,7 @@ type timedConnect struct{ Driver }
 
 func (timedConnect) Connect(ctx context.Context, _ string, _ bool) Result {
 	<-ctx.Done()
-	return DataResult("", map[string]any{"login": "verified", "login_wait_ms": int64(3), "review_wait_ms": int64(2), "wait_ms": int64(5), "open_ms": int64(1), "verify_ms": int64(2), "sensitive": "do-not-store", "login_method": "manual", "verification": "do-not-store"})
+	return DataResult("", map[string]any{"connected": true, "wait_ms": int64(5), "open_ms": int64(1), "sensitive": "do-not-store"})
 }
 
 func TestConnectTimingUpgrade(t *testing.T) {
@@ -40,16 +40,15 @@ func TestConnectTimingUpgrade(t *testing.T) {
 	s.SetBrowserFactory(func(string) ConnectDriver { return timedConnect{} })
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	r := s.Connect(ctx, "example", "https://test.example/")
-	if r.Code != "timeout" || r.Data["login"] != nil {
+	r := s.Connect(ctx, "example", "https://test.example/", false)
+	if r.Code != "timeout" || r.Data["connected"] != nil {
 		t.Fatal(r)
 	}
-	var ms, active, wait, open, login, verify, review int64
+	var ms, active, wait, open int64
 	var raw string
 	err = s.store.QueryRow(`SELECT elapsed_ms,connect_timing,json_extract(connect_timing,'$.active_ms'),json_extract(connect_timing,'$.wait_ms'),
- json_extract(connect_timing,'$.open_ms'),json_extract(connect_timing,'$.login_wait_ms'),json_extract(connect_timing,'$.verify_ms'),
- json_extract(connect_timing,'$.review_wait_ms') FROM diagnostics WHERE code='timeout'`).Scan(&ms, &raw, &active, &wait, &open, &login, &verify, &review)
-	if err != nil || ms != active+wait || ms != r.Data["elapsed_ms"] || open != 1 || login != 3 || verify != 2 || review != 2 || wait != 5 || strings.Contains(raw, "do-not-store") || !strings.Contains(raw, `"login_method":"manual"`) {
+ json_extract(connect_timing,'$.open_ms') FROM diagnostics WHERE code='timeout'`).Scan(&ms, &raw, &active, &wait, &open)
+	if err != nil || ms != active+wait || ms != r.Data["elapsed_ms"] || open != 1 || wait != 5 || strings.Contains(raw, "do-not-store") {
 		t.Fatal(err, ms, raw)
 	}
 }

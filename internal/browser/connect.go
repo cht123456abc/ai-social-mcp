@@ -53,13 +53,13 @@ var connectHTML string
 
 // Keep the controls outside the website. Use the guide's own screen data,
 // including the available work area on displays with a nonzero origin.
-func openGuide(site *rod.Page, platform, home, step string) (*rod.Page, error) {
+func openGuide(site *rod.Page, platform, home string) (*rod.Page, error) {
 	panel, err := site.Browser().Context(site.GetContext()).Page(proto.TargetCreateTarget{NewWindow: true})
 	if err != nil {
 		return nil, err
 	}
 	content := strings.NewReplacer("{{until}}", strconv.FormatInt(deadlineMillis(site.GetContext()), 10),
-		"{{platform}}", html.EscapeString(strings.ReplaceAll(platform, "_", " ")), "{{step}}", step,
+		"{{platform}}", html.EscapeString(strings.ReplaceAll(platform, "_", " ")),
 		"{{home}}", html.EscapeString(strings.TrimSuffix(strings.TrimPrefix(home, "https://"), "/"))).Replace(connectHTML)
 	if err := panel.SetDocumentContent(content); err != nil {
 		return nil, err
@@ -90,15 +90,6 @@ func deadlineMillis(ctx context.Context) int64 {
 	return 0
 }
 
-func showGuide(panel *rod.Page, step string) bool {
-	v, err := panel.Timeout(time.Second).Eval(`step=> {
-		if(location.href!=="about:blank" || typeof render!=="function") return false
-		render(step)
-		return true
-	}`, step)
-	return err == nil && v.Value.Bool()
-}
-
 // Retry only transient reads, never a user's decision or a changed guide URL.
 func readGuide(ctx context.Context, read func(context.Context) (string, string)) (string, string) {
 	for attempt := 0; ; attempt++ {
@@ -115,10 +106,7 @@ func readGuide(ctx context.Context, read func(context.Context) (string, string))
 	}
 }
 
-func confirmLogin(ctx context.Context, site, panel *rod.Page, home, step string) string {
-	previous := ""
-	verify := step == "review"
-	reviewPending := verify
+func waitForCompletion(ctx context.Context, site, panel *rod.Page) string {
 	for ctx.Err() == nil {
 		choice, problem := readGuide(ctx, func(poll context.Context) (string, string) {
 			// Rod's Page.Info uses the browser context, not Page.Timeout.
@@ -131,9 +119,6 @@ func confirmLogin(ctx context.Context, site, panel *rod.Page, home, step string)
 			}
 			if info.TargetInfo.URL != "about:blank" {
 				return "", "guide_navigated"
-			}
-			if reviewPending {
-				return "", ""
 			}
 			value, err := panel.Context(poll).Eval(`()=> {
 				if (location.href!=="about:blank") return "navigated"
@@ -148,52 +133,20 @@ func confirmLogin(ctx context.Context, site, panel *rod.Page, home, step string)
 		if problem != "" {
 			return problem
 		}
-		if reviewPending {
-			if !showGuide(panel, "review") {
-				return "guide_render_failed"
-			}
-			_, _ = panel.Activate()
-			reviewPending = false
-			continue
-		}
 		switch choice {
 		case "navigated":
 			return "guide_navigated"
 		case "done":
-			if step == "existing" {
-				return "existing"
-			}
-			return "manual"
-		case "recent":
-			if step == "existing" {
-				return "manual"
-			}
+			return ""
 		case "cancel":
-			if verify {
-				return "unconfirmed"
-			}
 			return "cancelled"
 		}
-		if !verify {
-			code := loginEvidence(site, home)
-			if step == "existing" && (choice == "need" || loginGate(code)) {
-				step = "login"
-				if !showGuide(panel, step) {
-					return "guide_render_failed"
-				}
-			}
-			if automaticLogin(code) && code == previous {
-				return "auto"
-			}
-			previous = code
-		}
-		_ = Sleep(ctx, 450*time.Millisecond)
+		_ = Sleep(ctx, 300*time.Millisecond)
 	}
 	return "call_cancelled"
 }
 
-// Keep the post-login check on the supplied site, allowing the usual
-// bare-host/www redirect. Never use the URL of an SSO intermediary as proof.
+// Keep completion on the official site, allowing a bare-host/www redirect.
 func sameHome(u *url.URL, home string) bool {
 	if u.User != nil {
 		return false
@@ -206,225 +159,75 @@ func sameHome(u *url.URL, home string) bool {
 	return u.Scheme == "https" && strings.TrimPrefix(u.Host, "www.")+"/" == base
 }
 
-// Accept a visible sign-out control or a combination of private navigation
-// controls. A public profile link, a directory or a prior registration alone
-// proves nothing. Only the evidence category leaves the page.
-func loginEvidence(p *rod.Page, home string) string {
-	raw, err := MainFrameURL(p)
-	u, parseErr := url.Parse(raw)
-	if err != nil || parseErr != nil || !sameHome(u, home) {
-		return "unavailable"
-	}
-	if code := ClassifyPath(u.EscapedPath()); code != "" {
-		return code
-	}
-	v, err := p.Timeout(2 * time.Second).Eval(`() => {
-  const visible=e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true}) && e.getClientRects().length>0
-  if ([...document.querySelectorAll('input[type=password]')].some(visible)) return 'login_required'
-  const controls=document.querySelectorAll('a,button,[role=button],[role=link],[role=menuitem]')
-  const label=e=>(e.getAttribute('aria-label')||e.title||e.querySelector('svg[aria-label]')?.getAttribute('aria-label')||
-    e.querySelector('svg title')?.textContent||e.innerText||e.querySelector('img[alt]')?.alt||'').trim()
-  const guest=/^(登录|登入|注册|註冊|sign in|log in|login|sign up|register)$/i
-  const nav='nav,header,aside,[role=navigation],[role=banner],[role=menu],[role=menuitem]'
-  let logout=false, profile=false, inbox=false, compose=false
-  for (const e of controls) {
-    if (!visible(e)) continue
-    const name=label(e)
-    if (guest.test(name)) return 'guest'
-    if (e.matches(':disabled,[aria-disabled=true]') || e.closest('article,[role=article]')) continue
-    const local=e.origin===location.origin
-    if (e.matches('a[href]') && !local) continue
-    const inNav=e.closest(nav)
-    if ((inNav || e.matches('a[href*="logout"],a[href*="signout"]')) &&
-        /^(退出登录|退出登录账号|登出|注销登录|log out|logout|sign out)$/i.test(name)) logout=true
-    const icon=e.querySelector('svg')
-    const personal=local && /^\/@[^/]+\/?$/.test(e.pathname)
-    const avatar=local && e.querySelector('img') && /^\/[^/]+\/?$/.test(e.pathname)
-    if ((avatar && /^(profile|your profile|个人主页|个人资料|個人檔案|我的主页)$/i.test(name)) ||
-        (personal && /^(profile|个人主页|個人檔案|个人资料|主页)$/i.test(name)) ||
-        (e.querySelector('img') && /^(my profile|my account|account menu|我的主页|我的账号|帐户菜单|账号菜单)$/i.test(name))) profile=true
-    if (/^(activity|notifications|inbox|messages|direct messages|动态|动态消息|通知|消息|私信|收件箱)$/i.test(name) &&
-        (inNav || icon || (local && /^\/(messages|activity|notifications|inbox)\/?$/.test(e.pathname)))) inbox=true
-    if ((inNav || icon) && /^(create|create post|new post|compose|创建|新建|创建帖子|新帖子|創建|发帖|发布|新建帖子)$/i.test(name)) compose=true
-    if (e.matches('[role=button],button') && /^(新建串文|建立串文|new thread|create thread)$/i.test(name)) compose=true
-  }
-  if (logout) return 'logout_control'
-  return profile && inbox && compose ? 'account_navigation' : 'unconfirmed'
- }`)
-	if err != nil {
-		return "unavailable"
-	}
-	return v.Value.Str()
-}
-
-func loginGate(code string) bool {
-	return code == RouteLogin || code == RouteVerification || code == "guest"
-}
-
-func automaticLogin(code string) bool {
-	return code == "logout_control" || code == "account_navigation"
-}
-
-func (d *CDPDriver) Connect(ctx context.Context, home string, registered bool) social.Result {
+func (d *CDPDriver) Connect(ctx context.Context, home string, allowReuse bool) social.Result {
 	if h, ok := ConnectHome(home); !ok || h == "" || h != home || d.ExternalCDP != "" {
 		return social.Fail("invalid_input", "connect", "仅支持本机隔离环境与官方 HTTPS 首页。")
 	}
-	return d.connect(ctx, home, true, registered, confirmLogin)
+	return d.connect(ctx, home, true, allowReuse, waitForCompletion)
 }
 
-func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered bool, confirm func(context.Context, *rod.Page, *rod.Page, string, string) string) (out social.Result) {
+func (d *CDPDriver) connect(ctx context.Context, home string, headed, allowReuse bool, wait func(context.Context, *rod.Page, *rod.Page) string) (out social.Result) {
 	if !d.mu.TryLock() {
 		return social.Fail("busy", "connect", "浏览器正在使用。")
 	}
 	defer d.mu.Unlock()
+	// Local State marks an initialized Chrome directory. Never read its
+	// contents or infer whether a website will accept the saved login.
+	hasProfile := func() bool {
+		info, err := os.Stat(filepath.Join(d.Root, d.Profile, "Local State"))
+		return err == nil && info.Mode().IsRegular()
+	}
+	metrics := map[string]any{"mode": "browser_only", "wait_ms": int64(0)}
+	defer func() { out.Data = metrics }()
+	if allowReuse && hasProfile() {
+		metrics["connected"] = true
+		metrics["reused"] = true
+		return social.Success()
+	}
 	if d.Browser != nil {
 		return social.Fail("busy", "connect", "请先结束该平台已有的浏览器操作并 release。")
 	}
 	start := time.Now()
-	var loginWait, reviewWait time.Duration
-	var restart time.Time
-	metrics := map[string]any{"mode": "browser_only"}
-	defer func() {
-		d.Stop()
-		metrics["login_wait_ms"] = loginWait.Milliseconds()
-		metrics["review_wait_ms"] = reviewWait.Milliseconds()
-		metrics["wait_ms"] = loginWait.Milliseconds() + reviewWait.Milliseconds()
-		if !restart.IsZero() {
-			metrics["verify_ms"] = (time.Since(restart) - reviewWait).Milliseconds()
-		}
-		out.Data = metrics
-	}()
-	// Prior Chrome state only permits asking about the opening screen.
-	// It is never sufficient to verify login.
-	_, statErr := os.Stat(filepath.Join(d.Root, d.Profile, "Local State"))
-	history := statErr == nil
-	// Only a previously verified registration can start with a silent check.
-	// A fresh Chrome process must still show current, same-site login evidence.
-	for _, phase := range []string{"check", "login", "reopen"} {
-		check, verify := phase == "check", phase == "reopen"
-		if check && !registered {
-			continue
-		}
-		if ctx.Err() != nil {
-			return social.Fail("cancelled", "connect", "接入已取消。")
-		}
-		if d.ensureStarted(headed && !check, true) != nil {
-			return social.Fail("browser_unavailable", "connect", "无法启动独立浏览器，请检查 Chrome 或会话占用。")
-		}
-		p := d.Page.Context(ctx)
-		var panel *rod.Page
-		if verify {
-			var err error
-			panel, err = openGuide(p, d.platform, home, "checking")
-			if err != nil {
-				return social.Fail("browser_unavailable", "reopen", "无法打开登录引导窗口。")
-			}
-		}
-		if p.Timeout(15*time.Second).Navigate(home) != nil {
-			return social.Fail("unreachable", "connect", "无法打开官网。")
-		}
-		if !verify {
-			metrics["open_ms"] = time.Since(start).Milliseconds()
-		}
-		if check {
-			restart = time.Now()
-		}
-		_ = p.Timeout(4 * time.Second).WaitLoad()
-		_ = Sleep(ctx, 450*time.Millisecond)
-		code := loginEvidence(p, home)
-		history = history && !loginGate(code)
-		if code == "unconfirmed" || code == "unavailable" || code == "guest" || (verify && !automaticLogin(code)) {
-			// Allow one bounded wait for delayed navigation controls.
-			_ = Sleep(ctx, 750*time.Millisecond)
-			code = loginEvidence(p, home)
-		}
-		if check {
-			history = history && !loginGate(code)
-			// Avoid accepting a stale navigation bar during hydration.
-			if automaticLogin(code) && Sleep(ctx, 300*time.Millisecond) == nil && loginEvidence(p, home) == code {
-				metrics["verification"] = code
-				metrics["silent"] = true
-				metrics["login_method"] = "silent"
-				break
-			}
-			d.Stop()
-			restart = time.Time{}
-			continue
-		}
-		if verify && (code == RouteLogin || code == RouteVerification) {
-			return social.Fail(code, "reopen", "重启后仍需登录或验证。")
-		}
-		if !automaticLogin(code) {
-			step := "review"
-			if !verify {
-				step = "login"
-				if history && code == "unconfirmed" {
-					step = "existing"
-				}
-				var err error
-				panel, err = openGuide(p, d.platform, home, step)
-				if err != nil {
-					return social.Fail("browser_unavailable", "connect", "无法打开登录引导窗口。")
-				}
-			}
-			before := time.Now()
-			method := confirm(ctx, p, panel, home, step)
-			if verify {
-				reviewWait = time.Since(before)
-			} else {
-				loginWait = time.Since(before)
-			}
-			switch method {
-			case "manual", "existing", "auto":
-				if !verify {
-					metrics["login_method"] = method
-				}
-			default:
-				advice := map[string]string{
-					"cancelled":           "你已取消接入。",
-					"unconfirmed":         "未能确认重新打开后仍已登录。",
-					"site_unavailable":    "无法连接官网窗口，请检查窗口是否已关闭。",
-					"guide_unavailable":   "无法连接引导窗口，请检查窗口是否已关闭。",
-					"guide_navigated":     "引导窗口已跳转，接入已停止。",
-					"guide_render_failed": "无法显示登录确认提示。",
-					"guide_read_failed":   "无法读取引导窗口的确认结果。",
-					"call_cancelled":      "接入调用已中断。",
-				}
-				return social.Fail(method, step, advice[method])
-			}
-			if method == "existing" && step == "existing" {
-				restart = time.Now()
-				verify = true
-			}
-			if verify {
-				// Re-read the current site after a trusted click. No acceptance
-				// on a different origin, a failed read, or an explicit login gate.
-				code = loginEvidence(p, home)
-				if code == "guest" {
-					code = RouteLogin
-				}
-				if code == RouteLogin || code == RouteVerification {
-					return social.Fail(code, step, "官网仍需登录或验证。")
-				}
-				if code != "unconfirmed" && !automaticLogin(code) {
-					return social.Fail("unconfirmed", step, "无法确认官网当前的登录状态。")
-				}
-				metrics["verification"] = "user_confirmed"
-			}
-		} else if verify {
-			metrics["verification"] = code
-		} else {
-			metrics["login_method"] = "auto"
-		}
-		if verify {
-			if headed && showGuide(panel, "success") {
-				_ = Sleep(ctx, 850*time.Millisecond)
-			}
-			break
-		}
-		restart = time.Now()
-		d.Stop()
+	if d.ensureStarted(headed, true) != nil {
+		return social.Fail("browser_unavailable", "connect", "无法启动独立浏览器，请检查 Chrome 或会话占用。")
 	}
-	metrics["login"] = "verified"
+	defer func() {
+		if d.Browser != nil {
+			d.Stop()
+		}
+	}()
+	site := d.Page.Context(ctx)
+	if site.Timeout(15*time.Second).Navigate(home) != nil {
+		return social.Fail("unreachable", "connect", "无法打开官网。")
+	}
+	panel, err := openGuide(site, d.platform, home)
+	if err != nil {
+		return social.Fail("browser_unavailable", "connect", "无法打开接入窗口。")
+	}
+	metrics["open_ms"] = time.Since(start).Milliseconds()
+	before := time.Now()
+	problem := wait(ctx, site, panel)
+	metrics["wait_ms"] = time.Since(before).Milliseconds()
+	if problem != "" {
+		advice := map[string]string{
+			"cancelled":         "你已取消接入。",
+			"site_unavailable":  "无法连接官网窗口，请检查窗口是否已关闭。",
+			"guide_unavailable": "无法连接引导窗口，请检查窗口是否已关闭。",
+			"guide_navigated":   "引导窗口已跳转，接入已停止。",
+			"guide_read_failed": "无法读取引导窗口的确认结果。",
+			"call_cancelled":    "接入调用已中断。",
+		}
+		return social.Fail(problem, "connect", advice[problem])
+	}
+	raw, err := MainFrameURL(site)
+	u, parseErr := url.Parse(raw)
+	if err != nil || parseErr != nil || !sameHome(u, home) {
+		return social.Fail("unconfirmed", "connect", "请返回官网后再完成接入。")
+	}
+	d.Stop()
+	if !hasProfile() {
+		return social.Fail("profile_unavailable", "connect", "未找到保存的 Chrome 环境。")
+	}
+	metrics["connected"] = true
 	return social.Success()
 }

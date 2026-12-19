@@ -11,7 +11,7 @@ import (
 // while the user is logging in, or block unrelated accounts.
 type ConnectDriver interface {
 	Driver
-	Connect(ctx context.Context, home string, registered bool) Result
+	Connect(ctx context.Context, home string, allowReuse bool) Result
 }
 
 // SetBrowserFactory is installed once at startup. Built-ins and configured
@@ -56,8 +56,8 @@ func (s *Service) ConnectedPlatforms(ctx context.Context) []string {
 }
 
 // Connect receives a validated slug and canonical HTTPS origin from the MCP
-// handler. A short lease also protects the gap between the two Chrome runs.
-func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
+// handler. A short lease serializes interactive setup across processes.
+func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) (out Result) {
 	start := time.Now()
 	defer func() {
 		out = guidance(out)
@@ -78,6 +78,9 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 	defer cancel()
 	if r := s.guard.Before(ctx, name, "connect"); r.Code != "" {
 		return r
+	}
+	if relogin && home != "" {
+		return Fail("invalid_input", "connect", "重新登录只使用已登记的官网，请省略 url。")
 	}
 	if home == "" {
 		err := s.store.QueryRowContext(ctx, "SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&home)
@@ -117,8 +120,8 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 			out = Fail("browser_unavailable", "connect", "浏览器意外关闭。")
 		}
 		metrics := out.Data
-		if out.State == "ok" && metrics["login"] != "verified" {
-			out = Fail("unconfirmed", "reopen", "缺少登录复验证据。")
+		if out.State == "ok" && metrics["connected"] != true {
+			out = Fail("unconfirmed", "connect", "未确认接入完成。")
 		}
 		if ctx.Err() != nil {
 			stage := out.Stage
@@ -127,11 +130,11 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 			}
 			out = Fail("call_cancelled", stage, "接入调用已中断。")
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				out = Fail("timeout", stage, "登录等待超时。")
+				out = Fail("timeout", stage, "接入等待超时。")
 			}
 		}
 		// A failed first attempt must never publish the platform. Preserve an
-		// existing registration even if this particular login has expired.
+		// existing registration if setup is interrupted.
 		res, err := s.store.Exec("UPDATE connected_platforms SET busy_until=0,ready=MAX(ready,?) WHERE platform=? AND busy_until=?", out.State == "ok", name, lease)
 		if err != nil {
 			out = dbFailure()
@@ -139,11 +142,11 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 			out = dbFailure()
 		}
 		if out.Code != "" && metrics != nil {
-			delete(metrics, "login")
-			delete(metrics, "verification")
+			delete(metrics, "connected")
+			delete(metrics, "reused")
 			out.Data = metrics
 		}
 		s.guard.After(name, "connect", out)
 	}()
-	return driver.Connect(ctx, home, registered)
+	return driver.Connect(ctx, home, registered && !relogin)
 }
