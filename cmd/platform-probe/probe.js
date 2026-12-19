@@ -2,12 +2,12 @@ const maskText = s => String(s || '').trim()
 const maskShape = s => maskText(s).replace(/\d/g, '0')
 const maskHref = h => String(h || '')
   .replace(/BV[0-9A-Za-z]+/g, 'BV_MASKED')
-  .replace(/\/channel\/UC[A-Za-z0-9_-]{10,}/g, '/channel/UC_MASKED')
+  .replace(/\/channel\/[A-Za-z0-9_-]{6,}/g, '/channel/ID_MASKED')
   .replace(/\/video\/(?!BV_MASKED\b)[A-Za-z0-9_-]{6,}/g, '/video/VID_MASKED')
   .replace(/\/[^/]+\/status\/\d+/g, '/HANDLE_MASKED/status/NUM_MASKED')
   .replace(/\b\d{5,}\b/g, 'NUM_MASKED')
 const isVisible = el => !!(el && el.getClientRects().length && !el.hidden && el.getAttribute('aria-hidden') !== 'true')
-const hasVisibleProgressbar = scope => [...(scope || document).querySelectorAll('[role="progressbar"],tp-yt-paper-progress')].some(isVisible)
+const hasVisibleProgressbar = scope => [...(scope || document).querySelectorAll('[role="progressbar"],progress')].some(isVisible)
 const collectCustomElements = scope => {
   const counts = new Map()
   const root = scope || document
@@ -21,7 +21,7 @@ const collectCustomElements = scope => {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([tag, count]) => ({ tag, count }))
 }
 const collectTableHeaders = scope => [...new Set(
-  [...(scope || document).querySelectorAll('th,[role="columnheader"],ytcp-table-header h3,ytcp-table-header button,[class*="header-cell"]')]
+  [...(scope || document).querySelectorAll('th,[role="columnheader"],[class*="header-cell"]')]
     .filter(isVisible)
     .map(e => maskShape(e.innerText).replace(/\s+/g, ' ').slice(0, 24))
     .filter(Boolean)
@@ -33,7 +33,7 @@ const maskTestID = s => String(s || '')
 const inspectCards = d => {
   const selectors = [
     '.article-card', '.post-feed-item', '.note-card', 'article[data-testid="tweet"]',
-    'ytcp-video-row', 'article[class*="card"]', '[class*="work-card"]', '[class*="archive-card"]',
+    'article[class*="card"]', '[class*="work-card"]', '[class*="archive-card"]',
     '[class*="video-card"]', '[class*="content-item"]', '[class*="list-item"]'
   ]
   let matchedSel = ''
@@ -152,7 +152,7 @@ const runProbeJS = (phase, homeOrigin, homePath, cookieName) => {
 
   if (phase === 'home') {
     const docs = sameOriginDocs()
-    const badges = docs.flatMap(d => [...d.querySelectorAll('[class*="message"],[class*="notice"],[class*="bell"],[class*="notify"],[class*="unread"],[class*="badge"],[class*="dot"],[aria-label*="通知"],[aria-label*="Notification"],ytcp-inbox-trigger,[data-testid*="Notification"],[data-testid*="AccountSwitcher"],[data-testid*="Profile"]')]
+    const badges = docs.flatMap(d => [...d.querySelectorAll('[class*="message"],[class*="notice"],[class*="bell"],[class*="notify"],[class*="unread"],[class*="badge"],[class*="dot"],[aria-label*="通知"],[aria-label*="Notification"],[data-testid*="Notification"],[data-testid*="AccountSwitcher"],[data-testid*="Profile"]')]
       .filter(isVisible)
       .slice(0, 20)
       .map(e => ({
@@ -177,13 +177,6 @@ const runProbeJS = (phase, homeOrigin, homePath, cookieName) => {
     })
     const feedCards = inspectCards(document)
     const customEls = collectCustomElements(document)
-    const ytcfgData = window.ytcfg?.data_
-    const globalFlags = {}
-    if (ytcfgData && typeof ytcfgData === 'object') {
-      if (typeof ytcfgData.LOGGED_IN === 'boolean') globalFlags.ytcfg_logged_in = ytcfgData.LOGGED_IN
-      if (ytcfgData.CHANNEL_ID) globalFlags.has_ytcfg_channel_id = true
-    }
-    if (document.querySelector('#entity-name')) globalFlags.has_entity_name = true
     return {
       origin: location.origin,
       pathname: maskHref(location.pathname),
@@ -191,8 +184,7 @@ const runProbeJS = (phase, homeOrigin, homePath, cookieName) => {
       badge_candidates: badges.slice(0, 20),
       nav_links: navs,
       feed_cards: feedCards.card_count > 0 ? feedCards : undefined,
-      custom_elements: customEls.length > 0 ? customEls : undefined,
-      global_flags: Object.keys(globalFlags).length > 0 ? globalFlags : undefined
+      custom_elements: customEls.length > 0 ? customEls : undefined
     }
   }
 
@@ -208,9 +200,9 @@ const runProbeJS = (phase, homeOrigin, homePath, cookieName) => {
         samples: cardInfo.samples
       }
       if (cardInfo.card_count === 0) {
-        const scope = d.querySelector('[data-testid="primaryColumn"],ytcp-video-section-content,#video-list') || d.body
+        const scope = d.querySelector('[data-testid="primaryColumn"]') || d.body
         if (scope) {
-          const emptyByEl = [...scope.querySelectorAll('[data-testid="emptyState"],.bcc-empty,.no-content,.no-content-header,ytcp-uploads-empty-state,#upload-button-empty-state')].some(isVisible)
+          const emptyByEl = [...scope.querySelectorAll('[data-testid="emptyState"],.bcc-empty,.no-content,.no-content-header')].some(isVisible)
           const emptyByText = /没有可显示的内容|暂无作品|No content available|No matching videos/i.test(scope.innerText || '')
           const headers = collectTableHeaders(scope)
           const customEls = collectCustomElements(scope)

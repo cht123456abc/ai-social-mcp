@@ -192,7 +192,7 @@ func testConnectMCP(t *testing.T, full bool) {
 	inspect := func(s *social.Service, name string) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: name}, Op: social.Inspect})
 	}
-	for _, p := range []string{"youtube", "demo:work", "../bad", "A"} {
+	for _, p := range []string{"bilibili", "demo:work", "../bad", "A"} {
 		if r := call(p, "https://test.example"); r.Code != "invalid_input" {
 			t.Fatal(r)
 		}

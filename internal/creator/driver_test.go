@@ -6,7 +6,6 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/youtube"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"bytes"
 	"context"
@@ -596,102 +595,6 @@ func TestXWorkflow(t *testing.T) {
 		WantDetailVis:   "公开可见",
 		StatsID:         "1900000000000000001",
 		WantStats:       map[string]string{"replies": "2", "reposts": "5", "likes": "1,234", "views": "8.8K"},
-	})
-}
-
-func TestYouTubeReadOnlyWorkflow(t *testing.T) {
-	t.Parallel()
-	var state atomic.Int32 // 0=logged_out, 1=verify, 2=empty, 3=populated
-	var unreadCount atomic.Int32
-	unreadCount.Store(2)
-
-	ytSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		cur := state.Load()
-		switch r.URL.Path {
-		case "/v3/signin/identifier":
-			fmt.Fprint(w, `<!doctype html><html><body><form action="/v3/signin"><input type="email" name="identifier"></form></body></html>`)
-		case "/v3/signin/challenge/pwd":
-			fmt.Fprint(w, `<!doctype html><html><body>Verify it's you</body></html>`)
-		case "/":
-			switch cur {
-			case 0:
-				http.Redirect(w, r, "/v3/signin/identifier", http.StatusFound)
-			case 1:
-				http.Redirect(w, r, "/v3/signin/challenge/pwd", http.StatusFound)
-			default:
-				http.Redirect(w, r, "/channel/UCTestChannel123456", http.StatusFound)
-			}
-		case "/channel/UCTestChannel123456":
-			notifAria := "通知"
-			badge := ""
-			if n := unreadCount.Load(); n > 0 {
-				notifAria = fmt.Sprintf("%d 条未读通知", n)
-				badge = fmt.Sprintf(`<span class="notification-badge" style="display:inline-block;width:16px;height:16px">%d</span>`, n)
-			}
-			fmt.Fprintf(w, `<!doctype html><html><body>
-<script>window.ytcfg = {data_: {CHANNEL_ID: "UCTestChannel123456", LOGGED_IN: true}};</script>
-<ytcp-inbox-trigger><ytcp-icon-button aria-label="%s"></ytcp-icon-button>%s</ytcp-inbox-trigger>
-<ytcp-navigation-drawer>
-  <div id="entity-name">测试频道</div>
-  <a id="menu-item-1" href="/channel/UCTestChannel123456/videos/upload">内容</a>
-</ytcp-navigation-drawer>
-</body></html>`, notifAria, badge)
-		case "/channel/UCTestChannel123456/videos/upload":
-			if cur == 2 {
-				fmt.Fprint(w, `<!doctype html><html><body>
-<ytcp-navigation-drawer><div id="entity-name">测试频道</div></ytcp-navigation-drawer>
-<tp-yt-paper-progress hidden></tp-yt-paper-progress>
-<ytcp-video-section-content id="video-list">
-  <div class="no-content"><div class="no-content-header">没有可显示的内容</div></div>
-</ytcp-video-section-content></body></html>`)
-				return
-			}
-			fmt.Fprint(w, `<!doctype html><html><body>
-<ytcp-navigation-drawer><div id="entity-name">测试频道</div></ytcp-navigation-drawer>
-<ytcp-video-section-content id="video-list">
-  <ytcp-video-row>
-    <a id="video-title" href="/video/dQw4w9WgXcQ/edit">YouTube MCP Demo Video</a>
-    <div class="tablecell-visibility">公开</div>
-    <div class="tablecell-date">2026年12月18日<br>发布日期</div>
-    <div class="tablecell-views">1,234</div>
-    <div class="tablecell-comments">12</div>
-    <div class="tablecell-likes">100%</div>
-  </ytcp-video-row>
-  <ytcp-video-row>
-    <a id="video-title" href="/video/dQw4w9WgXcQ/edit">Duplicate copy should be deduped</a>
-  </ytcp-video-row>
-  <ytcp-video-row>
-    <a id="video-title" href="/video/AbCdEfGh123/edit">Private Draft Clip</a>
-    <div class="tablecell-visibility">草稿</div>
-    <div class="tablecell-date">—</div>
-    <div class="tablecell-views">—</div>
-    <div class="tablecell-comments">—</div>
-  </ytcp-video-row>
-</ytcp-video-section-content></body></html>`)
-		}
-	}))
-	defer ytSrv.Close()
-
-	runReadOnlySiteContract(t, readOnlyContract{
-		Site:            youtube.Site(),
-		State:           &state,
-		UnreadCount:     &unreadCount,
-		ServerURL:       ytSrv.URL,
-		WantHandle:      "UCTestChannel123456",
-		WantNickname:    "测试频道",
-		WantCapsCount:   14,
-		WantItems:       []social.Item{{ID: "dQw4w9WgXcQ"}, {ID: "AbCdEfGh123"}},
-		SearchKeyword:   "MCP Demo",
-		WantSearchID:    "dQw4w9WgXcQ",
-		DetailID:        "dQw4w9WgXcQ",
-		WantDetailTitle: "YouTube MCP Demo Video",
-		WantDetailPub:   "2026年12月18日",
-		WantDetailVis:   "公开可见",
-		ExtraDetailID:   "AbCdEfGh123",
-		WantExtraStatus: "草稿",
-		StatsID:         "dQw4w9WgXcQ",
-		WantStats:       map[string]string{"views": "1,234", "comments": "12", "likes": "100%"},
 	})
 }
 

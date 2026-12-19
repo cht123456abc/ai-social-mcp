@@ -16,7 +16,6 @@ body:
         - wechat_channels (微信视频号)
         - bilibili (B站)
         - x (X / Twitter)
-        - youtube (YouTube)
         - 其他 (AI_SOCIAL_EXTRA_PLATFORMS)
     validations:
       required: true

@@ -6,9 +6,9 @@
 
 **Lightweight, self-evolving, highly extensible AI-native social media MCP server**
 
-A single Go binary (~18 MB, 3 direct dependencies, 11 shared MCP tools) driving **Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube**, plus **zero-code onboarding for any additional platform** via a built-in sandboxed browser smart layer (`social_browser`).
+A single Go binary (~18 MB, 3 direct dependencies, 11 shared MCP tools) driving **Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X**, plus **zero-code onboarding for any additional platform** via a built-in sandboxed browser smart layer (`social_browser`).
 
-![Version](https://img.shields.io/badge/version-v2.13.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.14.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -26,7 +26,7 @@ A single Go binary (~18 MB, 3 direct dependencies, 11 shared MCP tools) driving 
 
 **AI Social MCP** is a **local-first, cross-platform social media MCP server** built for AI agents (Claude Desktop, Cursor, Cherry Studio, Antigravity, and any stdio MCP host). It gives agents a unified, token-efficient, and safety-guarded interface to inspect accounts, research feeds, read creator analytics, and perform explicitly authorized publishing across platforms.
 
-Instead of juggling fragile per-platform scripts or heavy Python/Node browser runtimes, AI Social MCP packages **Xiaohongshu (RedNote), Douyin, WeChat Channels, Bilibili, X, and YouTube** into a single ~18 MB Go binary exposing **11 shared MCP tools**, including a built-in sandboxed browser smart layer (`social_browser`) that unlocks **zero-code onboarding for any additional platform** and resilient fallback when pages change. All browser profiles, SQLite idempotency ledgers, and media stay strictly local on your machine, running read-only by default.
+Instead of juggling fragile per-platform scripts or heavy Python/Node browser runtimes, AI Social MCP packages **Xiaohongshu (RedNote), Douyin, WeChat Channels, Bilibili, and X** into a single ~18 MB Go binary exposing **11 shared MCP tools**, including a built-in sandboxed browser smart layer (`social_browser`) that unlocks **zero-code onboarding for any additional platform** and resilient fallback when pages change. All browser profiles, SQLite idempotency ledgers, and media stay strictly local on your machine, running read-only by default.
 
 ---
 
@@ -40,9 +40,9 @@ Instead of juggling fragile per-platform scripts or heavy Python/Node browser ru
   - **Stage 1** uses one `social_connect` call to connect a new platform. Use `social_browser` for subsequent tasks. Existing `AI_SOCIAL_EXTRA_PLATFORMS` settings still work.
   - **Stage 2 (Optional deterministic codification)**: Once high-frequency flows stabilize, developers can run `cmd/platform-probe` to collect PII-sanitized DOM/API clues and reuse `internal/creator` (~80 lines per creator-studio platform) without adding new MCP tools.
 
-### Connect a platform in v2.13.0
+### Connect a platform in v2.14.0
 
-In v2.13.0 the server sends tool selection and setup guidance during MCP initialization. Clients that skip server instructions can still use the `social_connect` description and input schema. Errors include guidance for invalid parameters and conflicting homepage bindings.
+Version 2.14.0 includes five built-in platforms. Use `social_connect` for additional platforms. The server sends tool selection and setup guidance during MCP initialization. Clients that skip server instructions can still use the `social_connect` description and input schema. Errors include guidance for invalid parameters and conflicting homepage bindings.
 
 For routine setup, follow the tool description directly. Skip the playbook and terminal, and skip search when the homepage is known. Generic platforms such as Reddit use `social_connect` for setup and `social_browser` for subsequent work.
 
@@ -89,7 +89,6 @@ Add the binary absolute path to Claude Desktop, Cursor, Cherry Studio, Antigravi
         "AI_SOCIAL_CHANNELS_MODE": "rod",
         "AI_SOCIAL_BILIBILI_MODE": "rod",
         "AI_SOCIAL_X_MODE": "rod",
-        "AI_SOCIAL_YOUTUBE_MODE": "rod",
         "AI_SOCIAL_EXTRA_PLATFORMS": "weibo"
       }
     }
@@ -104,7 +103,7 @@ Ask your agent to call `social_inspect`, then `social_account(platform, action="
 | Variable | Description | Default |
 |---|---|---|
 | `AI_SOCIAL_DATA_DIR` | Data directory for isolated Chrome profiles, `tasks.sqlite`, and `media/` (supports `~/`) | `.local/data` inside repo `bin/`; `~/.ai-social-mcp` for standalone binaries |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE}_MODE` | Built-in platform toggle: `rod` (enabled, read-only) or `off` | `rod` |
+| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X}_MODE` | Built-in platform toggle: `rod` (enabled, read-only) or `off` | `rod` |
 | `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | Set `1` to unlock deterministic write operations (still requires `confirm=true` and unique `key`) | Disabled |
 | `AI_SOCIAL_<PREFIX>_PROFILES` | Comma-separated secondary account aliases (e.g. `work,brand` → `xiaohongshu:work`) with isolated profiles, ledgers, and read-only default | Unset |
 | `AI_SOCIAL_EXTRA_PLATFORMS` | Comma-separated slugs for zero-code extra platforms via `social_browser` | Unset |

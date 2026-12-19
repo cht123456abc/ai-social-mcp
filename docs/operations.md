@@ -44,7 +44,7 @@
 
 ## 2026-12-18 · v2.4.0 架构回退至 v1.8.0 极简直写驱动架构
 
-- **回退范围**：保留 `v2.0.0–v2.3.2` 提交历史不强推，将代码库完整恢复至 `v1.8.0` 极简直写驱动架构（移除 `internal/onboard/`、`internal/sites/`、`sites/` 及声明式运行时引擎，保留小红书/抖音/微信视频号/B站/X/YouTube/Reddit 七平台直写驱动与 `AI_SOCIAL_EXTRA_PLATFORMS` 零代码扩展，同步递增版本至 `2.4.0` 并清理本地 `.local/data/sites/` 残留）。
+- **回退范围**：保留 `v2.0.0–v2.3.2` 提交历史不强推，将代码库完整恢复至 `v1.8.0` 极简直写驱动架构（移除 `internal/onboard/`、`internal/sites/`、`sites/` 及声明式运行时引擎，保留当时的七个平台驱动与 `AI_SOCIAL_EXTRA_PLATFORMS` 零代码扩展）。
 - **离线回归与入口复验**（`bin/ai-social-mcp` `v2.4.0`，18 MB，10 工具）：
   - `go vet ./...` 与全量 `go test -race -count=1 ./...` 全部通过（33s）。
   - stdio 实测 `initialize` 返回 `version=2.4.0`、`tools/list` 返回 10 个共享工具。
@@ -53,22 +53,12 @@
 
 - **适配速度量化与五项提速改造**：
   - [VISION.md](../VISION.md) 正式将“新平台适配速度”纳入量化目标（阶段一 ≤1 分钟零代码；阶段二固化只读驱动总耗时 ≤5 分钟、纯工程 ≤3 分钟、单次 `probe` 采全、引擎 0 侵入、改动 ≤8 文件）。
-  - [probe.js](../cmd/platform-probe/probe.js) 与 [probe.go](../cmd/platform-probe/probe.go) 过滤不可见进度条并在列表页等待可见进度条结束（上限 8s），新增 Web Components 自定义元素分布、`table_headers` 表头、空状态与 `global_flags` 脱敏采样，全阶段 `pathname`/`href` 统一脱敏 `/channel/UC_MASKED` 与 `/video/VID_MASKED`（单趟采全 YouTube Studio，零二次补采）。
-  - [driver_test.go](../internal/creator/driver_test.go) 抽取共享 `runReadOnlySiteContract`，重构 X 与 YouTube 只读工作流用例（后续新只读平台仅补 HTML fixture 与期望值，测试样板减约 75%）。
+  - [probe.js](../cmd/platform-probe/probe.js) 与 [probe.go](../cmd/platform-probe/probe.go) 过滤不可见进度条并在列表页等待可见进度条结束（上限 8s），新增 Web Components 自定义元素分布、`table_headers` 表头、空状态脱敏采样，统一处理路径和链接中的标识符。
+  - [driver_test.go](../internal/creator/driver_test.go) 抽取共享 `runReadOnlySiteContract`，重构 X 只读工作流用例（后续新只读平台仅补 HTML fixture 与期望值，测试样板减约 75%）。
   - [tools.go](../internal/app/tools.go) 与两份 `SKILL.md` 去平台枚举化，[维护卡](../.agents/skills/ai-social-maintenance/SKILL.md) 固化 `. ./env.sh` 提示、“先弹窗登录再并行读最小参考”人机流水线与按改动范围分层 `-race` 策略。
   - `internal/platforms/xiaohongshu` 4 个隔离浏览器离线用例与 `cmd/platform-probe` 用例补齐 `t.Parallel()`：`xiaohongshu` `-race` 由 47.87s 降至 **28.79s**（-40%），`cmd/platform-probe` `-race` 由 8.20s 降至 **2.95s**（-64%），全仓 `-race` 由 51s 降至 **33s**（-35%）。
 - **离线回归与线上复验**（`bin/ai-social-mcp` `v1.7.1`，18 MB，10 工具）：
   - 离线：`go vet ./...` 与全量 `go test -race -count=1 ./...`（含新增 `TestProbeWebComponentsAndHiddenProgressbar` 与 `runReadOnlySiteContract`）全部通过。
-  - 线上：单次 `platform-probe probe -platform youtube -builtin -home https://studio.youtube.com/ -list-selector 'a[href*="/videos"]'` 一次采全 `ytcp-inbox-trigger`、`global_flags`、`ytcp-video-section-content`、`table_headers`（6 列）与 `has_empty_state=true`、`has_progressbar=false` 且零 PII 泄漏；`platform-probe verify -platform youtube -extra weibo`（`version=1.7.1`、`tools=10`、`youtube.inspect` 2.87s、`youtube.list` 4.68s、`youtube.unread` 1.30s、内置 `social_browser` 与 `AI_SOCIAL_CDP=1`）全部通过。
-
-## 2026-12-18 · v1.7.0 YouTube (YouTube Studio) 只读驱动接入与新架构首次实证
-
-- **基于 `v1.6.1` 单一注册表架构的端到端接入**：
-  - **阶段一探路与补充线索**：单条 `platform-probe probe -platform youtube -home https://studio.youtube.com/ -list-selector 'a[href*="/videos"]' -headed` 完成 Google 跨域登录（`accounts.google.com`）与隔离目录保存（47s），一次提取首页 `ytcp-navigation-drawer` 导航、`/channel/<UC...>/videos/upload` 动态路由与 `ytcp-inbox-trigger` 通知入口；因 YouTube Studio 采用 Polymer Web Components（`ytcp-video-section-content` / `ytcp-video-row` / `.no-content`）且页面内存在隐藏 `tp-yt-paper-progress`，补充 12s 无头 DOM 采样核实空列表与表头列结构。
-  - **阶段二（内置 `youtube-rod` 驱动）**：零修改 `internal/creator`、`internal/browser`、`internal/app/app_test.go`、`internal/app/smoke_test.go` 与 `cmd/platform-probe`，仅新建 `internal/platforms/youtube`（[driver.go](../internal/platforms/youtube/driver.go) 88 行 + [posts.js](../internal/platforms/youtube/posts.js) 74 行，共 **162 行**），并在 [types.go](../internal/social/types.go) `BuiltinPlatforms` 登记元数据与 [app.go](../internal/app/app.go) `platformOpeners` 加 1 行注册即自动联动官方域名白名单（`youtube.com`/`youtu.be`/`accounts.google.com`）、多模式/多账号测试与 `verify`。保持 **10 个共享工具、3 个直接依赖、18 MB 单二进制**不变。
-- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.7.0`，18 MB，10 工具）：
-  - 离线：`go vet ./...` 与全量 `go test -race ./...` 全部通过（含新增并行用例 `TestYouTubeReadOnlyWorkflow` 1.48s 与 `TestValidateSmartURL` 白名单测试，`internal/creator` 总耗时 19.96s）。
-  - 线上（`go run ./cmd/platform-probe verify -platform youtube -extra weibo`）：`collision_guard (youtube): PASS`、`version=1.7.0`、`tools=10`、`weibo.inspect`（0s）、`youtube.inspect`（2.42s，`source=youtube-rod`、`logged_in=true`、`writes=false`、`has_handle=true`、`has_nickname=true`、`caps=14`）、`youtube.me`（1.77s）、`youtube.list`（6.57s，0 视频空频道正常返回 `count=0`）、`youtube.unread`（1.96s）、`youtube.write_guard`（`unsupported`/`not_sent`）、`youtube.cdp_default_off`（`permission`）、`social_browser` 实机 `open`（2.91s）/`screenshot`（100ms，`attached=true`、`bytes=32582`）/`close`（60ms）、`youtube.release`（130ms）与 `AI_SOCIAL_CDP=1` 借出校验（390ms）全部通过。
 
 ## 2026-12-18 · v1.6.1 新平台适配流程提速与单一元数据注册表
 

@@ -237,19 +237,18 @@ func TestProbeWebComponentsAndHiddenProgressbar(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		switch r.URL.Path {
-		case "/channel/UCSecretChannel999":
+		case "/channel/SecretChannel999":
 			fmt.Fprint(w, `<!doctype html><html><body>
-<script>window.ytcfg = {data_: {CHANNEL_ID: "UCSecretChannel999", LOGGED_IN: true}};</script>
-<ytcp-inbox-trigger style="display:inline-block;width:40px;height:40px"><ytcp-icon-button aria-label="通知" style="display:inline-block;width:40px;height:40px"></ytcp-icon-button></ytcp-inbox-trigger>
-<ytcp-navigation-drawer style="display:block"><div id="entity-name">Secret Channel</div><a href="/channel/UCSecretChannel999/videos/upload">内容</a></ytcp-navigation-drawer>
+<demo-inbox-trigger style="display:inline-block;width:40px;height:40px"><demo-icon-button aria-label="通知" style="display:inline-block;width:40px;height:40px"></demo-icon-button></demo-inbox-trigger>
+<demo-navigation-drawer style="display:block"><div class="title">Secret Channel</div><a href="/channel/SecretChannel999/items">内容</a></demo-navigation-drawer>
 </body></html>`)
-		case "/channel/UCSecretChannel999/videos/upload":
+		case "/channel/SecretChannel999/items":
 			fmt.Fprint(w, `<!doctype html><html><body>
-<tp-yt-paper-progress hidden></tp-yt-paper-progress>
-<ytcp-video-section-content id="video-list" style="display:block">
-  <ytcp-table-header style="display:block"><h3>视频</h3><h3>公开范围</h3><button>日期</button></ytcp-table-header>
+<progress hidden></progress>
+<demo-video-section-content style="display:block">
+  <demo-table-header style="display:block"><span role="columnheader">公开范围</span></demo-table-header>
   <div class="no-content" style="display:block"><div class="no-content-header">没有可显示的内容</div></div>
-</ytcp-video-section-content>
+</demo-video-section-content>
 </body></html>`)
 		}
 	}))
@@ -261,7 +260,7 @@ func TestProbeWebComponentsAndHiddenProgressbar(t *testing.T) {
 	}
 	defer sess.Stop()
 
-	if err := sess.Page.Navigate(srv.URL + "/channel/UCSecretChannel999"); err != nil {
+	if err := sess.Page.Navigate(srv.URL + "/channel/SecretChannel999"); err != nil {
 		t.Fatal(err)
 	}
 	sess.Page.MustWaitLoad()
@@ -271,14 +270,14 @@ func TestProbeWebComponentsAndHiddenProgressbar(t *testing.T) {
 		t.Fatal(err)
 	}
 	homeJSON, _ := json.Marshal(home)
-	if strings.Contains(string(homeJSON), "UCSecretChannel999") || strings.Contains(string(homeJSON), "Secret Channel") {
+	if strings.Contains(string(homeJSON), "SecretChannel999") || strings.Contains(string(homeJSON), "Secret Channel") {
 		t.Fatalf("home probe leaked channel ID or name: %s", homeJSON)
 	}
-	if !strings.Contains(string(homeJSON), "/channel/UC_MASKED") || !strings.Contains(string(homeJSON), `"has_ytcfg_channel_id":true`) || !strings.Contains(string(homeJSON), "ytcp-inbox-trigger") {
-		t.Fatalf("home probe missing Web Components / global_flags clues: %s", homeJSON)
+	if !strings.Contains(string(homeJSON), "/channel/ID_MASKED") || !strings.Contains(string(homeJSON), "demo-inbox-trigger") {
+		t.Fatalf("home probe missing Web Components clues: %s", homeJSON)
 	}
 
-	if err := sess.Page.Navigate(srv.URL + "/channel/UCSecretChannel999/videos/upload"); err != nil {
+	if err := sess.Page.Navigate(srv.URL + "/channel/SecretChannel999/items"); err != nil {
 		t.Fatal(err)
 	}
 	sess.Page.MustWaitLoad()
@@ -287,10 +286,10 @@ func TestProbeWebComponentsAndHiddenProgressbar(t *testing.T) {
 		t.Fatal(err)
 	}
 	lstJSON, _ := json.Marshal(lst)
-	if strings.Contains(string(lstJSON), "UCSecretChannel999") {
+	if strings.Contains(string(lstJSON), "SecretChannel999") {
 		t.Fatalf("list probe leaked channel ID: %s", lstJSON)
 	}
-	if !strings.Contains(string(lstJSON), `"has_progressbar":false`) || !strings.Contains(string(lstJSON), `"has_empty_state":true`) || !strings.Contains(string(lstJSON), "ytcp-video-section-content") || !strings.Contains(string(lstJSON), `"公开范围"`) {
+	if !strings.Contains(string(lstJSON), `"has_progressbar":false`) || !strings.Contains(string(lstJSON), `"has_empty_state":true`) || !strings.Contains(string(lstJSON), "demo-video-section-content") || !strings.Contains(string(lstJSON), `"公开范围"`) {
 		t.Fatalf("list probe missing hidden-progressbar filtering or Web Components empty_diagnostics: %s", lstJSON)
 	}
 }

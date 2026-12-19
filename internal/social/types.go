@@ -63,14 +63,6 @@ var BuiltinPlatforms = []PlatformMeta{
 		AllowedDomains: []string{"x.com", "twitter.com", "twimg.com", "t.co"},
 		HasWrites:      false,
 	},
-	{
-		Name:           "youtube",
-		EnvPrefix:      "AI_SOCIAL_YOUTUBE",
-		Source:         "youtube-rod",
-		VerifyHome:     "https://studio.youtube.com/",
-		AllowedDomains: []string{"youtube.com", "youtu.be", "accounts.google.com"},
-		HasWrites:      false,
-	},
 }
 
 // Platforms lists the built-in platform identifiers derived from BuiltinPlatforms.

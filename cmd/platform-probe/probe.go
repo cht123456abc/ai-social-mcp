@@ -149,7 +149,7 @@ func waitForVisibleProgressbarDone(page *rod.Page, maxWait time.Duration) {
 	deadline := time.Now().Add(maxWait)
 	for time.Now().Before(deadline) {
 		v, err := page.Timeout(3 * time.Second).Eval(`() => {
-			return [...document.querySelectorAll('[role="progressbar"],tp-yt-paper-progress')].some(e =>
+			return [...document.querySelectorAll('[role="progressbar"],progress')].some(e =>
 				e.getClientRects().length > 0 && !e.hidden && e.getAttribute('aria-hidden') !== 'true'
 			)
 		}`)

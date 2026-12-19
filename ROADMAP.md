@@ -4,7 +4,7 @@
 
 ## 当前边界
 
-- 11 个共享工具，确立“确定层（10 个业务工具）+ 内置极简智能层（`social_browser`）”双层边界，对外 CDP 借出默认关闭（`AI_SOCIAL_CDP=1` 按需开启给开发者调试）。六平台均已验登录（含展示用 `nickname`）、高频只读与内置智能层，小红书/抖音/微信视频号另已验发布与单条实删，详情见[实测范围](docs/operations.md)及各平台文档（[小红书](docs/xiaohongshu.md)、[抖音](docs/douyin.md)、[微信视频号](docs/wechat_channels.md)、[B站](docs/bilibili.md)、[X](docs/x.md)、[YouTube](docs/youtube.md)）。新平台可通过 `social_connect` 或原有 `AI_SOCIAL_EXTRA_PLATFORMS` 零代码开箱使用 `social_browser`，验证高频路径后再渐进固化为确定层驱动（如 B站、X 与 YouTube 均已完成阶段一到阶段二平滑升级）。
+- 11 个共享工具，确立“确定层（10 个业务工具）+ 内置极简智能层（`social_browser`）”双层边界，对外 CDP 借出默认关闭（`AI_SOCIAL_CDP=1` 按需开启给开发者调试）。五平台均已验登录（含展示用 `nickname`）、高频只读与内置智能层，小红书/抖音/微信视频号另已验发布与单条实删，详情见[实测范围](docs/operations.md)及各平台文档（[小红书](docs/xiaohongshu.md)、[抖音](docs/douyin.md)、[微信视频号](docs/wechat_channels.md)、[B站](docs/bilibili.md)、[X](docs/x.md)）。新平台可通过 `social_connect` 或原有 `AI_SOCIAL_EXTRA_PLATFORMS` 零代码开箱使用 `social_browser`，验证高频路径后再渐进固化为确定层驱动（如 B站与 X 均已完成阶段一到阶段二平滑升级）。
 - 每个平台使用一个网页驱动，内置共享节流、验证冷却与受信任点击。
 - 优先降低每项任务的上下文和调用次数。重复查询、超长结果或反复查文档时，先修工具接口。
 
