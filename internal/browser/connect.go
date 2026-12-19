@@ -2,12 +2,9 @@ package browser
 
 import (
 	"context"
-	_ "embed"
-	"html"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -48,125 +45,42 @@ func ConnectHome(raw string) (string, bool) {
 	return "https://" + host + "/", true
 }
 
-//go:embed connect.html
-var connectHTML string
-
-// Keep the controls outside the website. Use the guide's own screen data,
-// including the available work area on displays with a nonzero origin.
-func openGuide(site *rod.Page, platform, home string) (*rod.Page, error) {
-	panel, err := site.Browser().Context(site.GetContext()).Page(proto.TargetCreateTarget{NewWindow: true})
-	if err != nil {
-		return nil, err
-	}
-	content := strings.NewReplacer("{{until}}", strconv.FormatInt(deadlineMillis(site.GetContext()), 10),
-		"{{platform}}", html.EscapeString(strings.ReplaceAll(platform, "_", " ")),
-		"{{home}}", html.EscapeString(strings.TrimSuffix(strings.TrimPrefix(home, "https://"), "/"))).Replace(connectHTML)
-	if err := panel.SetDocumentContent(content); err != nil {
-		return nil, err
-	}
-	screen, err := panel.Eval(`()=>[screen.availLeft,screen.availTop,screen.availWidth,screen.availHeight]`)
-	if err == nil {
-		v := screen.Value
-		x, y, w, h := v.Get("0").Int(), v.Get("1").Int(), v.Get("2").Int(), v.Get("3").Int()
-		// Chrome on macOS enforces a 500px minimum and may start maximized.
-		const width = 500
-		if w > 0 && h > 0 {
-			if room := w - width - 10; room >= 540 {
-				_ = site.SetWindow(&proto.BrowserBounds{WindowState: proto.BrowserWindowStateNormal})
-				_ = site.SetWindow(&proto.BrowserBounds{Left: &x, Top: &y, Width: &room, Height: &h})
+// The isolated browser starts with one page. Track additional sign-in tabs
+// so closing a popup alone cannot complete setup. A dropped connection is
+// not evidence that Chrome closed the last page.
+func waitForClose(site *rod.Page, events <-chan *rod.Message) bool {
+	pages := map[proto.TargetTargetID]bool{site.TargetID: true}
+	for msg := range events {
+		var created proto.TargetTargetCreated
+		var destroyed proto.TargetTargetDestroyed
+		var crashed proto.TargetTargetCrashed
+		switch {
+		case msg.Load(&created):
+			if created.TargetInfo.Type == "page" && created.TargetInfo.Subtype == "" {
+				pages[created.TargetInfo.TargetID] = true
 			}
-			_ = panel.SetWindow(&proto.BrowserBounds{WindowState: proto.BrowserWindowStateNormal})
-			_ = panel.SetWindow(&proto.BrowserBounds{Left: new(x + max(0, w-width)), Top: &y, Width: new(width), Height: new(min(h, 450))})
+		case msg.Load(&crashed):
+			if pages[crashed.TargetID] {
+				return false
+			}
+		case msg.Load(&destroyed):
+			delete(pages, destroyed.TargetID)
+			if len(pages) == 0 {
+				return site.GetContext().Err() == nil
+			}
 		}
 	}
-	_, _ = panel.Activate()
-	return panel, nil
-}
-
-func deadlineMillis(ctx context.Context) int64 {
-	if deadline, ok := ctx.Deadline(); ok {
-		return deadline.UnixMilli()
-	}
-	return 0
-}
-
-// Retry only transient reads, never a user's decision or a changed guide URL.
-func readGuide(ctx context.Context, read func(context.Context) (string, string)) (string, string) {
-	for attempt := 0; ; attempt++ {
-		if ctx.Err() != nil {
-			return "", "call_cancelled"
-		}
-		poll, cancel := context.WithTimeout(ctx, 2*time.Second)
-		choice, problem := read(poll)
-		cancel()
-		if problem == "" || problem == "guide_navigated" || attempt == 2 {
-			return choice, problem
-		}
-		_ = Sleep(ctx, 250*time.Millisecond)
-	}
-}
-
-func waitForCompletion(ctx context.Context, site, panel *rod.Page) string {
-	for ctx.Err() == nil {
-		choice, problem := readGuide(ctx, func(poll context.Context) (string, string) {
-			// Rod's Page.Info uses the browser context, not Page.Timeout.
-			if _, err := (proto.TargetGetTargetInfo{TargetID: site.TargetID}).Call(site.Browser().Context(poll)); err != nil {
-				return "", "site_unavailable"
-			}
-			info, err := (proto.TargetGetTargetInfo{TargetID: panel.TargetID}).Call(panel.Browser().Context(poll))
-			if err != nil || info.TargetInfo == nil {
-				return "", "guide_unavailable"
-			}
-			if info.TargetInfo.URL != "about:blank" {
-				return "", "guide_navigated"
-			}
-			value, err := panel.Context(poll).Eval(`()=> {
-				if (location.href!=="about:blank") return "navigated"
-				if (!document.querySelector("#done")) return "missing"
-				return document.body.dataset.choice || ""
-			}`)
-			if err != nil || value.Value.Str() == "missing" {
-				return "", "guide_read_failed"
-			}
-			return value.Value.Str(), ""
-		})
-		if problem != "" {
-			return problem
-		}
-		switch choice {
-		case "navigated":
-			return "guide_navigated"
-		case "done":
-			return ""
-		case "cancel":
-			return "cancelled"
-		}
-		_ = Sleep(ctx, 300*time.Millisecond)
-	}
-	return "call_cancelled"
-}
-
-// Keep completion on the official site, allowing a bare-host/www redirect.
-func sameHome(u *url.URL, home string) bool {
-	if u.User != nil {
-		return false
-	}
-	origin := u.Scheme + "://" + u.Host + "/"
-	if origin == home {
-		return true
-	}
-	base := strings.TrimPrefix(strings.TrimPrefix(home, "https://"), "www.")
-	return u.Scheme == "https" && strings.TrimPrefix(u.Host, "www.")+"/" == base
+	return false
 }
 
 func (d *CDPDriver) Connect(ctx context.Context, home string, allowReuse bool) social.Result {
 	if h, ok := ConnectHome(home); !ok || h == "" || h != home || d.ExternalCDP != "" {
 		return social.Fail("invalid_input", "connect", "仅支持本机隔离环境与官方 HTTPS 首页。")
 	}
-	return d.connect(ctx, home, true, allowReuse, waitForCompletion)
+	return d.connect(ctx, home, true, allowReuse, waitForClose)
 }
 
-func (d *CDPDriver) connect(ctx context.Context, home string, headed, allowReuse bool, wait func(context.Context, *rod.Page, *rod.Page) string) (out social.Result) {
+func (d *CDPDriver) connect(ctx context.Context, home string, headed, allowReuse bool, wait func(*rod.Page, <-chan *rod.Message) bool) (out social.Result) {
 	if !d.mu.TryLock() {
 		return social.Fail("busy", "connect", "浏览器正在使用。")
 	}
@@ -197,32 +111,16 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed, allowReuse
 		}
 	}()
 	site := d.Page.Context(ctx)
+	events := d.Browser.Context(ctx).Event()
 	if site.Timeout(15*time.Second).Navigate(home) != nil {
 		return social.Fail("unreachable", "connect", "无法打开官网。")
 	}
-	panel, err := openGuide(site, d.platform, home)
-	if err != nil {
-		return social.Fail("browser_unavailable", "connect", "无法打开接入窗口。")
-	}
 	metrics["open_ms"] = time.Since(start).Milliseconds()
 	before := time.Now()
-	problem := wait(ctx, site, panel)
+	closed := wait(site, events)
 	metrics["wait_ms"] = time.Since(before).Milliseconds()
-	if problem != "" {
-		advice := map[string]string{
-			"cancelled":         "你已取消接入。",
-			"site_unavailable":  "无法连接官网窗口，请检查窗口是否已关闭。",
-			"guide_unavailable": "无法连接引导窗口，请检查窗口是否已关闭。",
-			"guide_navigated":   "引导窗口已跳转，接入已停止。",
-			"guide_read_failed": "无法读取引导窗口的确认结果。",
-			"call_cancelled":    "接入调用已中断。",
-		}
-		return social.Fail(problem, "connect", advice[problem])
-	}
-	raw, err := MainFrameURL(site)
-	u, parseErr := url.Parse(raw)
-	if err != nil || parseErr != nil || !sameHome(u, home) {
-		return social.Fail("unconfirmed", "connect", "请返回官网后再完成接入。")
+	if !closed {
+		return social.Fail("browser_unavailable", "connect", "未收到浏览器正常关窗信号。")
 	}
 	d.Stop()
 	if !hasProfile() {

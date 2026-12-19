@@ -8,7 +8,7 @@
 
 单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.9.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.10.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -43,20 +43,20 @@
 - **自我进化闭环**：`页面改版 / 新需求 → social_browser（或开发者 platform-probe）实机探路 → 提取脱敏线索 → 按维护卡固化进驱动并补离线回归测试 → 重编切换`。高频稳定路径沉淀为确定层，低频边缘路径留在智能层，系统越用越稳而不膨胀。
 
 ### 3. 高扩展性（新平台两阶段快速接入）
-- **阶段一 · 一次调用接入**。v2.5.0 新增 `social_account` 的 `connect` 动作。按[接入卡](.agents/skills/ai-social-connect/SKILL.md)确认完成登录后即可使用 `social_browser`。保留 `AI_SOCIAL_EXTRA_PLATFORMS` 兼容已有配置。
+- **阶段一 · 一次调用接入**。v2.5.0 新增 `social_account` 的 `connect` 动作。按[接入卡](.agents/skills/ai-social-connect/SKILL.md)完成接入后即可使用 `social_browser`。保留 `AI_SOCIAL_EXTRA_PLATFORMS` 兼容已有配置。
 - **阶段二 · 渐进固化进确定层（开发者 / Coding Agent 按需沉淀）**：跑熟高频路径后，用 `cmd/platform-probe` 提取脱敏页面线索，创作者后台与内容主页类平台仅需约 80–160 行配置与页面脚本即可复用 `internal/creator` 引擎（支持跨域 `LoginOrigin`、自定义身份源、动态 `/{handle}` 主页路由、可选扫码与按能力渐进开放）平滑升级为完整双层驱动，不需要新增 MCP 工具（B站 `internal/platforms/bilibili`、X `internal/platforms/x`、YouTube `internal/platforms/youtube` 均经此两阶段实机验证落地）。
 
 #### 接入一个新平台
 
-v2.9.0 起，通用接入只记录用户已确认完成登录。Reddit 等通用平台后续使用 `social_browser`。
+v2.10.0 起，通用接入只打开官网，关闭本次登录窗口即完成接入。Reddit 等通用平台后续使用 `social_browser`。
 
-1. **首次接入**调用一次 `social_account`，例如 `{"action":"connect","platform":"demo_site","url":"https://demo.example/"}`。请换成官方 HTTPS 首页。在官网窗口登录后点引导窗口的「完成接入」。若已登录，直接点即可。浏览器随即关闭。
-2. **再次接入**只传 `{"action":"connect","platform":"demo_site"}`。已登记且本地 Chrome 环境存在时直接返回 `data.reused=true`，无需启动浏览器。环境缺失时重新引导。工具说明最多列出 12 个已登记标识，未列出的已登记平台也可省略网址。
-3. **使用时发现掉线**，先用 `social_account` 的 `release` 释放该平台浏览器，再调用 `{"action":"connect","platform":"demo_site","relogin":true}`。程序使用原官网和原环境重新引导登录。取消会保留原登记。回到任务时核对页面与账号，提交结果不明时禁止重发。
+1. **首次接入**调用一次 `social_account`，例如 `{"action":"connect","platform":"demo_site","url":"https://demo.example/"}`。请换成官方 HTTPS 首页。请在官网登录后关闭本次打开的独立 Chrome 窗口。若已登录，直接关窗即可。若打开了多个登录窗口，请全部关闭。
+2. **再次接入**只传 `{"action":"connect","platform":"demo_site"}`。已登记且本地 Chrome 环境存在时直接返回 `data.reused=true`，无需启动浏览器。环境缺失时重新打开官网。工具说明最多列出 12 个已登记标识，未列出的已登记平台也可省略网址。
+3. **使用时发现掉线**，先用 `social_account` 的 `release` 释放该平台浏览器，再调用 `{"action":"connect","platform":"demo_site","relogin":true}`。程序在原环境中重新打开官网，登录后关窗即可。取消调用会保留原登记。回到任务时核对页面与账号，提交结果不明时禁止重发。
 
 成功回执为 `state=ok` 且 `data.connected=true`，纯文本以 `ok connected=true` 开头。接入不检查登录凭证的有效性。原有登记继续可用。官网与登记状态保存在本地 SQLite，登录资料留在独立 Chrome 默认账号目录，不支持外接 CDP。
 
-引导最长等待 5 分钟，客户端可能提前中断。耗时以毫秒计，`active_ms = elapsed_ms - wait_ms`。本地 `diagnostics.connect_timing` 记录等待和实际处理耗时，按流程记录首次打开耗时 `open_ms` 或复用标记 `reused`。
+最长等待 5 分钟。提前关窗也会完成接入，如需放弃，请在客户端取消调用。超时或调用中断不计为成功。耗时以毫秒计，`active_ms = elapsed_ms - wait_ms`。本地 `diagnostics.connect_timing` 记录等待和实际处理耗时，按流程记录首次打开耗时 `open_ms` 或复用标记 `reused`。
 
 ```mermaid
 flowchart LR
@@ -97,7 +97,7 @@ flowchart LR
 
 ## 快速开始与配置
 
-当前正式版 **v2.9.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.10.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 

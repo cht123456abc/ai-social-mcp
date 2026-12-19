@@ -108,7 +108,7 @@ func server(s *social.Service) *mcp.Server {
 	return srv
 }
 func registerActions(srv *mcp.Server, s *social.Service) {
-	register(srv, "social_account", "接入只调用一次 connect(platform)，已登记不传 url、不搜索，首次加 url=官方 HTTPS 首页。登录后点完成接入。connected=true 仅表示已接入。使用时发现掉线，先 release 再 connect(relogin=true)。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
+	register(srv, "social_account", "接入只调用一次 connect(platform)，已登记不传 url、不搜索，首次加 url=官方 HTTPS 首页。登录后关闭本次打开的浏览器即完成接入。connected=true 仅表示已接入。使用时发现掉线，先 release 再 connect(relogin=true)。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
 		if v.Action == "connect" {
 			home, ok := browser.ConnectHome(v.URL)
 			if !ok || !validExtraPlatform(v.Platform) || isBuiltinPlatform(v.Platform) || v.Tab != "" || v.Headed || v.Account != "" || v.Key != "" || v.Confirm {
