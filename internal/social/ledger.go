@@ -31,9 +31,23 @@ func openLedger(path string) (*ledger, error) {
  last_search INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS diagnostics (
  seq INTEGER PRIMARY KEY,ts INTEGER DEFAULT(unixepoch()),platform TEXT,action TEXT,source TEXT,
- version TEXT,stage TEXT,code TEXT,submission TEXT,elapsed_ms INTEGER);
+ version TEXT,stage TEXT,code TEXT,submission TEXT,elapsed_ms INTEGER,connect_timing TEXT);
  CREATE TRIGGER IF NOT EXISTS cap_diagnostics AFTER INSERT ON diagnostics
  BEGIN DELETE FROM diagnostics WHERE seq<=NEW.seq-256; END;`)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	// A nullable column keeps pre-2.5.1 observations intact. Another process
+	// may finish upgrading this same ledger between the check and ALTER.
+	const check = "SELECT count(*) FROM pragma_table_info('diagnostics') WHERE name='connect_timing'"
+	var present int
+	if err = db.QueryRow(check).Scan(&present); err == nil && present == 0 {
+		_, err = db.Exec("ALTER TABLE diagnostics ADD COLUMN connect_timing TEXT")
+		if err != nil && db.QueryRow(check).Scan(&present) == nil && present == 1 {
+			err = nil
+		}
+	}
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -146,7 +160,19 @@ func (l *ledger) status(id string) Result {
 // Best effort: telemetry failure must not change a confirmed outcome. Never log
 // arguments, identities, reference tokens, QR data, page text or raw errors.
 func (l *ledger) record(platform, op, source string, r Result, ms int64) {
-	_, _ = l.Exec("INSERT INTO diagnostics(platform,action,source,version,stage,code,submission,elapsed_ms) VALUES(?,?,?,?,?,?,?,?)", platform, op, source, Version, r.Stage, r.Code, r.Submission, ms)
+	var timing any
+	if op == "connect" {
+		// Do not persist the result, page content, origin, or account metadata.
+		fields := map[string]int64{}
+		for _, key := range []string{"open_ms", "login_wait_ms", "verify_ms", "review_wait_ms", "wait_ms", "active_ms"} {
+			if n, ok := r.Data[key].(int64); ok {
+				fields[key] = n
+			}
+		}
+		b, _ := json.Marshal(fields)
+		timing = string(b)
+	}
+	_, _ = l.Exec("INSERT INTO diagnostics(platform,action,source,version,stage,code,submission,elapsed_ms,connect_timing) VALUES(?,?,?,?,?,?,?,?,?)", platform, op, source, Version, r.Stage, r.Code, r.Submission, ms, timing)
 }
 
 func unixMilliToTime(ms int64) time.Time {

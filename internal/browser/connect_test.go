@@ -120,6 +120,15 @@ func TestConnectBrowser(t *testing.T) {
 					t.Errorf("Chrome still running")
 				}
 			}
+			if result.Data["wait_ms"] != result.Data["login_wait_ms"].(int64)+result.Data["review_wait_ms"].(int64) || result.Data["login_wait_ms"].(int64) <= 0 {
+				t.Fatal(result.Data)
+			}
+			if calls == 2 && result.Data["review_wait_ms"].(int64) <= 0 {
+				t.Fatal(result.Data)
+			}
+			if tc.mode != "cancel" && result.Data["verify_ms"].(int64) <= 0 {
+				t.Fatal(result.Data)
+			}
 			t.Log(result.Data)
 			if tc.mode == "yes" {
 				reused := d.connect(ctx, site.URL+"/", false, func(context.Context, *rod.Page, string, bool) string {
@@ -131,5 +140,48 @@ func TestConnectBrowser(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestConnectPrivateNavigation(t *testing.T) {
+	const nav = `<a href="/@example"><svg aria-label="个人主页"></svg></a>
+ <a href="/activity"><svg><title>Activity</title></svg></a><button aria-label="创建"><svg></svg></button>`
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<body><nav></nav><script>setTimeout(()=>document.querySelector('nav').innerHTML=%q,660)</script>`, nav)
+	}))
+	defer site.Close()
+	home := site.URL + "/"
+	d := NewCDPDriver("demo", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	result := d.connect(ctx, home, false, func(context.Context, *rod.Page, string, bool) string { return "unexpected_prompt" })
+	if result.Data["verification"] != "account_navigation" || result.Data["wait_ms"] != int64(0) {
+		t.Fatal(result)
+	}
+	if err := d.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	p := d.Page.Context(ctx)
+	if err := p.Navigate(home); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.WaitLoad(); err != nil {
+		t.Fatal(err)
+	}
+	for _, markup := range []string{
+		nav + `<a href="/login">Log in</a>`, nav + `<input type=password>`,
+		strings.Replace(nav, "/@example", "/profile", 1),
+		strings.Replace(nav, "/@example", "https://other.example/@example", 1),
+		strings.Replace(nav, "创建", "", 1), `<a href="/@example">Profile</a>`,
+		`<div style="display:none">` + nav + `</div>`,
+	} {
+		if err := p.SetDocumentContent("<body><nav>" + markup + "</nav>"); err != nil {
+			t.Fatal(err)
+		}
+		if code := loginEvidence(p, home); automaticLogin(code) {
+			t.Errorf("false positive %s on %s", code, markup)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"strings"
@@ -48,6 +49,9 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 		if r.Code != "" {
 			text = strings.TrimSpace(r.Code + " " + r.Advice)
 		}
+		if r.Action == "connect" && r.State == "ok" && r.Code == "" && r.Data["login"] == "verified" {
+			text = fmt.Sprintf("ok login=verified platform=%s elapsed_ms=%v wait_ms=%v active_ms=%v", r.Platform, r.Data["elapsed_ms"], r.Data["wait_ms"], r.Data["active_ms"])
+		}
 		if full {
 			raw, _ := json.Marshal(r)
 			text = string(raw)
@@ -82,7 +86,7 @@ func server(s *social.Service) *mcp.Server {
 	return srv
 }
 func registerActions(srv *mcp.Server, s *social.Service) {
-	register(srv, "social_account", "新平台只调用一次 connect(platform,url=官方 HTTPS 首页)，请用户登录后切回接入标签确认，自动重启复验并释放。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
+	register(srv, "social_account", "新平台只调用一次 connect(platform,url=官方 HTTPS 首页)，已有登录自动检查，需确认时看接入标签。重启复验成功返回 ok login=verified。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
 		if v.Action == "connect" {
 			home, ok := browser.ConnectHome(v.URL)
 			if !ok || !validExtraPlatform(v.Platform) || isBuiltinPlatform(v.Platform) || v.Tab != "" || v.Headed || v.Account != "" || v.Key != "" || v.Confirm {

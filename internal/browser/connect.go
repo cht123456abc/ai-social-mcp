@@ -110,8 +110,9 @@ func sameHome(u *url.URL, home string) bool {
 	return u.Scheme == "https" && strings.TrimPrefix(u.Host, "www.")+"/" == base
 }
 
-// A visible logout action is stronger evidence than a restored directory or
-// the absence of a login button. Conflicting signals require human review.
+// Accept a visible sign-out control or a combination of private navigation
+// controls. A public profile link, a directory or a prior registration alone
+// proves nothing. Only the evidence category leaves the page.
 func loginEvidence(p *rod.Page, home string) string {
 	raw, err := MainFrameURL(p)
 	u, parseErr := url.Parse(raw)
@@ -124,16 +125,37 @@ func loginEvidence(p *rod.Page, home string) string {
 	v, err := p.Timeout(2 * time.Second).Eval(`() => {
   const visible=e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true}) && e.getClientRects().length>0
   if ([...document.querySelectorAll('input[type=password]')].some(visible)) return 'login_required'
-  const controls=[...document.querySelectorAll('nav a,header a,button,[role=button],[role=menuitem],a[href*="logout"],a[href*="signout"]')].filter(visible)
-  const label=e=>(e.getAttribute('aria-label')||e.innerText||'').trim()
-  if (controls.some(e=>/^(登录|登入|注册|sign in|log in|login|sign up)$/i.test(label(e)))) return 'unconfirmed'
-  return controls.some(e=>e.closest('nav,header,[role=menu],[role=menuitem],a[href*="logout"],a[href*="signout"]') &&
-   /^(退出登录|退出登录账号|登出|注销登录|log out|logout|sign out)$/i.test(label(e)))?'verified':'unconfirmed'
+  const controls=document.querySelectorAll('a,button,[role=button],[role=link],[role=menuitem]')
+  const label=e=>(e.getAttribute('aria-label')||e.querySelector('svg[aria-label]')?.getAttribute('aria-label')||
+    e.querySelector('svg title')?.textContent||e.title||e.innerText||'').trim()
+  const guest=/^(登录|登入|注册|註冊|sign in|log in|login|sign up|register)$/i
+  const nav='nav,header,aside,[role=navigation],[role=banner],[role=menu],[role=menuitem]'
+  let logout=false, profile=false, inbox=false, compose=false
+  for (const e of controls) {
+    if (!visible(e)) continue
+    const name=label(e)
+    if (guest.test(name)) return 'unconfirmed'
+    const inNav=e.closest(nav)
+    if ((inNav || e.matches('a[href*="logout"],a[href*="signout"]')) &&
+        /^(退出登录|退出登录账号|登出|注销登录|log out|logout|sign out)$/i.test(name)) logout=true
+    if (!inNav && !e.querySelector('svg')) continue
+    const personal=e.origin===location.origin && /^\/@[^/]+\/?$/.test(e.pathname)
+    if ((personal && /^(profile|个人主页|個人檔案|个人资料|主页)$/i.test(name)) ||
+        (e.querySelector('img') && /^(my profile|my account|account menu|我的主页|我的账号|帐户菜单|账号菜单)$/i.test(name))) profile=true
+    if (/^(activity|notifications|inbox|messages|动态|动态消息|通知|消息|私信|收件箱)$/i.test(name)) inbox=true
+    if (/^(create|create post|new post|compose|创建|創建|发帖|发布|新建帖子)$/i.test(name)) compose=true
+  }
+  if (logout) return 'logout_control'
+  return profile && inbox && compose ? 'account_navigation' : 'unconfirmed'
  }`)
 	if err != nil {
 		return "unconfirmed"
 	}
 	return v.Value.Str()
+}
+
+func automaticLogin(code string) bool {
+	return code == "logout_control" || code == "account_navigation"
 }
 
 func (d *CDPDriver) Connect(ctx context.Context, home string) social.Result {
@@ -152,12 +174,17 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed bool, confi
 		return social.Fail("busy", "connect", "请先结束该平台已有的浏览器操作并 release。")
 	}
 	start := time.Now()
-	var waiting time.Duration
+	var loginWait, reviewWait time.Duration
+	var restart time.Time
 	metrics := map[string]any{"mode": "browser_only"}
 	defer func() {
 		d.Stop()
-		metrics["elapsed_ms"] = time.Since(start).Milliseconds()
-		metrics["wait_ms"] = waiting.Milliseconds()
+		metrics["login_wait_ms"] = loginWait.Milliseconds()
+		metrics["review_wait_ms"] = reviewWait.Milliseconds()
+		metrics["wait_ms"] = loginWait.Milliseconds() + reviewWait.Milliseconds()
+		if !restart.IsZero() {
+			metrics["verify_ms"] = (time.Since(restart) - reviewWait).Milliseconds()
+		}
 		out.Data = metrics
 	}()
 	for _, verify := range []bool{false, true} {
@@ -177,18 +204,22 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed bool, confi
 		_ = p.Timeout(4 * time.Second).WaitLoad()
 		_ = Sleep(ctx, 450*time.Millisecond)
 		code := loginEvidence(p, home)
-		if verify && code != "verified" {
-			// Allow a short hydration delay before making a negative decision.
+		if code == "unconfirmed" || (verify && !automaticLogin(code)) {
+			// Give delayed navigation a single chance to render on both launches.
 			_ = Sleep(ctx, 750*time.Millisecond)
 			code = loginEvidence(p, home)
-			if code == RouteLogin || code == RouteVerification {
-				return social.Fail(code, "reopen", "重启后仍需登录或验证。")
-			}
 		}
-		if code != "verified" {
+		if verify && (code == RouteLogin || code == RouteVerification) {
+			return social.Fail(code, "reopen", "重启后仍需登录或验证。")
+		}
+		if !automaticLogin(code) {
 			before := time.Now()
 			problem := confirm(ctx, p, home, verify)
-			waiting += time.Since(before)
+			if verify {
+				reviewWait = time.Since(before)
+			} else {
+				loginWait = time.Since(before)
+			}
 			if problem != "" {
 				return social.Fail(problem, "connect", "接入已取消或未获确认，未判定登录成功。")
 			}
@@ -205,9 +236,10 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed bool, confi
 				metrics["verification"] = "user_confirmed"
 			}
 		} else if verify {
-			metrics["verification"] = "logout_control"
+			metrics["verification"] = code
 		}
 		if !verify {
+			restart = time.Now()
 			d.Stop()
 		}
 	}

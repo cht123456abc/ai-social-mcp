@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ func (f *connectFixture) Connect(ctx context.Context, home string) social.Result
 }
 
 func TestConnectMCP(t *testing.T) {
+	t.Setenv("AI_SOCIAL_FULL_TEXT", "0")
 	root := t.TempDir()
 	path := filepath.Join(root, "tasks.sqlite")
 	var calls atomic.Int32
@@ -83,6 +85,17 @@ func TestConnectMCP(t *testing.T) {
 		var out social.Result
 		if err := json.Unmarshal(data, &out); err != nil {
 			t.Error(err)
+		}
+		text := r.Content[0].(*mcp.TextContent).Text
+		if out.State == "ok" {
+			if !strings.HasPrefix(text, "ok login=verified platform="+name+" elapsed_ms=") || !strings.Contains(text, " wait_ms=0 active_ms=") || strings.Contains(text, "<nil>") {
+				t.Errorf("incomplete receipt %q", text)
+			}
+			if out.Data["elapsed_ms"] != out.Data["active_ms"] {
+				t.Error(out.Data)
+			}
+		} else if strings.Contains(text, "login=verified") {
+			t.Errorf("false positive %q", text)
 		}
 		return out
 	}

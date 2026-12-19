@@ -45,7 +45,13 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 		out = guidance(out)
 		out.Platform, out.Action, out.AdapterVersion = name, "connect", Version
 		out.Source = name + "-browser"
-		s.store.record(name, "connect", out.Source, out, time.Since(start).Milliseconds())
+		if out.Data == nil {
+			out.Data = map[string]any{}
+		}
+		ms := time.Since(start).Milliseconds()
+		wait, _ := out.Data["wait_ms"].(int64)
+		out.Data["elapsed_ms"], out.Data["wait_ms"], out.Data["active_ms"] = ms, wait, ms-wait
+		s.store.record(name, "connect", out.Source, out, ms)
 	}()
 	if s.newBrowser == nil || platformOK(name) {
 		return Unsupported()
@@ -91,6 +97,10 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 		if recover() != nil {
 			out = Fail("browser_unavailable", "connect", "浏览器意外关闭。")
 		}
+		metrics := out.Data
+		if out.State == "ok" && metrics["login"] != "verified" {
+			out = Fail("unconfirmed", "reopen", "缺少登录复验证据。")
+		}
 		if ctx.Err() != nil {
 			out = Fail("cancelled", "connect", "接入已取消。")
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -105,11 +115,12 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 		} else if n, _ := res.RowsAffected(); n != 1 {
 			out = dbFailure()
 		}
+		if out.Code != "" && metrics != nil {
+			delete(metrics, "login")
+			delete(metrics, "verification")
+			out.Data = metrics
+		}
 		s.guard.After(name, "connect", out)
 	}()
-	out = driver.Connect(ctx, home)
-	if out.State == "ok" && out.Data["login"] != "verified" {
-		return Fail("unconfirmed", "reopen", "缺少登录复验证据。")
-	}
-	return out
+	return driver.Connect(ctx, home)
 }
