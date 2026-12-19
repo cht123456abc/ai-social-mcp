@@ -8,7 +8,7 @@
 
 A single Go binary (~18 MB, 3 direct dependencies, 10 shared MCP tools) driving **Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube · Reddit**, plus **zero-code onboarding for any additional platform** via a built-in sandboxed browser smart layer (`social_browser`).
 
-![Version](https://img.shields.io/badge/version-v2.6.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.6.1-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -40,7 +40,7 @@ Instead of juggling fragile per-platform scripts or heavy Python/Node browser ru
   - **Stage 1** uses one `social_account` call to connect a new platform. Use `social_browser` for subsequent tasks. Existing `AI_SOCIAL_EXTRA_PLATFORMS` settings still work.
   - **Stage 2 (Optional deterministic codification)**: Once high-frequency flows stabilize, developers can run `cmd/platform-probe` to collect PII-sanitized DOM/API clues and reuse `internal/creator` (~80 lines per creator-studio platform) without adding new MCP tools.
 
-### Connect a platform in v2.6.0
+### Connect a platform in v2.6.1
 
 For a registered site, call `social_account` with `{"action":"connect","platform":"demo_site"}`. Tool discovery lists up to 12 registered platform identifiers without URLs or account details. The stored homepage works for all registered sites, including those omitted from the list. A new headless Chrome process checks the saved profile. Two consistent positive observations complete the call with `data.silent=true`. Inconclusive checks fall back to the visible flow.
 
@@ -52,7 +52,7 @@ For a first connection, supply the official HTTPS origin.
 
 Sign in on the official site. A separate guide window explains the next step. Two matching signs of login trigger a Chrome restart with the same profile. If nothing happens after login, select **我已登录** in the guide. Chrome checks the reopened site automatically. If asked, select **仍已登录** only if your account is visible without signing in again. Otherwise select **无法确认**. The windows close automatically.
 
-Success requires `state=ok` and `data.login=verified`. Text-only clients receive `ok login=verified` on success. The result identifies automatic or human confirmation. The existing local SQLite database stores the platform and origin. Login data stays in the default isolated Chrome profile. Subsequent checks can omit `url`. External CDP is unsupported for connect. The server waits up to five minutes, subject to the client's own timeout. A cancelled or inconclusive check stops without retrying or deleting the profile. No post inspection, new driver or MCP restart is needed.
+Success requires `state=ok` and `data.login=verified`. Text-only clients receive `ok login=verified` on success. The result identifies automatic or human confirmation. The existing local SQLite database stores the platform and origin. Login data stays in the default isolated Chrome profile. Subsequent checks can omit `url`. External CDP is unsupported for connect. The guide counts down the remaining connection time (up to five minutes). Clients may interrupt earlier. Transient window read errors get up to two retries. Diagnostics distinguish cancellation, interruption, timeout and window errors by phase. Failed checks keep the profile and do not restart the workflow. No post inspection, new driver or MCP restart is needed.
 
 Server time in milliseconds is reported as `elapsed_ms`, with `active_ms` excluding the combined login and review wait `wait_ms`. Local `diagnostics.connect_timing` also records initial navigation, login wait (including automatic detection), restart and verification excluding waits, and manual review. Earlier records keep their original totals without invented phase times.
 

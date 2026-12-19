@@ -121,9 +121,13 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 			out = Fail("unconfirmed", "reopen", "缺少登录复验证据。")
 		}
 		if ctx.Err() != nil {
-			out = Fail("cancelled", "connect", "接入已取消。")
+			stage := out.Stage
+			if stage == "" {
+				stage = "connect"
+			}
+			out = Fail("call_cancelled", stage, "接入调用已中断。")
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				out = Fail("timeout", "connect", "登录等待超时。")
+				out = Fail("timeout", stage, "登录等待超时。")
 			}
 		}
 		// A failed first attempt must never publish the platform. Preserve an

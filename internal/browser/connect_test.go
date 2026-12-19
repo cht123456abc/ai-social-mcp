@@ -33,6 +33,34 @@ func TestConnectHome(t *testing.T) {
 	}
 }
 
+func TestGuideReadRetry(t *testing.T) {
+	for _, tc := range []struct {
+		failure             string
+		recoverAt, attempts int
+		want                string
+	}{
+		{"guide_read_failed", 3, 3, ""}, {"site_unavailable", 0, 3, "site_unavailable"},
+		{"guide_unavailable", 0, 3, "guide_unavailable"}, {"guide_navigated", 0, 1, "guide_navigated"},
+	} {
+		calls := 0
+		choice, problem := readGuide(t.Context(), func(ctx context.Context) (string, string) {
+			calls++
+			if calls == tc.recoverAt {
+				return "done", ""
+			}
+			return "", tc.failure
+		})
+		if problem != tc.want || calls != tc.attempts || (problem == "" && choice != "done") {
+			t.Fatal(tc, calls, choice, problem)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, problem := readGuide(ctx, nil); problem != "call_cancelled" {
+		t.Fatal(problem)
+	}
+}
+
 func TestConnectBrowser(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -44,7 +72,7 @@ func TestConnectBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		mode, want string
 		prompts    int
-	}{{"auto", "", 1}, {"yes", "", 1}, {"no", "login_required", 1}, {"cancel", "cancelled", 1}, {"unclear", "unconfirmed", 2}, {"manual", "", 2}} {
+	}{{"auto", "", 1}, {"yes", "", 1}, {"no", "login_required", 1}, {"cancel", "cancelled", 1}, {"closed", "guide_unavailable", 1}, {"unclear", "unconfirmed", 2}, {"manual", "", 2}} {
 		t.Run(tc.mode, func(t *testing.T) {
 			d := NewCDPDriver("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -62,7 +90,17 @@ func TestConnectBrowser(t *testing.T) {
 				if err != nil || a.WindowID == b.WindowID {
 					t.Fatalf("expected separate guide window: %v", err)
 				}
+				clock, err := panel.Eval(`()=>document.querySelector("time").textContent`)
+				if err != nil || !strings.HasPrefix(clock.Value.Str(), "剩余 0:") {
+					t.Fatalf("clock %v: %v", clock, err)
+				}
 				pids = append(pids, d.launcher.PID())
+				if tc.mode == "closed" {
+					if err := panel.Close(); err != nil {
+						t.Fatal(err)
+					}
+					return confirmLogin(ctx, p, panel, home, verify)
+				}
 				if tc.mode == "auto" {
 					if _, err := p.Eval(`()=>{localStorage.demo="yes";setTimeout(()=>location.reload(),600)}`); err != nil {
 						t.Fatal(err)
@@ -123,7 +161,10 @@ func TestConnectBrowser(t *testing.T) {
 			if calls == 2 && result.Data["review_wait_ms"].(int64) <= 0 {
 				t.Fatal(result.Data)
 			}
-			if tc.mode != "cancel" && result.Data["verify_ms"].(int64) <= 0 {
+			if tc.mode == "closed" && result.Stage != "login" {
+				t.Fatal(result)
+			}
+			if tc.mode != "cancel" && tc.mode != "closed" && result.Data["verify_ms"].(int64) <= 0 {
 				t.Fatal(result.Data)
 			}
 			t.Log(result.Data)
@@ -167,7 +208,17 @@ func TestConnectPrivateNavigation(t *testing.T) {
 	if err := p.WaitLoad(); err != nil {
 		t.Fatal(err)
 	}
+	const icons = `<a href="/demo/"><img alt="个人资料" width="20" height="20"></a><button><svg aria-label="Direct messages"></svg></button><button><svg aria-label="新帖子"></svg></button>`
+	if err := p.SetDocumentContent("<body><nav>" + icons + "</nav>"); err != nil {
+		t.Fatal(err)
+	}
+	if code := loginEvidence(p, home); code != "account_navigation" {
+		t.Fatal(code)
+	}
 	for _, markup := range []string{
+		icons + `<button>登录</button>`, `<article>` + icons + `</article>`,
+		strings.Replace(icons, "/demo/", "https://example.org/demo/", 1),
+		strings.Replace(icons, "新帖子", "", 1),
 		nav + `<a href="/login">Log in</a>`, nav + `<input type=password>`,
 		strings.Replace(nav, "/@example", "/profile", 1),
 		strings.Replace(nav, "/@example", "https://other.example/@example", 1),

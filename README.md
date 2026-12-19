@@ -8,7 +8,7 @@
 
 单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube · Reddit**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.6.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.6.1-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -48,7 +48,7 @@
 
 #### 接入一个新平台
 
-**已登记平台**直接向 `social_account` 发送 `{"action":"connect","platform":"demo_site"}`。v2.6.0 在工具列表中提示最多 12 个已登记标识，不附网址或账号。即使提示中没有列出，已登记的平台仍可省略 `url`。程序用原目录启动一次无头 Chrome，连续两次识别到一致的登录证据就释放并返回 `data.silent=true`。证据不足时转入下方窗口流程。
+**已登记平台**直接向 `social_account` 发送 `{"action":"connect","platform":"demo_site"}`。v2.6.1 在工具列表中提示最多 12 个已登记标识，不附网址或账号。即使提示中没有列出，已登记的平台仍可省略 `url`。程序用原目录启动一次无头 Chrome，连续两次识别到一致的登录证据就释放并返回 `data.silent=true`。证据不足时转入下方窗口流程。
 
 **首次接入**请将示例地址换成平台的正式 HTTPS 首页（只含主机名）。
 
@@ -62,7 +62,7 @@
 
 接入耗时以毫秒计。`elapsed_ms` 为服务端总耗时，减去登录引导与人工复核的等待时间之和 `wait_ms` 得到 `active_ms`。本地 `diagnostics.connect_timing` 还记录首次打开 `open_ms`、等待登录（含自动检测） `login_wait_ms`、复验及释放（扣除等待）`verify_ms`、人工复核等待 `review_wait_ms`。旧记录保留原总耗时，分段为空。
 
-使用默认账号环境，不支持外接 CDP。首次接入成功后立即可用，后续复验可省略 `url`。平台与官网绑定保存在现有本地 SQLite 中，登录资料留在独立 Chrome 目录。接入不写业务代码，不读取帖子。调用最长 5 分钟，客户端超时可能更短。取消、验证失败或无法确认时停止，不自动重试。不会因失败删除原环境。
+使用默认账号环境，不支持外接 CDP。首次接入成功后立即可用，后续复验可省略 `url`。平台与官网绑定保存在现有本地 SQLite 中，登录资料留在独立 Chrome 目录。接入不写业务代码，不读取帖子。引导窗口显示本次接入的剩余时间（最长 5 分钟，客户端可能提前中断）。短暂的窗口读取错误最多重试两次。诊断按登录与复核阶段区分用户取消、调用中断、超时和窗口异常。取消或验证失败后不会重启接入。不会因失败删除原环境。
 
 ```mermaid
 flowchart LR
@@ -103,7 +103,7 @@ flowchart LR
 
 ## 快速开始与配置
 
-当前正式版 **v2.6.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.6.1**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 

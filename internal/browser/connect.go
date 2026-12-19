@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"html"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,32 +80,73 @@ func openGuide(site *rod.Page, home, step string) (*rod.Page, error) {
 
 func showGuide(panel *rod.Page, home, step string) error {
 	host := strings.TrimSuffix(strings.TrimPrefix(home, "https://"), "/")
-	content := strings.NewReplacer("{{step}}", step, "{{home}}", html.EscapeString(host)).Replace(connectHTML)
+	var until int64
+	if deadline, ok := panel.GetContext().Deadline(); ok {
+		until = deadline.UnixMilli()
+	}
+	content := strings.NewReplacer("{{until}}", strconv.FormatInt(until, 10), "{{step}}", step, "{{home}}", html.EscapeString(host)).Replace(connectHTML)
 	return panel.SetDocumentContent(content)
 }
 
-func confirmLogin(ctx context.Context, site, panel *rod.Page, home string, verify bool) string {
-	if verify {
-		info, err := panel.Info()
-		if err != nil || info.URL != "about:blank" || showGuide(panel, home, "review") != nil {
-			return "cancelled"
+// Retry only transient reads, never a user's decision or a changed guide URL.
+func readGuide(ctx context.Context, read func(context.Context) (string, string)) (string, string) {
+	for attempt := 0; ; attempt++ {
+		if ctx.Err() != nil {
+			return "", "call_cancelled"
 		}
-		_, _ = panel.Activate()
+		poll, cancel := context.WithTimeout(ctx, 2*time.Second)
+		choice, problem := read(poll)
+		cancel()
+		if problem == "" || problem == "guide_navigated" || attempt == 2 {
+			return choice, problem
+		}
+		_ = Sleep(ctx, 250*time.Millisecond)
 	}
+}
+
+func confirmLogin(ctx context.Context, site, panel *rod.Page, home string, verify bool) string {
 	previous := ""
+	reviewPending := verify
 	for ctx.Err() == nil {
-		if _, err := site.Timeout(2 * time.Second).Info(); err != nil {
-			return "cancelled"
+		choice, problem := readGuide(ctx, func(poll context.Context) (string, string) {
+			// Rod's Page.Info uses the browser context, not Page.Timeout.
+			if _, err := (proto.TargetGetTargetInfo{TargetID: site.TargetID}).Call(site.Browser().Context(poll)); err != nil {
+				return "", "site_unavailable"
+			}
+			info, err := (proto.TargetGetTargetInfo{TargetID: panel.TargetID}).Call(panel.Browser().Context(poll))
+			if err != nil || info.TargetInfo == nil {
+				return "", "guide_unavailable"
+			}
+			if info.TargetInfo.URL != "about:blank" {
+				return "", "guide_navigated"
+			}
+			if reviewPending {
+				return "", ""
+			}
+			value, err := panel.Context(poll).Eval(`()=> {
+				if (location.href!=="about:blank") return "navigated"
+				if (!document.querySelector("#done")) return "missing"
+				return document.body.dataset.choice || ""
+			}`)
+			if err != nil || value.Value.Str() == "missing" {
+				return "", "guide_read_failed"
+			}
+			return value.Value.Str(), ""
+		})
+		if problem != "" {
+			return problem
 		}
-		info, err := panel.Timeout(2 * time.Second).Info()
-		if err != nil || info.URL != "about:blank" {
-			return "cancelled"
+		if reviewPending {
+			if showGuide(panel, home, "review") != nil {
+				return "guide_render_failed"
+			}
+			_, _ = panel.Activate()
+			reviewPending = false
+			continue
 		}
-		value, err := panel.Timeout(2 * time.Second).Eval(`()=>location.href==="about:blank" && document.body.dataset.choice || ""`)
-		if err != nil {
-			return "cancelled"
-		}
-		switch value.Value.Str() {
+		switch choice {
+		case "navigated":
+			return "guide_navigated"
 		case "done":
 			return ""
 		case "cancel":
@@ -122,7 +164,7 @@ func confirmLogin(ctx context.Context, site, panel *rod.Page, home string, verif
 		}
 		_ = Sleep(ctx, 450*time.Millisecond)
 	}
-	return "cancelled"
+	return "call_cancelled"
 }
 
 // Keep the post-login check on the supplied site, allowing the usual
@@ -156,7 +198,7 @@ func loginEvidence(p *rod.Page, home string) string {
   if ([...document.querySelectorAll('input[type=password]')].some(visible)) return 'login_required'
   const controls=document.querySelectorAll('a,button,[role=button],[role=link],[role=menuitem]')
   const label=e=>(e.getAttribute('aria-label')||e.title||e.querySelector('svg[aria-label]')?.getAttribute('aria-label')||
-    e.querySelector('svg title')?.textContent||e.innerText||'').trim()
+    e.querySelector('svg title')?.textContent||e.innerText||e.querySelector('img[alt]')?.alt||'').trim()
   const guest=/^(登录|登入|注册|註冊|sign in|log in|login|sign up|register)$/i
   const nav='nav,header,aside,[role=navigation],[role=banner],[role=menu],[role=menuitem]'
   let logout=false, profile=false, inbox=false, compose=false
@@ -172,11 +214,13 @@ func loginEvidence(p *rod.Page, home string) string {
         /^(退出登录|退出登录账号|登出|注销登录|log out|logout|sign out)$/i.test(name)) logout=true
     const icon=e.querySelector('svg')
     const personal=local && /^\/@[^/]+\/?$/.test(e.pathname)
-    if ((personal && /^(profile|个人主页|個人檔案|个人资料|主页)$/i.test(name)) ||
+    const avatar=local && e.querySelector('img') && /^\/[^/]+\/?$/.test(e.pathname)
+    if ((avatar && /^(profile|your profile|个人主页|个人资料|個人檔案|我的主页)$/i.test(name)) ||
+        (personal && /^(profile|个人主页|個人檔案|个人资料|主页)$/i.test(name)) ||
         (e.querySelector('img') && /^(my profile|my account|account menu|我的主页|我的账号|帐户菜单|账号菜单)$/i.test(name))) profile=true
-    if (/^(activity|notifications|inbox|messages|动态|动态消息|通知|消息|私信|收件箱)$/i.test(name) &&
+    if (/^(activity|notifications|inbox|messages|direct messages|动态|动态消息|通知|消息|私信|收件箱)$/i.test(name) &&
         (inNav || icon || (local && /^\/(messages|activity|notifications|inbox)\/?$/.test(e.pathname)))) inbox=true
-    if ((inNav || icon) && /^(create|create post|new post|compose|创建|創建|发帖|发布|新建帖子)$/i.test(name)) compose=true
+    if ((inNav || icon) && /^(create|create post|new post|compose|创建|新建|创建帖子|新帖子|創建|发帖|发布|新建帖子)$/i.test(name)) compose=true
     if (e.matches('[role=button],button') && /^(新建串文|建立串文|new thread|create thread)$/i.test(name)) compose=true
   }
   if (logout) return 'logout_control'
@@ -290,7 +334,21 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered
 				loginWait = time.Since(before)
 			}
 			if problem != "" {
-				return social.Fail(problem, "connect", "接入已取消或未获确认，未判定登录成功。")
+				stage := "login"
+				if verify {
+					stage = "review"
+				}
+				advice := map[string]string{
+					"cancelled":           "你已取消接入。",
+					"unconfirmed":         "未能确认重新打开后仍已登录。",
+					"site_unavailable":    "无法连接官网窗口，请检查窗口是否已关闭。",
+					"guide_unavailable":   "无法连接引导窗口，请检查窗口是否已关闭。",
+					"guide_navigated":     "引导窗口已跳转，接入已停止。",
+					"guide_render_failed": "无法显示登录确认提示。",
+					"guide_read_failed":   "无法读取引导窗口的确认结果。",
+					"call_cancelled":      "接入调用已中断。",
+				}
+				return social.Fail(problem, stage, advice[problem])
 			}
 			if verify {
 				code = loginEvidence(p, home)

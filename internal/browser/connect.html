@@ -8,6 +8,7 @@ main{max-width:26rem;margin:auto;padding:clamp(16px,6vw,30px)}
 header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
 header{font-size:14px;font-weight:650;color:var(--accent)}
 span{color:var(--muted);font-size:13px}
+time{font-variant-numeric:tabular-nums;color:var(--muted)}
 meter{width:100%;height:6px;margin:10px 0 20px;appearance:none;display:block}
 meter::-webkit-meter-bar{background:#89999133;border:none}
 meter::-webkit-meter-optimum-value{background:var(--accent);border-radius:6px}
@@ -23,7 +24,7 @@ body[data-step=checking] footer{display:none}
 </style>
 <body data-step="{{step}}">
 <main>
-<header>AI Social <span></span></header>
+<header>AI Social <span></span><time></time></header>
 <meter max="2" aria-label="接入进度"></meter>
 <strong>{{home}}</strong>
 <h1></h1><p></p>
@@ -41,6 +42,13 @@ const [title,message,back,next]={
 const el=s=>document.querySelector(s)
 el('span').textContent='第 '+n+' 步 / 共 2 步'
 el('meter').value=n
+const until={{until}}, clock=el('time')
+function tick(){
+ const left=Math.max(0,Math.ceil((until-Date.now())/1000))
+ clock.textContent='剩余 '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
+ if(left && clock.isConnected) setTimeout(tick,1000)
+}
+if(until) tick()
 el('h1').textContent=title
 el('p').textContent=message
 el('#cancel').textContent=back
