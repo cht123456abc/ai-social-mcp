@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
 )
 
 func TestConnectHome(t *testing.T) {
@@ -32,32 +33,6 @@ func TestConnectHome(t *testing.T) {
 	}
 }
 
-// Click the real local confirmation tab with Chrome's input primitives. Test
-// pages use only a synthetic localStorage flag, never real login data.
-func clickPanel(p *rod.Page, id string) error {
-	for range 60 {
-		pages, err := p.Browser().Pages()
-		if err != nil {
-			return err
-		}
-		for _, tab := range pages {
-			info, err := tab.Info()
-			if err == nil && strings.Contains(info.Title, "AI Social") {
-				if _, err := tab.Activate(); err != nil {
-					return err
-				}
-				b, err := tab.Timeout(3 * time.Second).Element("#" + id)
-				if err != nil {
-					return err
-				}
-				return b.Click("left", 1)
-			}
-		}
-		time.Sleep(75 * time.Millisecond)
-	}
-	return fmt.Errorf("no control tab")
-}
-
 func TestConnectBrowser(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -69,7 +44,7 @@ func TestConnectBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		mode, want string
 		prompts    int
-	}{{"yes", "", 1}, {"no", "login_required", 1}, {"cancel", "cancelled", 1}, {"unclear", "unconfirmed", 2}, {"manual", "", 2}} {
+	}{{"auto", "", 1}, {"yes", "", 1}, {"no", "login_required", 1}, {"cancel", "cancelled", 1}, {"unclear", "unconfirmed", 2}, {"manual", "", 2}} {
 		t.Run(tc.mode, func(t *testing.T) {
 			d := NewCDPDriver("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -77,9 +52,23 @@ func TestConnectBrowser(t *testing.T) {
 			calls := 0
 			var pids []int
 
-			result := d.connect(ctx, site.URL+"/", false, false, func(ctx context.Context, p *rod.Page, home string, verify bool) string {
+			result := d.connect(ctx, site.URL+"/", false, false, func(ctx context.Context, p, panel *rod.Page, home string, verify bool) string {
 				calls++
+				a, err := (proto.BrowserGetWindowForTarget{TargetID: p.TargetID}).Call(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b, err := (proto.BrowserGetWindowForTarget{TargetID: panel.TargetID}).Call(panel)
+				if err != nil || a.WindowID == b.WindowID {
+					t.Fatalf("expected separate guide window: %v", err)
+				}
 				pids = append(pids, d.launcher.PID())
+				if tc.mode == "auto" {
+					if _, err := p.Eval(`()=>{localStorage.demo="yes";setTimeout(()=>location.reload(),600)}`); err != nil {
+						t.Fatal(err)
+					}
+					return confirmLogin(ctx, p, panel, home, verify)
+				}
 				if !verify {
 					value := tc.mode
 					if value == "manual" {
@@ -95,13 +84,20 @@ func TestConnectBrowser(t *testing.T) {
 				}
 				done := make(chan error, 1)
 				go func() {
-					e := clickPanel(p, id)
+					step := "login"
+					if verify {
+						step = "review"
+					}
+					button, e := panel.Timeout(4 * time.Second).Element("body[data-step=" + step + "] #" + id)
+					if e == nil {
+						e = button.Click("left", 1)
+					}
 					if e != nil {
 						cancel()
 					}
 					done <- e
 				}()
-				code := confirmLogin(ctx, p, home, verify)
+				code := confirmLogin(ctx, p, panel, home, verify)
 				if err := <-done; err != nil {
 					t.Fatal(err)
 				}
@@ -110,7 +106,7 @@ func TestConnectBrowser(t *testing.T) {
 			if result.Code != tc.want || calls != tc.prompts || d.Browser != nil {
 				t.Fatalf("calls=%d result=%+v", calls, result)
 			}
-			if tc.mode == "yes" && result.Data["verification"] != "logout_control" {
+			if (tc.mode == "auto" || tc.mode == "yes") && result.Data["verification"] != "logout_control" {
 				t.Error(result)
 			}
 			if tc.mode == "manual" && result.Data["verification"] != "user_confirmed" {
@@ -132,7 +128,7 @@ func TestConnectBrowser(t *testing.T) {
 			}
 			t.Log(result.Data)
 			if tc.mode == "yes" {
-				reused := d.connect(ctx, site.URL+"/", true, true, func(context.Context, *rod.Page, string, bool) string {
+				reused := d.connect(ctx, site.URL+"/", true, true, func(context.Context, *rod.Page, *rod.Page, string, bool) string {
 					t.Error("unexpected prompt for existing login")
 					return "cancelled"
 				})
@@ -156,7 +152,7 @@ func TestConnectPrivateNavigation(t *testing.T) {
 	d := NewCDPDriver("demo", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	result := d.connect(ctx, home, false, false, func(context.Context, *rod.Page, string, bool) string { return "unexpected_prompt" })
+	result := d.connect(ctx, home, false, false, func(context.Context, *rod.Page, *rod.Page, string, bool) string { return "unexpected_prompt" })
 	if result.Data["verification"] != "account_navigation" || result.Data["wait_ms"] != int64(0) {
 		t.Fatal(result)
 	}
@@ -210,7 +206,7 @@ func TestConnectRegistered(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	prompts := 0
-	confirm := func(context.Context, *rod.Page, string, bool) string { prompts++; return "cancelled" }
+	confirm := func(context.Context, *rod.Page, *rod.Page, string, bool) string { prompts++; return "cancelled" }
 	r := d.connect(ctx, site.URL+"/", false, true, confirm)
 	if r.Data["silent"] != true || r.Data["verification"] != "account_navigation" || r.Data["wait_ms"] != int64(0) || visits.Load() != 1 || prompts != 0 || d.Browser != nil {
 		t.Fatal(r, visits.Load(), prompts)

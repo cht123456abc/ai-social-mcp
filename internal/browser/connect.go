@@ -48,28 +48,50 @@ func ConnectHome(raw string) (string, bool) {
 //go:embed connect.html
 var connectHTML string
 
-// Only the separate, browser-owned about:blank tab accepts confirmation.
-// Nothing is injected into the site's UI and no local HTTP listener is needed.
-func confirmLogin(ctx context.Context, site *rod.Page, home string, verify bool) string {
-	panel, err := site.Browser().Context(ctx).Page(proto.TargetCreateTarget{Background: true})
+// Keep the controls outside the website. Use the guide's own screen data,
+// including the available work area on displays with a nonzero origin.
+func openGuide(site *rod.Page, home, step string) (*rod.Page, error) {
+	panel, err := site.Browser().Context(site.GetContext()).Page(proto.TargetCreateTarget{NewWindow: true})
 	if err != nil {
-		return "cancelled"
+		return nil, err
 	}
-	title, step, button, cancel := "登录后点这里", "01", "已完成登录", "取消接入"
-	message := "请在旁边的网站标签页完成登录，再回到这里确认。确认后将关闭此独立窗口，并自动重新打开官网检查登录状态。"
+	if err := showGuide(panel, home, step); err != nil {
+		return nil, err
+	}
+	screen, err := panel.Eval(`()=>[screen.availLeft,screen.availTop,screen.availWidth,screen.availHeight]`)
+	if err == nil {
+		v := screen.Value
+		x, y, w, h := v.Get("0").Int(), v.Get("1").Int(), v.Get("2").Int(), v.Get("3").Int()
+		// Chrome on macOS enforces a 500px minimum and may start maximized.
+		const width = 500
+		if w > 0 && h > 0 {
+			if room := w - width - 10; room >= 540 {
+				_ = site.SetWindow(&proto.BrowserBounds{WindowState: proto.BrowserWindowStateNormal})
+				_ = site.SetWindow(&proto.BrowserBounds{Left: &x, Top: &y, Width: &room, Height: &h})
+			}
+			_ = panel.SetWindow(&proto.BrowserBounds{WindowState: proto.BrowserWindowStateNormal})
+			_ = panel.SetWindow(&proto.BrowserBounds{Left: new(x + max(0, w-width)), Top: &y, Width: new(width), Height: new(min(h, 450))})
+		}
+	}
+	_, _ = panel.Activate()
+	return panel, nil
+}
+
+func showGuide(panel *rod.Page, home, step string) error {
+	host := strings.TrimSuffix(strings.TrimPrefix(home, "https://"), "/")
+	content := strings.NewReplacer("{{step}}", step, "{{home}}", html.EscapeString(host)).Replace(connectHTML)
+	return panel.SetDocumentContent(content)
+}
+
+func confirmLogin(ctx context.Context, site, panel *rod.Page, home string, verify bool) string {
 	if verify {
-		title, step, button, cancel = "复核登录状态", "02", "重启后仍已登录", "无法确认"
-		message = "浏览器已重启。请先查看旁边的网站标签页，确认无需重新登录即可看到自己的账号。如需再次登录或无法判断，请选择「无法确认」。"
-	}
-	content := strings.NewReplacer("{{title}}", title, "{{home}}", html.EscapeString(home), "{{step}}", step, "{{button}}", button, "{{cancel}}", cancel, "{{message}}", message).Replace(connectHTML)
-	if panel.SetDocumentContent(content) != nil {
-		return "cancelled"
-	}
-	if verify {
+		info, err := panel.Info()
+		if err != nil || info.URL != "about:blank" || showGuide(panel, home, "review") != nil {
+			return "cancelled"
+		}
 		_, _ = panel.Activate()
-	} else {
-		_, _ = site.Activate()
 	}
+	previous := ""
 	for ctx.Err() == nil {
 		if _, err := site.Timeout(2 * time.Second).Info(); err != nil {
 			return "cancelled"
@@ -91,7 +113,14 @@ func confirmLogin(ctx context.Context, site *rod.Page, home string, verify bool)
 			}
 			return "cancelled"
 		}
-		_ = Sleep(ctx, 350*time.Millisecond)
+		if !verify {
+			code := loginEvidence(site, home)
+			if automaticLogin(code) && code == previous {
+				return ""
+			}
+			previous = code
+		}
+		_ = Sleep(ctx, 450*time.Millisecond)
 	}
 	return "cancelled"
 }
@@ -170,7 +199,7 @@ func (d *CDPDriver) Connect(ctx context.Context, home string, registered bool) s
 	return d.connect(ctx, home, true, registered, confirmLogin)
 }
 
-func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered bool, confirm func(context.Context, *rod.Page, string, bool) string) (out social.Result) {
+func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered bool, confirm func(context.Context, *rod.Page, *rod.Page, string, bool) string) (out social.Result) {
 	if !d.mu.TryLock() {
 		return social.Fail("busy", "connect", "浏览器正在使用。")
 	}
@@ -206,6 +235,14 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered
 			return social.Fail("browser_unavailable", "connect", "无法启动独立浏览器，请检查 Chrome 或会话占用。")
 		}
 		p := d.Page.Context(ctx)
+		var panel *rod.Page
+		if verify {
+			var err error
+			panel, err = openGuide(p, home, "checking")
+			if err != nil {
+				return social.Fail("browser_unavailable", "reopen", "无法打开登录引导窗口。")
+			}
+		}
 		if p.Timeout(15*time.Second).Navigate(home) != nil {
 			return social.Fail("unreachable", "connect", "无法打开官网。")
 		}
@@ -238,8 +275,15 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered
 			return social.Fail(code, "reopen", "重启后仍需登录或验证。")
 		}
 		if !automaticLogin(code) {
+			if !verify {
+				var err error
+				panel, err = openGuide(p, home, "login")
+				if err != nil {
+					return social.Fail("browser_unavailable", "connect", "无法打开登录引导窗口。")
+				}
+			}
 			before := time.Now()
-			problem := confirm(ctx, p, home, verify)
+			problem := confirm(ctx, p, panel, home, verify)
 			if verify {
 				reviewWait = time.Since(before)
 			} else {

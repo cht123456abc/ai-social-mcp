@@ -1,25 +1,52 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<title>{{title}} · AI Social</title>
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<title>AI Social · {{home}}</title>
 <style>
-:root{color-scheme:light dark;font:16px/1.7 system-ui,sans-serif}
-body{margin:0;display:grid;min-height:100vh;place-items:center}
-main{max-width:29rem;padding:2rem}
-small{letter-spacing:.12em;font-weight:600;color:#158675}
-h1{font-size:1.6rem;margin:.5rem 0}
-strong{overflow-wrap:anywhere}
-p{margin:1rem 0 1.75rem}
-button{font:inherit;border:0;border-radius:.55rem;background:#86868620;cursor:pointer;padding:.65rem 1.15rem;margin:.2rem}
-#done{background:#087665;color:white}
-button:hover{filter:brightness(1.15)}
+:root{color-scheme:light dark;font:15px/1.55 system-ui,sans-serif;--accent:light-dark(#086953,#75e3c2);--muted:light-dark(#475954,#b7c9c4)}
+body{margin:0;color:light-dark(#142c26,#eefaf7);background:light-dark(#f6faf9,#10201d)}
+main{max-width:26rem;margin:auto;padding:clamp(16px,6vw,30px)}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{font-size:14px;font-weight:650;color:var(--accent)}
+span{color:var(--muted);font-size:13px}
+meter{width:100%;height:6px;margin:10px 0 20px;appearance:none;display:block}
+meter::-webkit-meter-bar{background:#89999133;border:none}
+meter::-webkit-meter-optimum-value{background:var(--accent);border-radius:6px}
+strong{overflow-wrap:anywhere;color:var(--accent)}
+h1{font-size:23px;line-height:1.3;margin:6px 0 10px}
+p{white-space:pre-line;margin:0;color:var(--muted)}
+footer{margin-top:24px}
+button{font:inherit;font-weight:600;color:inherit;border:none;border-radius:10px;cursor:pointer;padding:11px;background:transparent}
+button:hover{background:#85999120}
+#done{flex:1;background:var(--accent);color:light-dark(white,#10201d)}
+#done:hover{filter:brightness(1.1)}
+body[data-step=checking] footer{display:none}
 </style>
-<main><small>AI SOCIAL &nbsp; / &nbsp; {{step}}</small>
-<h1>{{title}}</h1><strong>{{home}}</strong>
-<p>{{message}}</p>
-<button id="done">{{button}}</button>
-<button id="cancel">{{cancel}}</button>
+<body data-step="{{step}}">
+<main>
+<header>AI Social <span></span></header>
+<meter max="2" aria-label="接入进度"></meter>
+<strong>{{home}}</strong>
+<h1></h1><p></p>
+<footer><button id="cancel"></button><button id="done"></button></footer>
 </main>
 <script>
+{
+const step=document.body.dataset.step
+const n=step==='login'?1:2
+const [title,message,back,next]={
+ login:['请在官网窗口登录','登录后，官网会自动重开以检查登录状态。\n若没有反应，请点「我已登录」。','取消接入','我已登录'],
+ checking:['正在检查登录状态…','官网正在重新打开，请稍候。','',''],
+ review:['还能看到自己的账号吗？','请查看重新打开的官网。\n若需再次登录或不确定，请选「无法确认」。','无法确认','仍已登录']
+}[step]
+const el=s=>document.querySelector(s)
+el('span').textContent='第 '+n+' 步 / 共 2 步'
+el('meter').value=n
+el('h1').textContent=title
+el('p').textContent=message
+el('#cancel').textContent=back
+el('#done').textContent=next
 for (const b of document.querySelectorAll("button")) b.onclick = e => {
  if (e.isTrusted && !document.body.dataset.choice) document.body.dataset.choice=b.id
 }
-</script></html>
+}
+</script></body></html>

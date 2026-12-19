@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const Version = "2.5.2"
+const Version = "2.6.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
