@@ -61,6 +61,33 @@ func TestGuideReadRetry(t *testing.T) {
 	}
 }
 
+func clickGuide(t *testing.T, ctx context.Context, cancel context.CancelFunc, p, panel *rod.Page, home, step, id string) string {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		click := func(state, id string) error {
+			b, err := panel.Timeout(4 * time.Second).Element("body[data-step=" + state + "] #" + id)
+			if err != nil {
+				return err
+			}
+			return b.Click("left", 1)
+		}
+		err := click(step, id)
+		if err == nil && id == "need" {
+			err = click("login", "done")
+		}
+		if err != nil {
+			cancel()
+		}
+		done <- err
+	}()
+	method := confirmLogin(ctx, p, panel, home, step)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	return method
+}
+
 func TestConnectBrowser(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -80,7 +107,8 @@ func TestConnectBrowser(t *testing.T) {
 			calls := 0
 			var pids []int
 
-			result := d.connect(ctx, site.URL+"/", false, false, func(ctx context.Context, p, panel *rod.Page, home string, verify bool) string {
+			result := d.connect(ctx, site.URL+"/", false, false, func(ctx context.Context, p, panel *rod.Page, home, step string) string {
+				verify := step == "review"
 				calls++
 				a, err := (proto.BrowserGetWindowForTarget{TargetID: p.TargetID}).Call(p)
 				if err != nil {
@@ -99,13 +127,13 @@ func TestConnectBrowser(t *testing.T) {
 					if err := panel.Close(); err != nil {
 						t.Fatal(err)
 					}
-					return confirmLogin(ctx, p, panel, home, verify)
+					return confirmLogin(ctx, p, panel, home, step)
 				}
 				if tc.mode == "auto" {
 					if _, err := p.Eval(`()=>{localStorage.demo="yes";setTimeout(()=>location.reload(),600)}`); err != nil {
 						t.Fatal(err)
 					}
-					return confirmLogin(ctx, p, panel, home, verify)
+					return confirmLogin(ctx, p, panel, home, step)
 				}
 				if !verify {
 					value := tc.mode
@@ -120,26 +148,7 @@ func TestConnectBrowser(t *testing.T) {
 				if tc.mode == "cancel" || (verify && tc.mode == "unclear") {
 					id = "cancel"
 				}
-				done := make(chan error, 1)
-				go func() {
-					step := "login"
-					if verify {
-						step = "review"
-					}
-					button, e := panel.Timeout(4 * time.Second).Element("body[data-step=" + step + "] #" + id)
-					if e == nil {
-						e = button.Click("left", 1)
-					}
-					if e != nil {
-						cancel()
-					}
-					done <- e
-				}()
-				code := confirmLogin(ctx, p, panel, home, verify)
-				if err := <-done; err != nil {
-					t.Fatal(err)
-				}
-				return code
+				return clickGuide(t, ctx, cancel, p, panel, home, step, id)
 			})
 			if result.Code != tc.want || calls != tc.prompts || d.Browser != nil {
 				t.Fatalf("calls=%d result=%+v", calls, result)
@@ -147,7 +156,10 @@ func TestConnectBrowser(t *testing.T) {
 			if (tc.mode == "auto" || tc.mode == "yes") && result.Data["verification"] != "logout_control" {
 				t.Error(result)
 			}
-			if tc.mode == "manual" && result.Data["verification"] != "user_confirmed" {
+			if tc.mode == "auto" && result.Data["login_method"] != "auto" {
+				t.Fatal(result)
+			}
+			if tc.mode == "manual" && (result.Data["verification"] != "user_confirmed" || result.Data["login_method"] != "manual") {
 				t.Error(result)
 			}
 			for _, pid := range pids {
@@ -169,12 +181,79 @@ func TestConnectBrowser(t *testing.T) {
 			}
 			t.Log(result.Data)
 			if tc.mode == "yes" {
-				reused := d.connect(ctx, site.URL+"/", true, true, func(context.Context, *rod.Page, *rod.Page, string, bool) string {
+				reused := d.connect(ctx, site.URL+"/", true, true, func(context.Context, *rod.Page, *rod.Page, string, string) string {
 					t.Error("unexpected prompt for existing login")
 					return "cancelled"
 				})
 				if reused.Data["silent"] != true || reused.Data["verification"] != "logout_control" || reused.Data["wait_ms"] != int64(0) || d.Browser != nil {
 					t.Fatal(reused)
+				}
+			}
+		})
+	}
+}
+
+// An inconclusive site can be confirmed on a fresh launch only if the
+// profile predates the call. A new login must survive a second launch.
+func TestConnectExisting(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "<body>Account</body>")
+	}))
+	defer site.Close()
+	for _, mode := range []string{"existing", "need", "recent", "gate", "new"} {
+		t.Run(mode, func(t *testing.T) {
+			d := NewCDPDriver("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
+			ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+			defer cancel()
+			if mode != "new" {
+				if err := d.Start(); err != nil {
+					t.Fatal(err)
+				}
+				d.Stop()
+			}
+			var prompts []string
+			r := d.connect(ctx, site.URL+"/", false, mode == "existing", func(ctx context.Context, p, panel *rod.Page, home, step string) string {
+				prompts = append(prompts, step)
+				id := "done"
+				if mode == "new" {
+					id = "cancel"
+				}
+				if step == "existing" {
+					switch mode {
+					case "recent":
+						id = "recent"
+					case "need":
+						id = "need"
+					}
+				}
+				method := clickGuide(t, ctx, cancel, p, panel, home, step, id)
+				// A late login gate between the click and the final read must win.
+				if mode == "gate" {
+					if err := p.SetDocumentContent("<body><input type=password></body>"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return method
+			})
+			wantSteps, wantCode := "existing", ""
+			switch mode {
+			case "new":
+				wantSteps, wantCode = "login", "cancelled"
+			case "gate":
+				wantCode = "login_required"
+			case "need", "recent":
+				wantSteps = "existing,review"
+			}
+			if strings.Join(prompts, ",") != wantSteps || r.Code != wantCode || d.Browser != nil {
+				t.Fatal(prompts, r)
+			}
+			if wantCode == "" {
+				want := "manual"
+				if mode == "existing" {
+					want = "existing"
+				}
+				if r.Data["login_method"] != want || r.Data["verification"] != "user_confirmed" || (r.Data["review_wait_ms"] == int64(0)) != (mode == "existing") {
+					t.Fatal(r)
 				}
 			}
 		})
@@ -193,7 +272,7 @@ func TestConnectPrivateNavigation(t *testing.T) {
 	d := NewCDPDriver("demo", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	result := d.connect(ctx, home, false, false, func(context.Context, *rod.Page, *rod.Page, string, bool) string { return "unexpected_prompt" })
+	result := d.connect(ctx, home, false, false, func(context.Context, *rod.Page, *rod.Page, string, string) string { return "unexpected_prompt" })
 	if result.Data["verification"] != "account_navigation" || result.Data["wait_ms"] != int64(0) {
 		t.Fatal(result)
 	}
@@ -257,7 +336,7 @@ func TestConnectRegistered(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	prompts := 0
-	confirm := func(context.Context, *rod.Page, *rod.Page, string, bool) string { prompts++; return "cancelled" }
+	confirm := func(context.Context, *rod.Page, *rod.Page, string, string) string { prompts++; return "cancelled" }
 	r := d.connect(ctx, site.URL+"/", false, true, confirm)
 	if r.Data["silent"] != true || r.Data["verification"] != "account_navigation" || r.Data["wait_ms"] != int64(0) || visits.Load() != 1 || prompts != 0 || d.Browser != nil {
 		t.Fatal(r, visits.Load(), prompts)

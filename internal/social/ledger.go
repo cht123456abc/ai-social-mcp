@@ -163,11 +163,19 @@ func (l *ledger) record(platform, op, source string, r Result, ms int64) {
 	var timing any
 	if op == "connect" {
 		// Do not persist the result, page content, origin, or account metadata.
-		fields := map[string]int64{}
+		fields := map[string]any{}
 		for _, key := range []string{"open_ms", "login_wait_ms", "verify_ms", "review_wait_ms", "wait_ms", "active_ms"} {
 			if n, ok := r.Data[key].(int64); ok {
 				fields[key] = n
 			}
+		}
+		switch method, _ := r.Data["login_method"].(string); method {
+		case "silent", "existing", "auto", "manual":
+			fields["login_method"] = method
+		}
+		switch proof, _ := r.Data["verification"].(string); proof {
+		case "logout_control", "account_navigation", "user_confirmed":
+			fields["verification"] = proof
 		}
 		b, _ := json.Marshal(fields)
 		timing = string(b)

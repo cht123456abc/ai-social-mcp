@@ -5,6 +5,8 @@ import (
 	_ "embed"
 	"html"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -51,12 +53,15 @@ var connectHTML string
 
 // Keep the controls outside the website. Use the guide's own screen data,
 // including the available work area on displays with a nonzero origin.
-func openGuide(site *rod.Page, home, step string) (*rod.Page, error) {
+func openGuide(site *rod.Page, platform, home, step string) (*rod.Page, error) {
 	panel, err := site.Browser().Context(site.GetContext()).Page(proto.TargetCreateTarget{NewWindow: true})
 	if err != nil {
 		return nil, err
 	}
-	if err := showGuide(panel, home, step); err != nil {
+	content := strings.NewReplacer("{{until}}", strconv.FormatInt(deadlineMillis(site.GetContext()), 10),
+		"{{platform}}", html.EscapeString(strings.ReplaceAll(platform, "_", " ")), "{{step}}", step,
+		"{{home}}", html.EscapeString(strings.TrimSuffix(strings.TrimPrefix(home, "https://"), "/"))).Replace(connectHTML)
+	if err := panel.SetDocumentContent(content); err != nil {
 		return nil, err
 	}
 	screen, err := panel.Eval(`()=>[screen.availLeft,screen.availTop,screen.availWidth,screen.availHeight]`)
@@ -78,14 +83,20 @@ func openGuide(site *rod.Page, home, step string) (*rod.Page, error) {
 	return panel, nil
 }
 
-func showGuide(panel *rod.Page, home, step string) error {
-	host := strings.TrimSuffix(strings.TrimPrefix(home, "https://"), "/")
-	var until int64
-	if deadline, ok := panel.GetContext().Deadline(); ok {
-		until = deadline.UnixMilli()
+func deadlineMillis(ctx context.Context) int64 {
+	if deadline, ok := ctx.Deadline(); ok {
+		return deadline.UnixMilli()
 	}
-	content := strings.NewReplacer("{{until}}", strconv.FormatInt(until, 10), "{{step}}", step, "{{home}}", html.EscapeString(host)).Replace(connectHTML)
-	return panel.SetDocumentContent(content)
+	return 0
+}
+
+func showGuide(panel *rod.Page, step string) bool {
+	v, err := panel.Timeout(time.Second).Eval(`step=> {
+		if(location.href!=="about:blank" || typeof render!=="function") return false
+		render(step)
+		return true
+	}`, step)
+	return err == nil && v.Value.Bool()
 }
 
 // Retry only transient reads, never a user's decision or a changed guide URL.
@@ -104,8 +115,9 @@ func readGuide(ctx context.Context, read func(context.Context) (string, string))
 	}
 }
 
-func confirmLogin(ctx context.Context, site, panel *rod.Page, home string, verify bool) string {
+func confirmLogin(ctx context.Context, site, panel *rod.Page, home, step string) string {
 	previous := ""
+	verify := step == "review"
 	reviewPending := verify
 	for ctx.Err() == nil {
 		choice, problem := readGuide(ctx, func(poll context.Context) (string, string) {
@@ -137,7 +149,7 @@ func confirmLogin(ctx context.Context, site, panel *rod.Page, home string, verif
 			return problem
 		}
 		if reviewPending {
-			if showGuide(panel, home, "review") != nil {
+			if !showGuide(panel, "review") {
 				return "guide_render_failed"
 			}
 			_, _ = panel.Activate()
@@ -148,7 +160,14 @@ func confirmLogin(ctx context.Context, site, panel *rod.Page, home string, verif
 		case "navigated":
 			return "guide_navigated"
 		case "done":
-			return ""
+			if step == "existing" {
+				return "existing"
+			}
+			return "manual"
+		case "recent":
+			if step == "existing" {
+				return "manual"
+			}
 		case "cancel":
 			if verify {
 				return "unconfirmed"
@@ -157,8 +176,14 @@ func confirmLogin(ctx context.Context, site, panel *rod.Page, home string, verif
 		}
 		if !verify {
 			code := loginEvidence(site, home)
+			if step == "existing" && (choice == "need" || loginGate(code)) {
+				step = "login"
+				if !showGuide(panel, step) {
+					return "guide_render_failed"
+				}
+			}
 			if automaticLogin(code) && code == previous {
-				return ""
+				return "auto"
 			}
 			previous = code
 		}
@@ -188,7 +213,7 @@ func loginEvidence(p *rod.Page, home string) string {
 	raw, err := MainFrameURL(p)
 	u, parseErr := url.Parse(raw)
 	if err != nil || parseErr != nil || !sameHome(u, home) {
-		return "unconfirmed"
+		return "unavailable"
 	}
 	if code := ClassifyPath(u.EscapedPath()); code != "" {
 		return code
@@ -205,7 +230,7 @@ func loginEvidence(p *rod.Page, home string) string {
   for (const e of controls) {
     if (!visible(e)) continue
     const name=label(e)
-    if (guest.test(name)) return 'unconfirmed'
+    if (guest.test(name)) return 'guest'
     if (e.matches(':disabled,[aria-disabled=true]') || e.closest('article,[role=article]')) continue
     const local=e.origin===location.origin
     if (e.matches('a[href]') && !local) continue
@@ -227,9 +252,13 @@ func loginEvidence(p *rod.Page, home string) string {
   return profile && inbox && compose ? 'account_navigation' : 'unconfirmed'
  }`)
 	if err != nil {
-		return "unconfirmed"
+		return "unavailable"
 	}
 	return v.Value.Str()
+}
+
+func loginGate(code string) bool {
+	return code == RouteLogin || code == RouteVerification || code == "guest"
 }
 
 func automaticLogin(code string) bool {
@@ -243,7 +272,7 @@ func (d *CDPDriver) Connect(ctx context.Context, home string, registered bool) s
 	return d.connect(ctx, home, true, registered, confirmLogin)
 }
 
-func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered bool, confirm func(context.Context, *rod.Page, *rod.Page, string, bool) string) (out social.Result) {
+func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered bool, confirm func(context.Context, *rod.Page, *rod.Page, string, string) string) (out social.Result) {
 	if !d.mu.TryLock() {
 		return social.Fail("busy", "connect", "浏览器正在使用。")
 	}
@@ -265,6 +294,10 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered
 		}
 		out.Data = metrics
 	}()
+	// Prior Chrome state only permits asking about the opening screen.
+	// It is never sufficient to verify login.
+	_, statErr := os.Stat(filepath.Join(d.Root, d.Profile, "Local State"))
+	history := statErr == nil
 	// Only a previously verified registration can start with a silent check.
 	// A fresh Chrome process must still show current, same-site login evidence.
 	for _, phase := range []string{"check", "login", "reopen"} {
@@ -282,7 +315,7 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered
 		var panel *rod.Page
 		if verify {
 			var err error
-			panel, err = openGuide(p, home, "checking")
+			panel, err = openGuide(p, d.platform, home, "checking")
 			if err != nil {
 				return social.Fail("browser_unavailable", "reopen", "无法打开登录引导窗口。")
 			}
@@ -299,16 +332,19 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered
 		_ = p.Timeout(4 * time.Second).WaitLoad()
 		_ = Sleep(ctx, 450*time.Millisecond)
 		code := loginEvidence(p, home)
-		if code == "unconfirmed" || (verify && !automaticLogin(code)) {
+		history = history && !loginGate(code)
+		if code == "unconfirmed" || code == "unavailable" || code == "guest" || (verify && !automaticLogin(code)) {
 			// Allow one bounded wait for delayed navigation controls.
 			_ = Sleep(ctx, 750*time.Millisecond)
 			code = loginEvidence(p, home)
 		}
 		if check {
+			history = history && !loginGate(code)
 			// Avoid accepting a stale navigation bar during hydration.
 			if automaticLogin(code) && Sleep(ctx, 300*time.Millisecond) == nil && loginEvidence(p, home) == code {
 				metrics["verification"] = code
 				metrics["silent"] = true
+				metrics["login_method"] = "silent"
 				break
 			}
 			d.Stop()
@@ -319,25 +355,31 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered
 			return social.Fail(code, "reopen", "重启后仍需登录或验证。")
 		}
 		if !automaticLogin(code) {
+			step := "review"
 			if !verify {
+				step = "login"
+				if history && code == "unconfirmed" {
+					step = "existing"
+				}
 				var err error
-				panel, err = openGuide(p, home, "login")
+				panel, err = openGuide(p, d.platform, home, step)
 				if err != nil {
 					return social.Fail("browser_unavailable", "connect", "无法打开登录引导窗口。")
 				}
 			}
 			before := time.Now()
-			problem := confirm(ctx, p, panel, home, verify)
+			method := confirm(ctx, p, panel, home, step)
 			if verify {
 				reviewWait = time.Since(before)
 			} else {
 				loginWait = time.Since(before)
 			}
-			if problem != "" {
-				stage := "login"
-				if verify {
-					stage = "review"
+			switch method {
+			case "manual", "existing", "auto":
+				if !verify {
+					metrics["login_method"] = method
 				}
+			default:
 				advice := map[string]string{
 					"cancelled":           "你已取消接入。",
 					"unconfirmed":         "未能确认重新打开后仍已登录。",
@@ -348,27 +390,40 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered
 					"guide_read_failed":   "无法读取引导窗口的确认结果。",
 					"call_cancelled":      "接入调用已中断。",
 				}
-				return social.Fail(problem, stage, advice[problem])
+				return social.Fail(method, step, advice[method])
+			}
+			if method == "existing" && step == "existing" {
+				restart = time.Now()
+				verify = true
 			}
 			if verify {
+				// Re-read the current site after a trusted click. No acceptance
+				// on a different origin, a failed read, or an explicit login gate.
 				code = loginEvidence(p, home)
-				if code == RouteLogin || code == RouteVerification {
-					return social.Fail(code, "reopen", "仍需登录或验证。")
+				if code == "guest" {
+					code = RouteLogin
 				}
-				raw, err := MainFrameURL(p)
-				u, parseErr := url.Parse(raw)
-				if err != nil || parseErr != nil || !sameHome(u, home) {
-					return social.Fail("unconfirmed", "reopen", "未返回已登记的官网。")
+				if code == RouteLogin || code == RouteVerification {
+					return social.Fail(code, step, "官网仍需登录或验证。")
+				}
+				if code != "unconfirmed" && !automaticLogin(code) {
+					return social.Fail("unconfirmed", step, "无法确认官网当前的登录状态。")
 				}
 				metrics["verification"] = "user_confirmed"
 			}
 		} else if verify {
 			metrics["verification"] = code
+		} else {
+			metrics["login_method"] = "auto"
 		}
-		if !verify {
-			restart = time.Now()
-			d.Stop()
+		if verify {
+			if headed && showGuide(panel, "success") {
+				_ = Sleep(ctx, 850*time.Millisecond)
+			}
+			break
 		}
+		restart = time.Now()
+		d.Stop()
 	}
 	metrics["login"] = "verified"
 	return social.Success()

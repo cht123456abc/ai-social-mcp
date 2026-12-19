@@ -2,59 +2,67 @@
 <html lang="zh-CN"><meta charset="utf-8">
 <title>AI Social · {{home}}</title>
 <style>
-:root{color-scheme:light dark;font:15px/1.55 system-ui,sans-serif;--accent:light-dark(#086953,#75e3c2);--muted:light-dark(#475954,#b7c9c4)}
-body{margin:0;color:light-dark(#142c26,#eefaf7);background:light-dark(#f6faf9,#10201d)}
-main{max-width:26rem;margin:auto;padding:clamp(16px,6vw,30px)}
-header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
-header{font-size:14px;font-weight:650;color:var(--accent)}
-span{color:var(--muted);font-size:13px}
-time{font-variant-numeric:tabular-nums;color:var(--muted)}
-meter{width:100%;height:6px;margin:10px 0 20px;appearance:none;display:block}
-meter::-webkit-meter-bar{background:#89999133;border:none}
-meter::-webkit-meter-optimum-value{background:var(--accent);border-radius:6px}
-strong{overflow-wrap:anywhere;color:var(--accent)}
-h1{font-size:23px;line-height:1.3;margin:6px 0 10px}
+:root{color-scheme:light dark;font:15px/1.55 system-ui,sans-serif;--accent:light-dark(#096953,#79e3c1);--muted:light-dark(#52645e,#b7c9c4);--line:#819b912f}
+body{margin:0;color:light-dark(#142c26,#eefaf7);background:light-dark(#f8fbfa,#10201d)}
+main{max-width:28rem;margin:auto;padding:22px 28px}
+header,section,footer{display:flex;align-items:center;gap:10px}
+header{font-size:14px;font-weight:650;color:var(--accent);justify-content:space-between}
+time,small{color:var(--muted);font-weight:400;font-size:13px;font-variant-numeric:tabular-nums}
+time.urgent{color:light-dark(#b24314,#ffb481);font-weight:650}
+section{border-top:1px solid var(--line);padding-top:18px;margin:13px 0;flex-wrap:wrap;overflow-wrap:anywhere}
+strong{text-transform:capitalize}
+i{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--accent);color:light-dark(white,#10201d);font:700 13px system-ui}
+[data-step=login] i,[data-step=checking] i{background:none;width:13px;height:13px;border:2px solid var(--line);border-top-color:var(--accent)}
+@media(prefers-reduced-motion:no-preference){i:empty{animation:spin 1s linear infinite}}
+@keyframes spin{to{transform:rotate(360deg)}}
+h1{font-size:23px;line-height:1.35;margin:0 0 8px}
 p{white-space:pre-line;margin:0;color:var(--muted)}
-footer{margin-top:24px}
-button{font:inherit;font-weight:600;color:inherit;border:none;border-radius:10px;cursor:pointer;padding:11px;background:transparent}
-button:hover{background:#85999120}
+footer{margin-top:22px}
+button{font:inherit;font-size:14px;font-weight:600;color:inherit;border:none;border-radius:10px;cursor:pointer;padding:11px 14px;background:var(--line)}
+button:hover{filter:brightness(.92)}
+#cancel,#recent{background:transparent;font-weight:400;color:var(--muted);padding-inline:4px;margin-right:auto}
+#recent{color:var(--accent);text-decoration:underline;text-underline-offset:3px;padding:0}
+#cancel:hover{text-decoration:underline}
 #done{flex:1;background:var(--accent);color:light-dark(white,#10201d)}
-#done:hover{filter:brightness(1.1)}
-body[data-step=checking] footer{display:none}
+[data-step=existing] #done{flex:none}
+[data-step=success] footer,[data-step=success] time,[data-step=checking] footer{display:none}
 </style>
-<body data-step="{{step}}">
+<body>
 <main>
-<header>AI Social <span></span><time></time></header>
-<meter max="2" aria-label="接入进度"></meter>
-<strong>{{home}}</strong>
-<h1></h1><p></p>
-<footer><button id="cancel"></button><button id="done"></button></footer>
+<header>AI Social <time></time></header>
+<section><i aria-hidden="true"></i><strong>{{platform}}</strong><small>{{home}}</small></section>
+<div aria-live="polite"><h1></h1><p></p><button id="recent" hidden>我刚刚登录，重新检查</button></div>
+<footer><button id="cancel"></button><button id="need">需要登录</button><button id="done"></button></footer>
 </main>
 <script>
-{
-const step=document.body.dataset.step
-const n=step==='login'?1:2
-const [title,message,back,next]={
- login:['请在官网窗口登录','登录后，官网会自动重开以检查登录状态。\n若没有反应，请点「我已登录」。','取消接入','我已登录'],
- checking:['正在检查登录状态…','官网正在重新打开，请稍候。','',''],
- review:['还能看到自己的账号吗？','请查看重新打开的官网。\n若需再次登录或不确定，请选「无法确认」。','无法确认','仍已登录']
-}[step]
 const el=s=>document.querySelector(s)
-el('span').textContent='第 '+n+' 步 / 共 2 步'
-el('meter').value=n
+function render(step){
+ const [title,message,next]={
+  existing:['打开官网时，你已登录吗？','一打开就能看到自己的账号，请选「打开时已登录」。','打开时已登录'],
+  login:['请在官网窗口登录','登录后会自动继续。\n若没有反应，请点「我已登录」。','我已登录'],
+  checking:['正在检查登录状态','正在重新打开官网，请稍候。'],
+  review:['还能看到自己的账号吗？','请查看重新打开的官网。\n若需再次登录或不确定，请选「无法确认」。','仍已登录'],
+  success:['登录已确认','此窗口将自动关闭。']
+ }[step]
+ document.body.dataset.step=step
+ delete document.body.dataset.choice
+ el('i').textContent=step==='success'?'✓':next && step!=='login'?'?':''
+ el('h1').textContent=title
+ el('p').textContent=message
+ el('#recent').hidden=el('#need').hidden=step!=='existing'
+ el('#cancel').textContent=step==='review'?'无法确认':'取消连接'
+ el('#done').textContent=next||''
+}
+render('{{step}}')
 const until={{until}}, clock=el('time')
 function tick(){
  const left=Math.max(0,Math.ceil((until-Date.now())/1000))
  clock.textContent='剩余 '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
+ clock.classList.toggle('urgent',left<=30)
  if(left && clock.isConnected) setTimeout(tick,1000)
 }
 if(until) tick()
-el('h1').textContent=title
-el('p').textContent=message
-el('#cancel').textContent=back
-el('#done').textContent=next
 for (const b of document.querySelectorAll("button")) b.onclick = e => {
  if (e.isTrusted && !document.body.dataset.choice) document.body.dataset.choice=b.id
-}
 }
 </script></body></html>
