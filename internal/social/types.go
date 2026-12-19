@@ -63,6 +63,13 @@ var BuiltinPlatforms = []PlatformMeta{
 		AllowedDomains: []string{"x.com", "twitter.com", "twimg.com", "t.co"},
 		HasWrites:      false,
 	},
+	{
+		Name:           "youtube",
+		EnvPrefix:      "AI_SOCIAL_YOUTUBE",
+		Source:         "youtube-rod",
+		VerifyHome:     "https://studio.youtube.com/",
+		AllowedDomains: []string{"youtube.com", "accounts.google.com"},
+	},
 }
 
 // Platforms lists the built-in platform identifiers derived from BuiltinPlatforms.
@@ -93,6 +100,7 @@ type Search struct {
 	Keyword  string  `json:"keyword"`
 	Filters  Filters `json:"filters,omitempty"`
 }
+
 // Video holds publication content for both video and image posts.
 // Field names and JSON tags remain stable to preserve tasks.sqlite OperationID hashes.
 type Video struct {
@@ -117,8 +125,12 @@ type Task struct {
 	ID     string             `json:"task_id"`
 }
 type Item struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	ID         string            `json:"id"`
+	Title      string            `json:"title"`
+	Published  string            `json:"published,omitempty"`
+	Visibility string            `json:"visibility,omitempty"`
+	Kind       string            `json:"kind,omitempty"`
+	Metrics    map[string]string `json:"metrics,omitempty"`
 }
 type Result struct {
 	Data           map[string]any `json:"data,omitempty"`

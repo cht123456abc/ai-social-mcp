@@ -6,9 +6,9 @@
 
 **轻量化、可自我进化、高扩展性的 AI 原生社媒 MCP 服务器**
 
-单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
+单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.14.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.15.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -16,7 +16,7 @@
 ![Tools](https://img.shields.io/badge/MCP%20tools-11-7c3aed)
 ![Safety](https://img.shields.io/badge/default-read--only-f59e0b)
 
-[English](README_EN.md) · [宗旨](VISION.md) · [路线](ROADMAP.md) · [小红书](docs/xiaohongshu.md) · [抖音](docs/douyin.md) · [微信视频号](docs/wechat_channels.md) · [B站](docs/bilibili.md) · [X](docs/x.md) · [验收记录](docs/operations.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [运营卡](.agents/skills/ai-social-ops/SKILL.md) · [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)
+[English](README_EN.md) · [宗旨](VISION.md) · [路线](ROADMAP.md) · [小红书](docs/xiaohongshu.md) · [抖音](docs/douyin.md) · [微信视频号](docs/wechat_channels.md) · [B站](docs/bilibili.md) · [X](docs/x.md) · [YouTube](docs/youtube.md) · [验收记录](docs/operations.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [运营卡](.agents/skills/ai-social-ops/SKILL.md) · [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)
 
 </div>
 
@@ -26,7 +26,7 @@
 
 **AI Social MCP** 是一个面向 AI Agent（Claude Desktop、Cursor、Cherry Studio、Antigravity 等）的**本地优先（Local-First）跨平台社媒 MCP 服务器**，旨在让 AI 用极低的上下文成本与严格的安全护栏，统一完成多平台账号管理、内容调研、数据分析与授权发布。
 
-针对传统社媒自动化工具普遍存在的**多套脚本难维护、依赖笨重、页面改版即瘫痪、写入易误发或重发**等痛点，本项目以单一 Go 二进制（~18 MB，零 Python/Node 依赖）收敛出 **11 个共享 MCP 工具**，内置**小红书、抖音、微信视频号、B站、X**五平台驱动，并通过内置受限智能浏览器 `social_browser` 支持任意新平台**零代码开箱扩展**与页面改版自愈。所有登录会话、SQLite 任务账本与素材均严格保留在用户本机，默认只读运行，不上传任何凭证或第三方云端数据。
+针对传统社媒自动化工具普遍存在的**多套脚本难维护、依赖笨重、页面改版即瘫痪、写入易误发或重发**等痛点，本项目以单一 Go 二进制（~18 MB，零 Python/Node 依赖）收敛出 **11 个共享 MCP 工具**，内置**小红书、抖音、微信视频号、B站、X、YouTube**六平台驱动，并通过内置受限智能浏览器 `social_browser` 支持任意新平台**零代码开箱扩展**与页面改版自愈。所有登录会话、SQLite 任务账本与素材均严格保留在用户本机，默认只读运行，不上传任何凭证或第三方云端数据。
 
 ---
 
@@ -46,9 +46,13 @@
 - **阶段一 · 一次调用接入**。使用 `social_connect`，只需 `platform`，首次另传 `url`。完成接入后即可使用 `social_browser`。保留 `AI_SOCIAL_EXTRA_PLATFORMS` 兼容已有配置。
 - **阶段二 · 渐进固化进确定层（开发者 / Coding Agent 按需沉淀）**：跑熟高频路径后，用 `cmd/platform-probe` 提取脱敏页面线索，创作者后台与内容主页类平台仅需约 85–135 行配置与页面脚本即可复用 `internal/creator` 引擎（支持跨域 `LoginOrigin`、自定义身份源、动态 `/{handle}` 主页路由、可选扫码与按能力渐进开放）平滑升级为完整双层驱动，不需要新增 MCP 工具（B站 `internal/platforms/bilibili`、X `internal/platforms/x` 均经此两阶段实机验证落地）。
 
+#### v2.15.0 新增 YouTube 只读查询
+
+核验频道后，调用一次 `social_posts(platform="youtube", action="list", account=账号ID)` 即可获取频道概况、普通视频、Shorts 和直播的播放量、点赞数及评论数。详见 [YouTube 查询与统计口径](docs/youtube.md)。沿用原有浏览器配置。如果曾在 `AI_SOCIAL_EXTRA_PLATFORMS` 中手动加入 `youtube`，请移除该项并重启服务。
+
 #### 接入一个新平台
 
-v2.14.0 内置五个平台，其余平台可通过 `social_connect` 接入。服务在 MCP 初始化时提供工具选择和接入指引。即使客户端忽略服务级指令，Agent 也可从 `social_connect` 的工具说明和参数定义获取接入规则。参数错误或官网冲突时，返回结果会提示如何处理。
+v2.15.0 内置六个平台，其余平台可通过 `social_connect` 接入。服务在 MCP 初始化时提供工具选择和接入指引。即使客户端忽略服务级指令，Agent 也可从 `social_connect` 的工具说明和参数定义获取接入规则。参数错误或官网冲突时，返回结果会提示如何处理。
 
 常规接入直接按工具说明操作，已知官网无需搜索，无需读卡或调用终端。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。Reddit 等通用平台后续使用 `social_browser`。
 
@@ -64,7 +68,7 @@ v2.14.0 内置五个平台，其余平台可通过 `social_connect` 接入。服
 flowchart LR
     Agent["Agent 客户端"] -->|"10 个业务工具 + social_browser (stdio)"| MCP["Go 单二进制 MCP"]
     MCP --> Guard["风控守卫 · 幂等账本 (SQLite)"]
-    Guard --> Drivers["内置平台驱动 (小红书 / 抖音 / 视频号 / B站 / X)"]
+    Guard --> Drivers["内置平台驱动 (小红书 / 抖音 / 视频号 / B站 / X / YouTube)"]
     Guard --> Extra["新平台 (connect / 环境变量)"]
     Guard --> Smart["内置极简智能层 (social_browser · 独立标签页)"]
     Drivers --> Chrome["独立 Chrome 会话 (按需启停)"]
@@ -77,29 +81,29 @@ flowchart LR
 
 ## 平台能力矩阵
 
-| 能力 | 小红书 | 抖音 | 微信视频号 | B站 | X | 新平台（探索态） | 工具入口 |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|---|
-| 渠道 / 账号 / 能力核验 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅（不启 Chrome） | `social_inspect` |
-| 登录方式 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 跨域扫码 | `social_browser` 窗口登录 | `social_browser` 截图/窗口登录 | `social_account(qr / status)` |
-| 账号主页与作品概览 | ✅（笔记/收藏/赞） | ✅ | ✅ | ✅ | ✅ | `social_browser` | `social_account(me)` |
-| 作品列表与详情（支持 `brief`） | ✅ | ✅ | ✅ | ✅（BV 号） | ✅（状态 ID） | `social_browser` | `social_posts(list / detail)` |
-| 搜索 | ✅（含筛选面板） | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | `social_browser` | `social_search` |
-| 点赞 / 收藏 / 评论 / 回复 | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_interact` |
-| 未读与通知 | ✅（`unread` / `list`） | ⚠️ 首页红点 | ⚠️ 首页红点 | ⚠️ 顶栏未读标 | ⚠️ 侧栏未读标 | `social_browser` | `social_notifications` |
-| 创作者 / 单篇数据分析 | ✅（7/30 天 + 单篇） | ✅ 单篇指标 | ✅ 单篇指标 | ✅ 单篇 7 项指标 | ✅ 单篇互动/浏览 | `social_browser` | `social_analytics` |
-| 授权发布 | ✅ 图文 / 视频 | ✅ 视频（公开/私密） | ✅ 视频（公开） | `social_browser` | `social_browser` | `social_browser` | `social_publish` |
-| 单条安全删除（重载复核） | ✅ | ✅ | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_posts(delete)` |
-| 回执查询 / 事后只读复核 | ✅ 查回执 | ✅ 查回执 + `verify` | ✅ 查回执 + `verify` | — | — | — | `social_task` |
-| 内置极简智能层（开箱零依赖） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `social_browser` |
-| 外部 CDP 借出（开发者按需） | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | `social_account(cdp / release)` |
+| 能力 | 小红书 | 抖音 | 微信视频号 | B站 | X | YouTube | 新平台（探索态） | 工具入口 |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|---|
+| 渠道 / 账号 / 能力核验 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅（不启 Chrome） | `social_inspect` |
+| 登录方式 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 会话内扫码 | ✅ 跨域扫码 | `social_browser` 窗口登录 | 独立窗口登录 | `social_browser` 截图/窗口登录 | `social_account(qr / status)` |
+| 账号主页与作品概览 | ✅（笔记/收藏/赞） | ✅ | ✅ | ✅ | ✅ | ✅ | `social_browser` | `social_account(me)` |
+| 作品列表与详情（支持 `brief`） | ✅ | ✅ | ✅ | ✅（BV 号） | ✅（状态 ID） | ✅ 含逐条指标 | `social_browser` | `social_posts(list / detail)` |
+| 搜索 | ✅（含筛选面板） | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ⚠️ 仅本人当前页 | ✅ 本频道标题 | `social_browser` | `social_search` |
+| 点赞 / 收藏 / 评论 / 回复 | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_interact` |
+| 未读与通知 | ✅（`unread` / `list`） | ⚠️ 首页红点 | ⚠️ 首页红点 | ⚠️ 顶栏未读标 | ⚠️ 侧栏未读标 | `social_browser` | `social_browser` | `social_notifications` |
+| 创作者 / 单篇数据分析 | ✅（7/30 天 + 单篇） | ✅ 单篇指标 | ✅ 单篇指标 | ✅ 单篇 7 项指标 | ✅ 单篇互动/浏览 | ✅ 28 天及单条 | `social_browser` | `social_analytics` |
+| 授权发布 | ✅ 图文 / 视频 | ✅ 视频（公开/私密） | ✅ 视频（公开） | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_publish` |
+| 单条安全删除（重载复核） | ✅ | ✅ | ✅ | `social_browser` | `social_browser` | `social_browser` | `social_browser` | `social_posts(delete)` |
+| 回执查询 / 事后只读复核 | ✅ 查回执 | ✅ 查回执 + `verify` | ✅ 查回执 + `verify` | — | — | — | — | `social_task` |
+| 内置极简智能层（开箱零依赖） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `social_browser` |
+| 外部 CDP 借出（开发者按需） | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | 需 `AI_SOCIAL_CDP=1` | `social_account(cdp / release)` |
 
-> 编辑已发布作品、低频后台设置、页面改版诊断与未覆盖新路径默认直接经内置 `social_browser` 处理，无需安装外部浏览器工具。详细参数见 [小红书](docs/xiaohongshu.md)、[抖音](docs/douyin.md)、[微信视频号](docs/wechat_channels.md)、[B站](docs/bilibili.md)、[X](docs/x.md)。
+> 编辑已发布作品、低频后台设置、页面改版诊断与未覆盖新路径默认直接经内置 `social_browser` 处理，无需安装外部浏览器工具。详细参数见 [小红书](docs/xiaohongshu.md)、[抖音](docs/douyin.md)、[微信视频号](docs/wechat_channels.md)、[B站](docs/bilibili.md)、[X](docs/x.md)、[YouTube](docs/youtube.md)。
 
 ---
 
 ## 快速开始与配置
 
-当前正式版 **v2.14.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.15.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 
@@ -130,6 +134,7 @@ flowchart LR
         "AI_SOCIAL_CHANNELS_MODE": "rod",
         "AI_SOCIAL_BILIBILI_MODE": "rod",
         "AI_SOCIAL_X_MODE": "rod",
+        "AI_SOCIAL_YOUTUBE_MODE": "rod",
         "AI_SOCIAL_EXTRA_PLATFORMS": "weibo"
       }
     }
@@ -144,12 +149,12 @@ flowchart LR
 | 环境变量 | 说明 | 默认值 |
 |---|---|---|
 | `AI_SOCIAL_DATA_DIR` | 指定运行数据目录（存放隔离 Chrome Profile、SQLite 账本与 `media/` 素材目录，支持 `~/`） | 仓库内 `bin/` 为 `.local/data`，独立二进制为 `~/.ai-social-mcp` |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X}_MODE` | 内置平台开关：未设或 `rod` 开启只读，`off` 禁用并返回 `offline`，其他值启动报错 | `rod`（只读） |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | 设为 `1` 开启对应平台确定层写入；仍须当次授权、`confirm=true` 与唯一 `key`（B站/X 写入走 `social_browser`） | 禁用 |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X}_PROFILES` | 逗号分隔的副账号 Profile 别名（如 `work,brand`），以 `<platform>:<profile>` 挂载（如 `xiaohongshu:work`），独立隔离 Chrome 目录、会话引用、风控状态与账本；支持 `AI_SOCIAL_<PREFIX>_<PROFILE>_WRITES=1`（默认只读）与 `*_CDP_URL`（额外平台同理支持 `AI_SOCIAL_<PLATFORM>_PROFILES`） | 未启用 |
+| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE}_MODE` | 内置平台开关：未设或 `rod` 开启只读，`off` 禁用并返回 `offline`，其他值启动报错 | `rod`（只读） |
+| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | 设为 `1` 开启对应平台确定层写入；仍须当次授权、`confirm=true` 与唯一 `key`（B站/X/YouTube 写入走 `social_browser`） | 禁用 |
+| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE}_PROFILES` | 逗号分隔的副账号 Profile 别名（如 `work,brand`），以 `<platform>:<profile>` 挂载（如 `xiaohongshu:work`），独立隔离 Chrome 目录、会话引用、风控状态与账本；支持 `AI_SOCIAL_<PREFIX>_<PROFILE>_WRITES=1`（默认只读）与 `*_CDP_URL`（额外平台同理支持 `AI_SOCIAL_<PLATFORM>_PROFILES`） | 未启用 |
 | `AI_SOCIAL_EXTRA_PLATFORMS` | 逗号分隔的新平台标识（小写字母/数字/下划线，≤32 字符，不可与内置重名），自动以内置智能层探索态挂载隔离会话 | 未启用 |
 | `AI_SOCIAL_CDP` | 设为 `1` 开启对外 CDP 借出（`social_account(action=cdp)`，仅监听 `127.0.0.1`）；普通用户无需开启 | 关闭 |
-| `AI_SOCIAL_<PLATFORM>_CDP_URL` | 反向附着外部常驻 Chrome（支持内置 `XHS`/`DOUYIN`/`CHANNELS`/`BILIBILI`/`X` 及额外平台大写名，仅允许回环 `http`/`ws`） | 未启用 |
+| `AI_SOCIAL_<PLATFORM>_CDP_URL` | 反向附着外部常驻 Chrome（支持内置 `XHS`/`DOUYIN`/`CHANNELS`/`BILIBILI`/`X`/`YOUTUBE` 及额外平台大写名，仅允许回环 `http`/`ws`） | 未启用 |
 | `AI_SOCIAL_TZ` | 事后复核与无偏移时间戳的默认时区（IANA 时区名如 `Asia/Shanghai`/`UTC`/`America/New_York`、`Local` 或 `+08:00`；带显式偏移的 RFC3339 自动按自身偏移解析） | `CST (+08:00)` |
 | `AI_SOCIAL_FULL_TEXT` | 设为 `1` 时在文本内容中输出完整 JSON 并保留 `image` Data URI，兼容仅读文本或依赖完整输出模式的客户端 | 关闭（仅摘要，图片仅附带 `ImageContent`） |
 | `AI_SOCIAL_CHROME` | 指定本机 Chrome 可执行文件路径 | 自动探测（macOS / Linux / Windows） |
@@ -164,7 +169,7 @@ flowchart LR
 
 ### 内置极简智能层（`social_browser`）、新平台接入与开发者 CDP 开关
 - **内置智能层（默认开箱可用）**：调用 `social_browser(platform, action=...)` 在该平台隔离 Chrome 中自动管理**独立临时标签页**（不污染确定层主标签页），支持 `open`（可选 `headed=true`）、`snapshot`（去噪文本与编号 `[e1..eN]` 控件列表，支持同源 `iframe`，密码自动脱敏）、`screenshot`（会话内展示 JPEG 截图）、`act`（`click`/`type`/`press`/`scroll`/`select`/`upload`，走拟人化节奏）、`wait`、`close`。
-- **内置安全边界**：不开放任意 JS `eval`；内置五平台强制官方域名白名单，额外新平台禁止 `file://`、凭据与私网/回环 SSRF（跳转后亦二次核验）；`upload` 强制 `confirm=true` 且限定 `<data_dir>/media` 合法普通文件；任何会修改、发布或删除平台内容的交互前仍须取得用户当次明确授权。
+- **内置安全边界**：不开放任意 JS `eval`；内置六平台强制官方域名白名单，额外新平台禁止 `file://`、凭据与私网/回环 SSRF（跳转后亦二次核验）；`upload` 强制 `confirm=true` 且限定 `<data_dir>/media` 合法普通文件；任何会修改、发布或删除平台内容的交互前仍须取得用户当次明确授权。
 - **开发者外接 CDP（一键开关，默认关闭）**：日常运营与常规改版排查无需开启；仅在需要运行 `cmd/platform-probe` 或外接 Chrome DevTools / Playwright 深度抓包调试时，设置 `AI_SOCIAL_CDP=1` 开启 `social_account(platform, action="cdp")`（仅监听 `127.0.0.1`，默认租约 15 分钟，`platform-probe` 自动注入该开关）。
 - **自我进化闭环**：通过 `social_browser` 或 `platform-probe` 跑通新功能路径、定位页面改版或摸清新平台页面结构后，整理脱敏页面线索，按 [维护卡](.agents/skills/ai-social-maintenance/SKILL.md) 沉淀进对应驱动或基于 `internal/creator` 新建平台适配器，并补充离线回归测试。
 
@@ -192,6 +197,7 @@ internal/
     ├── douyin/              # 抖音站点契约与页面脚本
     ├── wechat_channels/     # 微信视频号站点契约与页面脚本
     ├── bilibili/            # B站站点契约与页面脚本（复用 creator 引擎）
+    ├── youtube/             # YouTube Studio 频道与逐条视频指标
     └── x/                   # X 站点契约与页面脚本（复用 creator 引擎）
 ```
 
@@ -222,7 +228,7 @@ go run ./cmd/platform-probe verify -platform bilibili -extra weibo
 | 账号、去重、异常恢复 | `internal/social`、`internal/app`：`TestDeleteGuard` / `TestConcurrentDedup` |
 | 浏览器会话、内置智能层与 CDP 开关 | `internal/browser`：`TestValidateSmartURL`、`TestSmartBrowserOfflineWorkflow`、`TestCDPDriverLifecycle`、`TestSessionCDPHandoffAndExternalAttach` |
 | 小红书页面 | `internal/platforms/xiaohongshu`：`TestRodOffline`、`TestRodOfflineCreator`、`TestDeleteNote`、`TestNoteCardHoverDelete` |
-| 抖音、视频号、B站、X 页面 | `internal/creator`：`TestLocalWorkflow`、`TestBilibiliWorkflow`、`TestXWorkflow` |
+| 抖音、视频号、B站、X、YouTube 页面 | `internal/creator`：`TestLocalWorkflow`、`TestBilibiliWorkflow`、`TestXWorkflow`、`TestYouTubeWorkflow` |
 | 跨层或并发改动 | 按需执行 `go vet ./...`、`go test -race ./...` |
 
 ---

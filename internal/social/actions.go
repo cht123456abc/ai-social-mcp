@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const Version = "2.14.0"
+const Version = "2.15.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -338,6 +338,13 @@ func (c *Command) validateAction(bad Result) Result {
 			c.Limit = 20
 		}
 	case "get_creator_stats":
+		if base, _, _ := strings.Cut(c.Platform, ":"); base == "youtube" {
+			if c.Days != 0 && c.Days != 28 {
+				return bad
+			}
+			c.Days = 28
+			break
+		}
 		if c.Days == 0 {
 			c.Days = 7
 		}

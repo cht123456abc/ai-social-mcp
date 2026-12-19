@@ -2,9 +2,9 @@
 package creator
 
 import (
+	"context"
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
-	"context"
 	"github.com/go-rod/rod"
 	"os"
 	"slices"
@@ -13,6 +13,8 @@ import (
 )
 
 type Site struct {
+	// ReadChannel handles creator dashboards with multiple paginated content tabs.
+	ReadChannel                                                      func(page *rod.Page, origin, handle string, c social.Command) social.Result
 	Platform, Origin, LoginOrigin, Home, List, Upload                string
 	ProfileSelector, HandlePattern, NameSelector, QRSelector, QRText string
 	QRSwitchSelector, UploadEntryButton, LoginAdvice                 string
@@ -46,12 +48,14 @@ func durationOr(v, fallback time.Duration) time.Duration {
 	return fallback
 }
 
-func (d *Driver) fillWindow() time.Duration      { return durationOr(d.fillTimeout, 20*time.Second) }
-func (d *Driver) configureWindow() time.Duration { return durationOr(d.configureTimeout, 75*time.Second) }
-func (d *Driver) submitWindow() time.Duration    { return durationOr(d.submitTimeout, 25*time.Second) }
-func (d *Driver) receiptWindow() time.Duration   { return durationOr(d.receiptTimeout, 60*time.Second) }
-func (d *Driver) receiptStep() time.Duration     { return durationOr(d.receiptInterval, 2*time.Second) }
-func (d *Driver) pollStep() time.Duration        { return durationOr(d.pollInterval, 500*time.Millisecond) }
+func (d *Driver) fillWindow() time.Duration { return durationOr(d.fillTimeout, 20*time.Second) }
+func (d *Driver) configureWindow() time.Duration {
+	return durationOr(d.configureTimeout, 75*time.Second)
+}
+func (d *Driver) submitWindow() time.Duration  { return durationOr(d.submitTimeout, 25*time.Second) }
+func (d *Driver) receiptWindow() time.Duration { return durationOr(d.receiptTimeout, 60*time.Second) }
+func (d *Driver) receiptStep() time.Duration   { return durationOr(d.receiptInterval, 2*time.Second) }
+func (d *Driver) pollStep() time.Duration      { return durationOr(d.pollInterval, 500*time.Millisecond) }
 
 func New(site Site, root, chrome string, writes bool) *Driver {
 	s := browser.New(root, site.Platform+"-profile", chrome)
@@ -100,6 +104,9 @@ func (d *Driver) supportedActions() []string {
 		"check_login_status", "release_session", "browser_cdp",
 		"get_my_profile", "list_feeds", "get_feed_detail", "search_feeds", "get_note_stats",
 	}, social.BrowserOps()...)
+	if d.ReadChannel != nil {
+		actions = append(actions, "get_creator_stats")
+	}
 	if d.QRSelector != "" {
 		actions = append(actions, "get_login_qrcode")
 	}
@@ -237,7 +244,7 @@ func (d *Driver) readIdentity(ctx context.Context, page *rod.Page) social.Result
 }
 
 func unsupportedArgs(c social.Command) bool {
-	if c.User != "" || c.Tab != "" || c.Days != 0 || c.Filters != (social.Filters{}) {
+	if c.User != "" || c.Tab != "" || (c.Days != 0 && c.Op != "get_creator_stats") || c.Filters != (social.Filters{}) {
 		return true
 	}
 	if c.Feed != "" && c.Op != "get_feed_detail" && c.Op != "get_note_stats" && c.Op != "delete_post" {
@@ -296,7 +303,11 @@ func (d *Driver) Perform(ctx context.Context, c social.Command) social.Result {
 			time.Sleep(250 * time.Millisecond)
 		}
 		return social.PageError()
-	case "list_feeds", "get_feed_detail", "search_feeds", "get_note_stats":
+	case "list_feeds", "get_feed_detail", "search_feeds", "get_note_stats", "get_creator_stats":
+		if d.ReadChannel != nil {
+			handle, _ := d.status.Data["handle"].(string)
+			return d.ReadChannel(d.Page.Context(ctx), d.Origin, handle, c)
+		}
 		return d.posts(ctx, c)
 	case "delete_post":
 		listPath := d.resolveListPath()

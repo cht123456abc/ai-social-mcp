@@ -360,6 +360,7 @@ func TestBilibiliWorkflow(t *testing.T) {
 }
 
 type readOnlyContract struct {
+	CheckChannel    func(*testing.T, context.Context, *social.Service, social.Result)
 	Site            creator.Site
 	State           *atomic.Int32 // 0=logged_out, 1=verify, 2=empty, 3=populated
 	UnreadCount     *atomic.Int32
@@ -466,14 +467,19 @@ func runReadOnlySiteContract(t *testing.T, cfg readOnlyContract) {
 			t.Fatalf("%s metric %s=%q want %q (all=%+v)", platform, k, metrics[k], want, metrics)
 		}
 	}
-	unread := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_unread_count"})
-	if unread.Code != "" || unread.Data["has_indicator"] != true {
-		t.Fatalf("%s expected unread true, got %+v", platform, unread)
+	if cfg.CheckChannel != nil {
+		cfg.CheckChannel(t, ctx, s, lst)
 	}
-	cfg.UnreadCount.Store(0)
-	unread = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_unread_count"})
-	if unread.Code != "" || unread.Data["has_indicator"] != false {
-		t.Fatalf("%s expected unread false, got %+v", platform, unread)
+	if cfg.UnreadCount != nil {
+		unread := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_unread_count"})
+		if unread.Code != "" || unread.Data["has_indicator"] != true {
+			t.Fatalf("%s expected unread true, got %+v", platform, unread)
+		}
+		cfg.UnreadCount.Store(0)
+		unread = s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: platform, Account: ins.Account}, Op: "get_unread_count"})
+		if unread.Code != "" || unread.Data["has_indicator"] != false {
+			t.Fatalf("%s expected unread false, got %+v", platform, unread)
+		}
 	}
 
 	// 5. Write operations cleanly return unsupported

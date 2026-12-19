@@ -15,6 +15,7 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/xiaohongshu"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/youtube"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -26,6 +27,7 @@ var platformOpeners = map[string]func(root, chrome string, writes bool) social.D
 	"wechat_channels": wechat_channels.New,
 	"bilibili":        bilibili.New,
 	"x":               x.New,
+	"youtube":         youtube.New,
 }
 
 // modeEnabled validates *_MODE uniformly across platforms: "" and "rod" enable
