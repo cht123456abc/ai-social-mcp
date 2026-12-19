@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
@@ -83,10 +84,31 @@ func server(s *social.Service) *mcp.Server {
 	})
 	register(srv, "social_task", "查回执。unknown 禁重发，抖音/视频号可传 verify 只读复核。", s.CheckTask)
 	registerActions(srv, s)
+	// Enrich the client's normal discovery response, without an extra agent
+	// call or a mutable copy of the registry. SDK tool pointers are shared.
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			res, err := next(ctx, method, req)
+			if list, ok := res.(*mcp.ListToolsResult); ok && err == nil {
+				for i, tool := range list.Tools {
+					if tool.Name != "social_account" {
+						continue
+					}
+					names := slices.DeleteFunc(s.ConnectedPlatforms(ctx), func(name string) bool { return !validExtraPlatform(name) })
+					if len(names) > 0 {
+						copyTool := *tool
+						copyTool.Description = "已登记（仅传 platform/action，免查官网） " + strings.Join(names, ",") + "。" + tool.Description
+						list.Tools[i] = &copyTool
+					}
+				}
+			}
+			return res, err
+		}
+	})
 	return srv
 }
 func registerActions(srv *mcp.Server, s *social.Service) {
-	register(srv, "social_account", "新平台只调用一次 connect(platform,url=官方 HTTPS 首页)，已有登录自动检查，需确认时看接入标签。重启复验成功返回 ok login=verified。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
+	register(srv, "social_account", "接入只调用一次 connect(platform)，已登记不传 url、不搜索，首次加 url=官方 HTTPS 首页。已有登录静默复验，成功返回 ok login=verified。release 仅传 platform/action 关浏览器留资料；status/qr（会话内直接展示二维码，不弹窗）/me（小红书支持 tab=note/fav/liked）；cdp（可选 headed）默认关闭，需设 AI_SOCIAL_CDP=1 才对外借出。", func(ctx context.Context, v social.AccountArgs) social.Result {
 		if v.Action == "connect" {
 			home, ok := browser.ConnectHome(v.URL)
 			if !ok || !validExtraPlatform(v.Platform) || isBuiltinPlatform(v.Platform) || v.Tab != "" || v.Headed || v.Account != "" || v.Key != "" || v.Confirm {

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -76,7 +77,7 @@ func TestConnectBrowser(t *testing.T) {
 			calls := 0
 			var pids []int
 
-			result := d.connect(ctx, site.URL+"/", false, func(ctx context.Context, p *rod.Page, home string, verify bool) string {
+			result := d.connect(ctx, site.URL+"/", false, false, func(ctx context.Context, p *rod.Page, home string, verify bool) string {
 				calls++
 				pids = append(pids, d.launcher.PID())
 				if !verify {
@@ -131,11 +132,11 @@ func TestConnectBrowser(t *testing.T) {
 			}
 			t.Log(result.Data)
 			if tc.mode == "yes" {
-				reused := d.connect(ctx, site.URL+"/", false, func(context.Context, *rod.Page, string, bool) string {
+				reused := d.connect(ctx, site.URL+"/", true, true, func(context.Context, *rod.Page, string, bool) string {
 					t.Error("unexpected prompt for existing login")
 					return "cancelled"
 				})
-				if reused.Data["verification"] != "logout_control" || reused.Data["wait_ms"] != int64(0) || d.Browser != nil {
+				if reused.Data["silent"] != true || reused.Data["verification"] != "logout_control" || reused.Data["wait_ms"] != int64(0) || d.Browser != nil {
 					t.Fatal(reused)
 				}
 			}
@@ -155,7 +156,7 @@ func TestConnectPrivateNavigation(t *testing.T) {
 	d := NewCDPDriver("demo", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	result := d.connect(ctx, home, false, func(context.Context, *rod.Page, string, bool) string { return "unexpected_prompt" })
+	result := d.connect(ctx, home, false, false, func(context.Context, *rod.Page, string, bool) string { return "unexpected_prompt" })
 	if result.Data["verification"] != "account_navigation" || result.Data["wait_ms"] != int64(0) {
 		t.Fatal(result)
 	}
@@ -183,5 +184,40 @@ func TestConnectPrivateNavigation(t *testing.T) {
 		if code := loginEvidence(p, home); automaticLogin(code) {
 			t.Errorf("false positive %s on %s", code, markup)
 		}
+	}
+}
+
+// Sanitized controls from a sidebar with no nav element or visible logout.
+// A saved registration only permits a check, never an unconditional success.
+func TestConnectRegistered(t *testing.T) {
+	const sidebar = `<a href="/messages/">消息</a><a href="/activity">动态</a><a href="/@demo">主页</a><div role="button" aria-label="新建串文">+</div>`
+	var visits atomic.Int32
+	var signedOut atomic.Bool
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		visits.Add(1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, sidebar)
+		if signedOut.Load() {
+			fmt.Fprint(w, `<button>登录</button>`)
+		}
+	}))
+	defer site.Close()
+	d := NewCDPDriver("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	prompts := 0
+	confirm := func(context.Context, *rod.Page, string, bool) string { prompts++; return "cancelled" }
+	r := d.connect(ctx, site.URL+"/", false, true, confirm)
+	if r.Data["silent"] != true || r.Data["verification"] != "account_navigation" || r.Data["wait_ms"] != int64(0) || visits.Load() != 1 || prompts != 0 || d.Browser != nil {
+		t.Fatal(r, visits.Load(), prompts)
+	}
+	signedOut.Store(true)
+	r = d.connect(ctx, site.URL+"/", false, true, confirm)
+	if r.Code != "cancelled" || r.Data["login"] != nil || prompts != 1 || d.Browser != nil {
+		t.Fatal(r, prompts)
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const Version = "2.5.1"
+const Version = "2.5.2"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -33,7 +33,7 @@ func (o Options) Empty() bool {
 }
 
 type AccountArgs struct {
-	URL string `json:"url,omitempty" jsonschema:"Official HTTPS homepage for connect"`
+	URL string `json:"url,omitempty" jsonschema:"Only for first connect: official HTTPS homepage. Omit for registered platforms."`
 	Scope
 	Tab    string `json:"tab,omitempty"`
 	Headed bool   `json:"headed,omitempty"`

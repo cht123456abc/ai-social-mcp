@@ -8,7 +8,7 @@
 
 A single Go binary (~18 MB, 3 direct dependencies, 10 shared MCP tools) driving **Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube · Reddit**, plus **zero-code onboarding for any additional platform** via a built-in sandboxed browser smart layer (`social_browser`).
 
-![Version](https://img.shields.io/badge/version-v2.5.1-0f172a)
+![Version](https://img.shields.io/badge/version-v2.5.2-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -40,9 +40,11 @@ Instead of juggling fragile per-platform scripts or heavy Python/Node browser ru
   - **Stage 1** uses one `social_account` call to connect a new platform. Use `social_browser` for subsequent tasks. Existing `AI_SOCIAL_EXTRA_PLATFORMS` settings still work.
   - **Stage 2 (Optional deterministic codification)**: Once high-frequency flows stabilize, developers can run `cmd/platform-probe` to collect PII-sanitized DOM/API clues and reuse `internal/creator` (~80 lines per creator-studio platform) without adding new MCP tools.
 
-### Connect a platform in v2.5.1
+### Connect a platform in v2.5.2
 
-Pass the following arguments to `social_account`, replacing the example with the platform's official HTTPS origin.
+For a registered site, call `social_account` with `{"action":"connect","platform":"demo_site"}`. Tool discovery lists up to 12 registered platform identifiers without URLs or account details. The stored homepage works for all registered sites, including those omitted from the list. A new headless Chrome process checks the saved profile. Two consistent positive observations complete the call with `data.silent=true`. Inconclusive checks fall back to the visible flow.
+
+For a first connection, supply the official HTTPS origin.
 
 ```json
 {"action":"connect","platform":"demo_site","url":"https://demo.example/"}

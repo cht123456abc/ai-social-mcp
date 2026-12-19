@@ -8,4 +8,4 @@
 
 ## 新平台接入
 
-用户说“适配、添加、接入新平台”时，默认按[接入卡](.agents/skills/ai-social-connect/SKILL.md)调用一次 `social_account(action="connect")`。复验登录后停止，不开发驱动、不测试业务、不改仓库。后续操作走 `social_browser`。仅当用户明确要求内置具体能力或确认固化高频路径时才进入维护流程。
+用户说“适配、添加、接入新平台”时，默认按[接入卡](.agents/skills/ai-social-connect/SKILL.md)调用一次 `social_account(action="connect")`。若工具说明或上下文表明已登记，只传 platform 和 action，直接复用本地官网，不搜索、不预查。复验登录后停止，不开发驱动、不测试业务、不改仓库。后续操作走 `social_browser`。仅当用户明确要求内置具体能力或确认固化高频路径时才进入维护流程。

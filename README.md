@@ -8,7 +8,7 @@
 
 单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube · Reddit**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.5.1-0f172a)
+![Version](https://img.shields.io/badge/version-v2.5.2-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -48,7 +48,9 @@
 
 #### 接入一个新平台
 
-确认平台官网后向 `social_account` 发送以下参数，将示例地址换成平台的正式 HTTPS 首页（只含主机名）。
+**已登记平台**直接向 `social_account` 发送 `{"action":"connect","platform":"demo_site"}`。v2.5.2 在工具列表中提示最多 12 个已登记标识，不附网址或账号。即使提示中没有列出，已登记的平台仍可省略 `url`。程序用原目录启动一次无头 Chrome，连续两次识别到一致的登录证据就释放并返回 `data.silent=true`。证据不足时转入下方窗口流程。
+
+**首次接入**请将示例地址换成平台的正式 HTTPS 首页（只含主机名）。
 
 ```json
 {"action":"connect","platform":"demo_site","url":"https://demo.example/"}
@@ -56,9 +58,9 @@
 
 1. 在独立 Chrome 窗口登录，切回「登录后点这里」标签确认。已有明确登录迹象时自动继续。
 2. 程序关闭并用原目录重开 Chrome。程序检查退出登录控件，或联合识别个人入口、通知和创建控件。若证据不足，请按「复核登录状态」提示查看官网，无需重新登录且能看到自己的账号才确认。
-3. 结构化结果以 `state=ok` 且 `data.login=verified` 为准。v2.5.1 的纯文本成功回执以 `ok login=verified` 开头。`verification` 区分页面控件判断和人工确认。窗口自动释放，登录环境保留。请勿把 `social_inspect` 的 `browser_only` 当作实时登录证明。
+3. 结构化结果以 `state=ok` 且 `data.login=verified` 为准。纯文本成功回执以 `ok login=verified` 开头。`verification` 区分页面控件判断和人工确认。窗口自动释放，登录环境保留。请勿把 `social_inspect` 的 `browser_only` 当作实时登录证明。
 
-接入耗时以毫秒计。`elapsed_ms` 为服务端总耗时，减去两次确认等待之和 `wait_ms` 得到 `active_ms`。本地 `diagnostics.connect_timing` 还记录首次打开 `open_ms`、登录确认等待 `login_wait_ms`、重启复验及释放（扣除等待）`verify_ms`、人工复核等待 `review_wait_ms`。旧记录保留原总耗时，分段为空。
+接入耗时以毫秒计。`elapsed_ms` 为服务端总耗时，减去两次确认等待之和 `wait_ms` 得到 `active_ms`。本地 `diagnostics.connect_timing` 还记录首次打开 `open_ms`、登录确认等待 `login_wait_ms`、复验及释放（扣除等待）`verify_ms`、人工复核等待 `review_wait_ms`。旧记录保留原总耗时，分段为空。
 
 使用默认账号环境，不支持外接 CDP。首次接入成功后立即可用，后续复验可省略 `url`。平台与官网绑定保存在现有本地 SQLite 中，登录资料留在独立 Chrome 目录。接入不写业务代码，不读取帖子。调用最长 5 分钟，客户端超时可能更短。取消、验证失败或无法确认时停止，不自动重试。不会因失败删除原环境。
 
@@ -101,7 +103,7 @@ flowchart LR
 
 ## 快速开始与配置
 
-当前正式版 **v2.5.1**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.5.2**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 

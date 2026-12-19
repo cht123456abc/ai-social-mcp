@@ -11,7 +11,7 @@ import (
 // while the user is logging in, or block unrelated accounts.
 type ConnectDriver interface {
 	Driver
-	Connect(context.Context, string) Result
+	Connect(ctx context.Context, home string, registered bool) Result
 }
 
 // SetBrowserFactory is installed once at startup. Built-ins and configured
@@ -35,6 +35,24 @@ func (s *Service) driver(name string) Driver {
 	}
 	entry, _ := s.dynamic.LoadOrStore(name, d)
 	return entry.(Driver)
+}
+
+// ConnectedPlatforms supplies a bounded hint for tool discovery. Never send
+// the stored URLs, account aliases, or pending registrations to the client.
+func (s *Service) ConnectedPlatforms(ctx context.Context) []string {
+	rows, err := s.store.QueryContext(ctx, "SELECT platform FROM connected_platforms WHERE ready=1 ORDER BY rowid DESC LIMIT 12")
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) == nil && !platformOK(name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // Connect receives a validated slug and canonical HTTPS origin from the MCP
@@ -80,18 +98,19 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 	}
 	now := time.Now().UnixMilli()
 	lease := now + int64(6*time.Minute/time.Millisecond)
-	res, err := s.store.ExecContext(ctx, `INSERT INTO connected_platforms(platform,home,busy_until) VALUES(?,?,?)
+	var registered bool
+	err := s.store.QueryRowContext(ctx, `INSERT INTO connected_platforms(platform,home,busy_until) VALUES(?,?,?)
  ON CONFLICT(platform) DO UPDATE SET busy_until=excluded.busy_until,home=excluded.home
- WHERE busy_until<=? AND (ready=0 OR home=excluded.home)`, name, home, lease, now)
-	if err != nil {
-		return dbFailure()
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
+ WHERE busy_until<=? AND (ready=0 OR home=excluded.home) RETURNING ready`, name, home, lease, now).Scan(&registered)
+	if errors.Is(err, sql.ErrNoRows) {
 		var bound string
 		if s.store.QueryRow("SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&bound) == nil && bound != home {
 			return Fail("platform_conflict", "connect", "平台已绑定其他官网，未更改登录环境。")
 		}
 		return Fail("busy", "connect", "该平台正在接入，请勿重复启动。")
+	}
+	if err != nil {
+		return dbFailure()
 	}
 	defer func() {
 		if recover() != nil {
@@ -122,5 +141,5 @@ func (s *Service) Connect(ctx context.Context, name, home string) (out Result) {
 		}
 		s.guard.After(name, "connect", out)
 	}()
-	return driver.Connect(ctx, home)
+	return driver.Connect(ctx, home, registered)
 }

@@ -126,8 +126,8 @@ func loginEvidence(p *rod.Page, home string) string {
   const visible=e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true}) && e.getClientRects().length>0
   if ([...document.querySelectorAll('input[type=password]')].some(visible)) return 'login_required'
   const controls=document.querySelectorAll('a,button,[role=button],[role=link],[role=menuitem]')
-  const label=e=>(e.getAttribute('aria-label')||e.querySelector('svg[aria-label]')?.getAttribute('aria-label')||
-    e.querySelector('svg title')?.textContent||e.title||e.innerText||'').trim()
+  const label=e=>(e.getAttribute('aria-label')||e.title||e.querySelector('svg[aria-label]')?.getAttribute('aria-label')||
+    e.querySelector('svg title')?.textContent||e.innerText||'').trim()
   const guest=/^(登录|登入|注册|註冊|sign in|log in|login|sign up|register)$/i
   const nav='nav,header,aside,[role=navigation],[role=banner],[role=menu],[role=menuitem]'
   let logout=false, profile=false, inbox=false, compose=false
@@ -135,15 +135,20 @@ func loginEvidence(p *rod.Page, home string) string {
     if (!visible(e)) continue
     const name=label(e)
     if (guest.test(name)) return 'unconfirmed'
+    if (e.matches(':disabled,[aria-disabled=true]') || e.closest('article,[role=article]')) continue
+    const local=e.origin===location.origin
+    if (e.matches('a[href]') && !local) continue
     const inNav=e.closest(nav)
     if ((inNav || e.matches('a[href*="logout"],a[href*="signout"]')) &&
         /^(退出登录|退出登录账号|登出|注销登录|log out|logout|sign out)$/i.test(name)) logout=true
-    if (!inNav && !e.querySelector('svg')) continue
-    const personal=e.origin===location.origin && /^\/@[^/]+\/?$/.test(e.pathname)
+    const icon=e.querySelector('svg')
+    const personal=local && /^\/@[^/]+\/?$/.test(e.pathname)
     if ((personal && /^(profile|个人主页|個人檔案|个人资料|主页)$/i.test(name)) ||
         (e.querySelector('img') && /^(my profile|my account|account menu|我的主页|我的账号|帐户菜单|账号菜单)$/i.test(name))) profile=true
-    if (/^(activity|notifications|inbox|messages|动态|动态消息|通知|消息|私信|收件箱)$/i.test(name)) inbox=true
-    if (/^(create|create post|new post|compose|创建|創建|发帖|发布|新建帖子)$/i.test(name)) compose=true
+    if (/^(activity|notifications|inbox|messages|动态|动态消息|通知|消息|私信|收件箱)$/i.test(name) &&
+        (inNav || icon || (local && /^\/(messages|activity|notifications|inbox)\/?$/.test(e.pathname)))) inbox=true
+    if ((inNav || icon) && /^(create|create post|new post|compose|创建|創建|发帖|发布|新建帖子)$/i.test(name)) compose=true
+    if (e.matches('[role=button],button') && /^(新建串文|建立串文|new thread|create thread)$/i.test(name)) compose=true
   }
   if (logout) return 'logout_control'
   return profile && inbox && compose ? 'account_navigation' : 'unconfirmed'
@@ -158,14 +163,14 @@ func automaticLogin(code string) bool {
 	return code == "logout_control" || code == "account_navigation"
 }
 
-func (d *CDPDriver) Connect(ctx context.Context, home string) social.Result {
+func (d *CDPDriver) Connect(ctx context.Context, home string, registered bool) social.Result {
 	if h, ok := ConnectHome(home); !ok || h == "" || h != home || d.ExternalCDP != "" {
 		return social.Fail("invalid_input", "connect", "仅支持本机隔离环境与官方 HTTPS 首页。")
 	}
-	return d.connect(ctx, home, true, confirmLogin)
+	return d.connect(ctx, home, true, registered, confirmLogin)
 }
 
-func (d *CDPDriver) connect(ctx context.Context, home string, headed bool, confirm func(context.Context, *rod.Page, string, bool) string) (out social.Result) {
+func (d *CDPDriver) connect(ctx context.Context, home string, headed, registered bool, confirm func(context.Context, *rod.Page, string, bool) string) (out social.Result) {
 	if !d.mu.TryLock() {
 		return social.Fail("busy", "connect", "浏览器正在使用。")
 	}
@@ -187,11 +192,17 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed bool, confi
 		}
 		out.Data = metrics
 	}()
-	for _, verify := range []bool{false, true} {
+	// Only a previously verified registration can start with a silent check.
+	// A fresh Chrome process must still show current, same-site login evidence.
+	for _, phase := range []string{"check", "login", "reopen"} {
+		check, verify := phase == "check", phase == "reopen"
+		if check && !registered {
+			continue
+		}
 		if ctx.Err() != nil {
 			return social.Fail("cancelled", "connect", "接入已取消。")
 		}
-		if d.ensureStarted(headed, true) != nil {
+		if d.ensureStarted(headed && !check, true) != nil {
 			return social.Fail("browser_unavailable", "connect", "无法启动独立浏览器，请检查 Chrome 或会话占用。")
 		}
 		p := d.Page.Context(ctx)
@@ -201,13 +212,27 @@ func (d *CDPDriver) connect(ctx context.Context, home string, headed bool, confi
 		if !verify {
 			metrics["open_ms"] = time.Since(start).Milliseconds()
 		}
+		if check {
+			restart = time.Now()
+		}
 		_ = p.Timeout(4 * time.Second).WaitLoad()
 		_ = Sleep(ctx, 450*time.Millisecond)
 		code := loginEvidence(p, home)
 		if code == "unconfirmed" || (verify && !automaticLogin(code)) {
-			// Give delayed navigation a single chance to render on both launches.
+			// Allow one bounded wait for delayed navigation controls.
 			_ = Sleep(ctx, 750*time.Millisecond)
 			code = loginEvidence(p, home)
+		}
+		if check {
+			// Avoid accepting a stale navigation bar during hydration.
+			if automaticLogin(code) && Sleep(ctx, 300*time.Millisecond) == nil && loginEvidence(p, home) == code {
+				metrics["verification"] = code
+				metrics["silent"] = true
+				break
+			}
+			d.Stop()
+			restart = time.Time{}
+			continue
 		}
 		if verify && (code == RouteLogin || code == RouteVerification) {
 			return social.Fail(code, "reopen", "重启后仍需登录或验证。")

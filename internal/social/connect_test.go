@@ -11,7 +11,7 @@ import (
 
 type timedConnect struct{ Driver }
 
-func (timedConnect) Connect(ctx context.Context, _ string) Result {
+func (timedConnect) Connect(ctx context.Context, _ string, _ bool) Result {
 	<-ctx.Done()
 	return DataResult("", map[string]any{"login": "verified", "login_wait_ms": int64(3), "review_wait_ms": int64(2), "wait_ms": int64(5), "open_ms": int64(1), "verify_ms": int64(2), "sensitive": "do-not-store"})
 }

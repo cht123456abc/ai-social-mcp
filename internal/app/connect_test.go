@@ -16,11 +16,11 @@ import (
 
 type connectFixture struct {
 	*browser.CDPDriver
-	run func(context.Context, string) social.Result
+	run func(context.Context, string, bool) social.Result
 }
 
-func (f *connectFixture) Connect(ctx context.Context, home string) social.Result {
-	return f.run(ctx, home)
+func (f *connectFixture) Connect(ctx context.Context, home string, registered bool) social.Result {
+	return f.run(ctx, home, registered)
 }
 
 func TestConnectMCP(t *testing.T) {
@@ -36,13 +36,17 @@ func TestConnectMCP(t *testing.T) {
 		}
 		t.Cleanup(func() { s.Close() })
 		s.SetBrowserFactory(func(name string) social.ConnectDriver {
-			return &connectFixture{browser.NewCDPDriver(name, root, ""), func(ctx context.Context, home string) social.Result {
+			return &connectFixture{browser.NewCDPDriver(name, root, ""), func(ctx context.Context, home string, registered bool) social.Result {
 				if home != "https://test.example/" {
 					t.Errorf("wrong home %s", home)
 				}
 				switch name {
 				case "demo":
-					if calls.Add(1) == 1 {
+					first := calls.Add(1) == 1
+					if first == registered {
+						t.Errorf("first=%v registered=%v", first, registered)
+					}
+					if first {
 						close(entered)
 						select {
 						case <-finish:
@@ -75,8 +79,30 @@ func TestConnectMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
+	checkHint := func(want bool) {
+		t.Helper()
+		list, err := client.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range list.Tools {
+			if tool.Name != "social_account" {
+				continue
+			}
+			if strings.Contains(tool.Description, "demo") != want || strings.Contains(tool.Description, "test.example") || strings.Contains(tool.Description, "cancelled") || strings.Count(tool.Description, "demo") > 1 {
+				t.Fatal(tool.Description)
+			}
+			return
+		}
+		t.Fatal("social_account missing")
+	}
+	checkHint(false)
 	call := func(name, url string) social.Result {
-		r, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "social_account", Arguments: map[string]any{"platform": name, "action": "connect", "url": url}})
+		args := map[string]any{"platform": name, "action": "connect"}
+		if url != "" {
+			args["url"] = url
+		}
+		r, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "social_account", Arguments: args})
 		if err != nil {
 			t.Error(err)
 			return social.Result{}
@@ -125,6 +151,7 @@ func TestConnectMCP(t *testing.T) {
 	if r := inspect(other, "demo"); r.Code == "" {
 		t.Fatal("published before verification")
 	}
+	checkHint(false)
 	close(finish)
 	if r := <-done; r.State != "ok" || r.Data["login"] != "verified" || calls.Load() != 1 {
 		t.Fatal(r)
@@ -134,6 +161,7 @@ func TestConnectMCP(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
+	checkHint(true)
 	if r := call("demo", "https://different.example"); r.Code != "platform_conflict" {
 		t.Fatal(r)
 	}
@@ -146,6 +174,7 @@ func TestConnectMCP(t *testing.T) {
 	if r := call("inconclusive", "https://test.example"); r.Code != "unconfirmed" || inspect(s, "inconclusive").Code == "" {
 		t.Fatal(r)
 	}
+	checkHint(true)
 	short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer stop()
 	if r := other.Connect(short, "timeout", "https://test.example/"); r.Code != "timeout" || inspect(s, "timeout").Code == "" {
