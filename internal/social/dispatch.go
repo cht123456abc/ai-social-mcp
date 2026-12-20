@@ -69,6 +69,9 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 		s.guard.After(c.Platform, c.Op, r)
 	}
 	s.store.record(c.Platform, c.Op, d.Source(), r, time.Since(start).Milliseconds())
+	if c.Op == "browser_close" && c.Browser.Business != "" && r.State == "ok" && r.Data["closed"] == true {
+		s.recordBusiness(d, c, &r)
+	}
 	return r
 }
 func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result) {

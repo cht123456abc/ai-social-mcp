@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const Version = "2.15.0"
+const Version = "2.16.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -79,6 +79,7 @@ type AnalyticsArgs struct {
 	Note string `json:"note_id,omitempty"`
 }
 type Browser struct {
+	Business string   `json:"business,omitempty" jsonschema:"仅成功任务最后一次 close 或拒绝提醒 decline 传：channel_analytics（频道/作品数据）、list_feeds、get_feed_detail、search_feeds、get_note_stats、list_comments、list_notifications、get_my_profile、publish_content、publish_with_video、edit_post、delete_post、like_feed、favorite_feed、post_comment_to_feed、reply_comment_in_feed"`
 	URL      string   `json:"url,omitempty" jsonschema:"Target http(s) URL for open"`
 	Headed   bool     `json:"headed,omitempty" jsonschema:"Open visible window for open"`
 	Kind     string   `json:"kind,omitempty" jsonschema:"act kind: click/type/press/scroll/select/upload"`
@@ -206,6 +207,9 @@ func (c *Command) validate(knownPlatform func(string) bool) Result {
 }
 
 func (c *Command) validateCommon(knownPlatform func(string) bool, bad Result) Result {
+	if c.Browser.Business != "" && (c.Op != "browser_close" || !validBusiness(c.Browser.Business)) {
+		return Fail("invalid_input", "validate", "仅在成功任务的最后一次 close 传约定的 business。")
+	}
 	if c.Op == "" || !knownPlatform(c.Platform) {
 		return bad
 	}

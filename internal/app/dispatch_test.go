@@ -243,3 +243,34 @@ func TestPublishPreflightNotSentReleasesReservation(t *testing.T) {
 		t.Fatalf("expected clean retry after not_sent preflight, got %+v", r2)
 	}
 }
+
+func TestBusinessSuggestion(t *testing.T) {
+	s, path := newTestService(t, newFixture())
+	c := social.Command{Scope: social.Scope{Platform: "xiaohongshu"}, Op: "browser_close"}
+	closeTab := func(name string) social.Result {
+		c.Browser.Business = name
+		return s.Invoke(t.Context(), c)
+	}
+	if got := closeTab("private user input"); got.Code != "invalid_input" {
+		t.Fatal(got)
+	}
+	for _, name := range []string{"", "channel_analytics", "list_feeds", "list_comments", "list_comments"} {
+		if got := closeTab(name); got.Code != "" || got.Data["evolution"] != nil {
+			t.Fatal(got)
+		}
+	}
+	if got := closeTab("list_comments"); got.Data["evolution"] == nil {
+		t.Fatal(got)
+	}
+	if got := s.DeclineSuggestion(c.Platform, "list_comments"); got.Code != "" {
+		t.Fatal(got)
+	}
+	if got := closeTab("list_comments"); got.Data["evolution"] != nil {
+		t.Fatal(got)
+	}
+	var completed, prompted, declined int
+	err := testDB(t, path).QueryRow("SELECT count(*),count(prompted),count(declined) FROM browser_usage").Scan(&completed, &prompted, &declined)
+	if err != nil || completed != 4 || prompted != 1 || declined != 1 {
+		t.Fatalf("got %d completions, %d prompts, %d declines: %v", completed, prompted, declined, err)
+	}
+}

@@ -17,6 +17,10 @@ description: 通过 ai-social-mcp 查询、编辑、互动、处理通知或发�
 
 若仍缺必要结果（如漏掉一类视频或某项指标），且原因是可修复的程序故障，主动转入[维护卡](../ai-social-maintenance/SKILL.md)，仅修复阻塞点并复验原任务。不要把部分结果当作完成，也不要把登录、验证、权限或提交状态不明当作驱动故障。
 
-临时、低频操作（如编辑已发布作品、只读内置平台的发帖/上传/互动/删稿）、未覆盖新功能或经 `social_connect` / `AI_SOCIAL_EXTRA_PLATFORMS` 挂载的新平台（`mode=browser_only`），直接使用内置 `social_browser`（`open`/`snapshot`/`screenshot`/`act`/`wait`/`close`，默认无头，需人工过验证传 `headed=true`）复用登录态，无需外部浏览器工具；`upload` 必传 `confirm=true` 且限 `.local/data/media`，任何会修改/发布/删除平台内容的交互前须先获用户当次明确授权，用完调 `close` 或 `release`（对外 `action=cdp` 默认关闭，仅开发者设 `AI_SOCIAL_CDP=1` 时使用）。跑通高频路径后主动询问是否固化进确定层，确认后整理脱敏线索转入[维护卡](../ai-social-maintenance/SKILL.md)。
+临时、低频操作、未覆盖功能或 `mode=browser_only` 平台，直接用 `social_browser` 复用登录态（默认无头，需人工验证时传 `headed=true`）。`upload` 必传 `confirm=true` 且限 `.local/data/media`，任何写入前须获用户当次明确授权。对外 CDP 默认关闭，仅开发者按需开启。
+
+未内置业务完整成功后，最后一次 `social_browser(action="close")` 必带 `business`，按用户目标归类。查频道表现、作品数据或多条视频播放互动统一用 `channel_analytics`，只列作品用 `list_feeds`，单条指标用 `get_note_stats`。其余选工具列出的对应类别。一次任务只报一次，重试复用同一 key。中途关闭、失败、结果不全、已有内置能力或无匹配类别时直接 close，不传 business。
+
+仅当回执有 `data.evolution.suggest=true` 时，在业务答复末尾说明近 30 天次数，主动询问是否固化。用户明确拒绝时调 `social_browser(action="decline", platform=原平台, business=原类别)`。仅明确同意后转入[维护卡](../ai-social-maintenance/SKILL.md)，沉默不代表同意。
 
 参数不明时查 `docs/<platform>.md`（各内置平台文档均位于 `docs/`）。

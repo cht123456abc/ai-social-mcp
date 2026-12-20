@@ -8,7 +8,7 @@
 
 单一 Go 二进制统一驱动 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube**，并支持任意新平台通过 **内置智能层零代码开箱接入**；以 **「确定层业务工具 + 内置极简智能层 `social_browser`」** 双层架构兼顾单文件零依赖、极低 Token 成本、强安全护栏与持续演进能力。
 
-![Version](https://img.shields.io/badge/version-v2.15.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.16.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -46,13 +46,19 @@
 - **阶段一 · 一次调用接入**。使用 `social_connect`，只需 `platform`，首次另传 `url`。完成接入后即可使用 `social_browser`。保留 `AI_SOCIAL_EXTRA_PLATFORMS` 兼容已有配置。
 - **阶段二 · 渐进固化进确定层（开发者 / Coding Agent 按需沉淀）**：跑熟高频路径后，用 `cmd/platform-probe` 提取脱敏页面线索，创作者后台与内容主页类平台仅需约 85–135 行配置与页面脚本即可复用 `internal/creator` 引擎（支持跨域 `LoginOrigin`、自定义身份源、动态 `/{handle}` 主页路由、可选扫码与按能力渐进开放）平滑升级为完整双层驱动，不需要新增 MCP 工具（B站 `internal/platforms/bilibili`、X `internal/platforms/x` 均经此两阶段实机验证落地）。
 
+#### v2.16.0 高频业务提醒
+
+AI 按用户目标归类，未内置任务完整成功后仅在最后一次 `social_browser(action="close", business="channel_analytics")` 上报一次（例为频道或多条作品数据）。失败、部分结果和中途关页省略 `business`。同一任务跨标签页重试可复用唯一 `key`。本地 SQLite 按平台配置和业务类别统计近 30 天，保留完成时间、提醒和拒绝时间及可选 key 摘要。无需后台扫描或额外查询。
+
+第 3 次成功时返回 `data.evolution.suggest=true` 和次数，AI 随答复询问是否固化，明确同意后才开发。提醒后 30 天内不重复询问。明确拒绝时调用 `social_browser(action="decline", platform=原平台, business=原类别)`，从拒绝起静默 30 天。已内置的对应能力跳过统计。旧客户端省略业务类别时不计数。
+
 #### v2.15.0 新增 YouTube 只读查询
 
 核验频道后，调用一次 `social_posts(platform="youtube", action="list", account=账号ID)` 即可获取频道概况、普通视频、Shorts 和直播的播放量、点赞数及评论数。详见 [YouTube 查询与统计口径](docs/youtube.md)。沿用原有浏览器配置。如果曾在 `AI_SOCIAL_EXTRA_PLATFORMS` 中手动加入 `youtube`，请移除该项并重启服务。
 
 #### 接入一个新平台
 
-v2.15.0 内置六个平台，其余平台可通过 `social_connect` 接入。服务在 MCP 初始化时提供工具选择和接入指引。即使客户端忽略服务级指令，Agent 也可从 `social_connect` 的工具说明和参数定义获取接入规则。参数错误或官网冲突时，返回结果会提示如何处理。
+v2.16.0 内置六个平台，其余平台可通过 `social_connect` 接入。服务在 MCP 初始化时提供工具选择和接入指引。即使客户端忽略服务级指令，Agent 也可从 `social_connect` 的工具说明和参数定义获取接入规则。参数错误或官网冲突时，返回结果会提示如何处理。
 
 常规接入直接按工具说明操作，已知官网无需搜索，无需读卡或调用终端。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。Reddit 等通用平台后续使用 `social_browser`。
 
@@ -103,7 +109,7 @@ flowchart LR
 
 ## 快速开始与配置
 
-当前正式版 **v2.15.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.16.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 

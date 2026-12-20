@@ -8,7 +8,7 @@
 
 A single Go binary (~18 MB, 3 direct dependencies, 11 shared MCP tools) driving **Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube**, plus **zero-code onboarding for any additional platform** via a built-in sandboxed browser smart layer (`social_browser`).
 
-![Version](https://img.shields.io/badge/version-v2.15.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.16.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -40,13 +40,19 @@ Instead of juggling fragile per-platform scripts or heavy Python/Node browser ru
   - **Stage 1** uses one `social_connect` call to connect a new platform. Use `social_browser` for subsequent tasks. Existing `AI_SOCIAL_EXTRA_PLATFORMS` settings still work.
   - **Stage 2 (Optional deterministic codification)**: Once high-frequency flows stabilize, developers can run `cmd/platform-probe` to collect PII-sanitized DOM/API clues and reuse `internal/creator` (~80 lines per creator-studio platform) without adding new MCP tools.
 
+### Frequent task suggestions in v2.16.0
+
+The agent classifies the user’s goal and reports a completed browser-only task once on the final close, e.g. `social_browser(action="close", business="channel_analytics")` for channel or multi-post metrics. Omit the label for intermediate closes, partial results or failures. Reuse a unique `key` for retries across tabs. Local SQLite tracks completion, prompt and decline times and optional key digests by platform profile and category. No background scan or extra lookup is required.
+
+The third success in a rolling 30-day window returns `data.evolution.suggest=true` and a count. Ask before implementing a driver. Each prompt suppresses repeats for 30 days. On explicit refusal, call `social_browser(action="decline", platform=..., business=...)` to restart that interval. Built-in operations and unlabeled closes are excluded.
+
 ### YouTube Studio in v2.15.0
 
 Use `social_inspect` with `platform="youtube"` to identify the active channel. Pass its account ID to `social_posts(action="list")` for a read-only summary and per-video views, likes and comments across uploads, Shorts and live streams. The optional `limit` caps returned rows. The summary covers the last 28 days and separately totals views for videos currently listed in Studio. Missing counters are omitted. Use `social_analytics` with `creator` or `note` for the summary or an individual video. Existing browser profiles are reused. Remove `youtube` from `AI_SOCIAL_EXTRA_PLATFORMS` if configured manually and restart the server.
 
-### Connect a platform in v2.15.0
+### Connect a platform in v2.16.0
 
-Version 2.15.0 includes six built-in platforms. Use `social_connect` for additional platforms. The server sends tool selection and setup guidance during MCP initialization. Clients that skip server instructions can still use the `social_connect` description and input schema. Errors include guidance for invalid parameters and conflicting homepage bindings.
+Version 2.16.0 includes six built-in platforms. Use `social_connect` for additional platforms. The server sends tool selection and setup guidance during MCP initialization. Clients that skip server instructions can still use the `social_connect` description and input schema. Errors include guidance for invalid parameters and conflicting homepage bindings.
 
 For routine setup, follow the tool description directly. Skip the playbook and terminal, and skip search when the homepage is known. Generic platforms such as Reddit use `social_connect` for setup and `social_browser` for subsequent work.
 

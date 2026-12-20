@@ -43,6 +43,10 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 			}
 		}
 		text := r.State
+		if suggestion, ok := r.Data["evolution"]; ok {
+			raw, _ := json.Marshal(suggestion)
+			text += " evolution=" + string(raw) + " 请询问用户是否固化，获准后才开发。"
+		}
 		if r.Reused {
 			text += " reused"
 		}
@@ -148,7 +152,10 @@ func registerActions(srv *mcp.Server, s *social.Service) {
 		}
 		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account}, Op: social.Action("account", v.Action), Tab: v.Tab, Headed: v.Headed})
 	})
-	register(srv, "social_browser", "内置极简智能层（独立标签页，复用平台登录态，零外部依赖）：open(url,可选headed)/snapshot/screenshot(会话内展示截图)/act(kind=click/type/press/scroll/select/upload)/wait/close。upload 必传 confirm=true 且限 .local/data/media；任何会修改/发布/删除平台内容的交互前须先取得用户当次明确授权。", func(ctx context.Context, v social.BrowserArgs) social.Result {
+	register(srv, "social_browser", "独立标签页复用登录态：open(url,可选headed)/snapshot/screenshot(会话展示)/act(kind=click/type/press/scroll/select/upload)/wait/close。upload 必传 confirm=true 且限 .local/data/media；任何会修改/发布/删除平台内容的交互前须先取得用户当次明确授权。未内置业务成功后最后一次 close 带 business，仅 evolution.suggest 时询问是否固化，用户拒绝调 decline 带同一 business。", func(ctx context.Context, v social.BrowserArgs) social.Result {
+		if v.Action == "decline" {
+			return s.DeclineSuggestion(v.Platform, v.Business)
+		}
 		return s.Invoke(ctx, social.Command{Scope: v.Scope, Op: social.Action("browser", v.Action), Browser: v.Browser})
 	})
 	register(srv, "social_posts", "list/detail(可 brief)/delete。YouTube list 默认汇总频道及全部视频、Shorts、直播的播放/点赞/评论。delete 必传 feed_id 与完整 title（未开放确定层写入的平台与编辑操作走 social_browser）。", func(ctx context.Context, v social.PostsArgs) social.Result {

@@ -21,6 +21,10 @@ func openLedger(path string) (*ledger, error) {
  CREATE TABLE IF NOT EXISTS connected_platforms(
  platform TEXT PRIMARY KEY, home TEXT NOT NULL, ready INTEGER NOT NULL DEFAULT 0, busy_until INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, intent TEXT UNIQUE NOT NULL, result BLOB NOT NULL);
+ CREATE TABLE IF NOT EXISTS browser_usage(
+ platform TEXT NOT NULL, business TEXT NOT NULL, completed INTEGER NOT NULL,
+ prompted INTEGER, declined INTEGER, task_key TEXT, UNIQUE(platform,business,task_key));
+ CREATE INDEX IF NOT EXISTS browser_usage_time ON browser_usage(completed);
  CREATE TABLE IF NOT EXISTS task_reviews(task_id TEXT PRIMARY KEY, result BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS pending_guards(fingerprint TEXT PRIMARY KEY,task_id TEXT NOT NULL UNIQUE);
  CREATE TABLE IF NOT EXISTS risk_states(
