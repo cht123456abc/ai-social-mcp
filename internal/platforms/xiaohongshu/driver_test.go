@@ -100,3 +100,14 @@ func actionService(t *testing.T, d social.Driver) *social.Service {
 }
 
 const fixtureAccount = "test-xhs"
+
+func TestHistoricalProfilePath(t *testing.T) {
+	d := newRodDriver(t.TempDir(), "unused", false)
+	if d.Profile != "xhs-profile" || d.writes || d.Browser != nil {
+		t.Fatal("default profile changed")
+	}
+	d.SetProfile("work")
+	if d.Profile != "xhs-profile-work" || d.Source() != "xhs-rod" {
+		t.Fatal("alias or source changed")
+	}
+}
