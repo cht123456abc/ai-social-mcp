@@ -136,7 +136,11 @@ func (d *rodDriver) remember(kind, id, token string) {
 }
 
 func (d *rodDriver) feeds(feeds []feed) social.Result {
-	r := social.DataResult(d.owner, nil)
+	return feedResult(d.owner, feeds, d.remember)
+}
+
+func feedResult(owner string, feeds []feed, remember func(string, string, string)) social.Result {
+	r := social.DataResult(owner, nil)
 	for _, f := range feeds {
 		if len(r.Items) >= 5 {
 			break
@@ -144,7 +148,9 @@ func (d *rodDriver) feeds(feeds []feed) social.Result {
 		if f.ID == "" {
 			continue
 		}
-		d.remember("n:", f.ID, f.XsecToken)
+		if remember != nil {
+			remember("n:", f.ID, f.XsecToken)
+		}
 		r.Items = append(r.Items, social.Item{ID: f.ID, Title: shorten(f.NoteCard.DisplayTitle, 80)})
 	}
 	return r

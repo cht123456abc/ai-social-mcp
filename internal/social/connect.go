@@ -93,6 +93,9 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 			return dbFailure()
 		}
 	}
+	if p := s.platform(name); p.Home != "" && home != p.Home {
+		return Fail("platform_conflict", "connect", "官网与编译来源不同，请核对登记。")
+	}
 	d := s.driver(name)
 	if d == nil {
 		d = s.newBrowser(name)
@@ -107,6 +110,12 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 	err := s.store.QueryRowContext(ctx, `INSERT INTO connected_platforms(platform,home,busy_until) VALUES(?,?,?)
  ON CONFLICT(platform) DO UPDATE SET busy_until=excluded.busy_until,home=excluded.home
  WHERE busy_until<=? AND (ready=0 OR home=excluded.home) RETURNING ready`, name, home, lease, now).Scan(&registered)
+	if err != nil && ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return Fail("timeout", "connect", "接入等待超时，请勿自动重试。")
+		}
+		return Fail("call_cancelled", "connect", "接入调用已中断，请勿自动重试。")
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		var bound string
 		if s.store.QueryRow("SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&bound) == nil && bound != home {

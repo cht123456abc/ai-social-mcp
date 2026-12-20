@@ -77,28 +77,49 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 	})
 }
 func server(s *social.Service) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{
-		Instructions: "适配、添加或接入新平台，直接调用一次 social_connect。提示用户登录后关闭本次全部登录窗口，放弃请取消调用。常规接入无需读文档、运行终端或写代码，已知官网免搜索。接入成功即停，不验登、不测业务。" +
-			"操作内置平台优先用专用工具，其他平台或未覆盖的操作用 social_browser。异常时参考返回的处理建议。",
-	})
-	register(srv, "social_inspect", "查渠道、账号、能力。", func(ctx context.Context, v social.Target) social.Result {
-		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform}, Op: social.Inspect})
-	})
-	register(srv, "social_search", "最多五条。小红书支持全站筛选，YouTube 搜索本频道视频标题，其余内置平台仅搜索本人当前页标题。", func(ctx context.Context, v social.Search) social.Result {
-		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account}, Op: "search_feeds", Keyword: v.Keyword, Filters: v.Filters})
-	})
-	register(srv, "social_publish", "授权发布。抖音 video 公开可见或仅自己可见，视频号 video 仅接受公开可见。小红书 images 或 video。", func(ctx context.Context, v social.PublishRequest) social.Result {
-		if !v.Confirm {
-			return social.Fail("confirmation_required", "validate", "请先取得发布授权。")
-		}
-		op := "publish_with_video"
-		if len(v.Images) > 0 {
-			op = "publish_content"
-		}
-		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account, Key: v.Key, Confirm: v.Confirm}, Op: op, Media: v.VideoInput, Options: v.Options})
-	})
+	candidate := os.Getenv("AI_SOCIAL_TOOLS") == "5"
+	instructions := "适配、添加或接入新平台，直接调用一次 social_connect。提示用户登录后关闭本次全部登录窗口，放弃请取消调用。常规接入无需读文档、运行终端或写代码，已知官网免搜索。接入成功即停，不验登、不测业务。"
+	if candidate {
+		instructions += "已知参数直接 social_run，未覆盖操作用 social_browser。未知提交禁止重试。"
+	} else {
+		instructions += "操作内置平台优先用专用工具，其他平台或未覆盖的操作用 social_browser。异常时参考返回的处理建议。"
+	}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions})
+	if candidate {
+		register(srv, "social_run", "执行已注册能力。本人资料用 account.profile，args 按能力提供。", s.Run)
+		register(srv, "social_inspect", "静态列平台，传 platform 列能力，加 action 查参数。live=true 核验账号。", func(ctx context.Context, v struct {
+			Platform string `json:"platform,omitempty"`
+			Action   string `json:"action,omitempty"`
+			Live     bool   `json:"live,omitempty"`
+		}) social.Result {
+			if v.Live && v.Platform != "" && v.Action == "" {
+				return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform}, Op: social.Inspect})
+			}
+			if v.Live || v.Action != "" && v.Platform == "" {
+				return social.Fail("invalid_input", "validate", "请核对 platform、action 与 live。")
+			}
+			return s.Discover(v.Platform, v.Action)
+		})
+	} else {
+		register(srv, "social_inspect", "查渠道、账号、能力。", func(ctx context.Context, v social.Target) social.Result {
+			return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform}, Op: social.Inspect})
+		})
+		register(srv, "social_search", "最多五条。小红书支持全站筛选，YouTube 搜索本频道视频标题，其余内置平台仅搜索本人当前页标题。", func(ctx context.Context, v social.Search) social.Result {
+			return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account}, Op: "search_feeds", Keyword: v.Keyword, Filters: v.Filters})
+		})
+		register(srv, "social_publish", "授权发布。抖音 video 公开可见或仅自己可见，视频号 video 仅接受公开可见。小红书 images 或 video。", func(ctx context.Context, v social.PublishRequest) social.Result {
+			if !v.Confirm {
+				return social.Fail("confirmation_required", "validate", "请先取得发布授权。")
+			}
+			op := "publish_with_video"
+			if len(v.Images) > 0 {
+				op = "publish_content"
+			}
+			return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account, Key: v.Key, Confirm: v.Confirm}, Op: op, Media: v.VideoInput, Options: v.Options})
+		})
+	}
 	register(srv, "social_task", "查回执。unknown 禁重发，抖音/视频号可传 verify 只读复核。", s.CheckTask)
-	registerActions(srv, s)
+	registerActions(srv, s, candidate)
 	// Enrich the client's normal discovery response, without an extra agent
 	// call or a mutable copy of the registry. SDK tool pointers are shared.
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
@@ -122,7 +143,7 @@ func server(s *social.Service) *mcp.Server {
 	})
 	return srv
 }
-func registerActions(srv *mcp.Server, s *social.Service) {
+func registerActions(srv *mcp.Server, s *social.Service, candidate bool) {
 	connect := func(ctx context.Context, platform, url string, relogin bool) social.Result {
 		home, ok := browser.ConnectHome(url)
 		if isBuiltinPlatform(platform) {
@@ -139,25 +160,30 @@ func registerActions(srv *mcp.Server, s *social.Service) {
 	register(srv, "social_connect", "适配、添加、接入新平台调一次。已登记只传 platform，已知官网免搜索。提示登录后关闭所有登录窗，放弃则取消。connected=true 即停，不验登、不测业务。", func(ctx context.Context, v social.ConnectArgs) social.Result {
 		return connect(ctx, v.Platform, v.URL, false)
 	})
-	register(srv, "social_account", "status/qr(会话展示)/me、release 关浏览器、cdp(headed) 默认关闭。掉线先 release 再 connect(relogin=true)。", func(ctx context.Context, v social.AccountArgs) social.Result {
-		// Existing clients and re-login share the same checks and registry.
-		if v.Action == "connect" {
-			if v.Tab != "" || v.Headed || v.Account != "" {
-				return social.Fail("invalid_input", "validate", "接入不接受 tab、headed 或 account。")
+	if !candidate {
+		register(srv, "social_account", "status/qr(会话展示)/me、release 关浏览器、cdp(headed) 默认关闭。掉线先 release 再 connect(relogin=true)。", func(ctx context.Context, v social.AccountArgs) social.Result {
+			// Existing clients and re-login share the same checks and registry.
+			if v.Action == "connect" {
+				if v.Tab != "" || v.Headed || v.Account != "" {
+					return social.Fail("invalid_input", "validate", "接入不接受 tab、headed 或 account。")
+				}
+				return connect(ctx, v.Platform, v.URL, v.Relogin)
 			}
-			return connect(ctx, v.Platform, v.URL, v.Relogin)
-		}
-		if v.URL != "" || v.Relogin {
-			return social.Fail("invalid_input", "validate", "仅 connect 接受 url 或 relogin。")
-		}
-		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account}, Op: social.Action("account", v.Action), Tab: v.Tab, Headed: v.Headed})
-	})
+			if v.URL != "" || v.Relogin {
+				return social.Fail("invalid_input", "validate", "仅 connect 接受 url 或 relogin。")
+			}
+			return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account}, Op: social.Action("account", v.Action), Tab: v.Tab, Headed: v.Headed})
+		})
+	}
 	register(srv, "social_browser", "独立标签页复用登录态：open(url,可选headed)/snapshot/screenshot(会话展示)/act(kind=click/type/press/scroll/select/upload)/wait/close。upload 必传 confirm=true 且限 .local/data/media；任何会修改/发布/删除平台内容的交互前须先取得用户当次明确授权。未内置业务成功后最后一次 close 带 business，仅 evolution.suggest 时询问是否固化，用户拒绝调 decline 带同一 business。", func(ctx context.Context, v social.BrowserArgs) social.Result {
 		if v.Action == "decline" {
 			return s.DeclineSuggestion(v.Platform, v.Business)
 		}
 		return s.Invoke(ctx, social.Command{Scope: v.Scope, Op: social.Action("browser", v.Action), Browser: v.Browser})
 	})
+	if candidate {
+		return
+	}
 	register(srv, "social_posts", "list/detail(可 brief)/delete。YouTube list 默认汇总频道及全部视频、Shorts、直播的播放/点赞/评论。delete 必传 feed_id 与完整 title（未开放确定层写入的平台与编辑操作走 social_browser）。", func(ctx context.Context, v social.PostsArgs) social.Result {
 		c := social.Command{Scope: v.Scope, Op: social.Action("posts", v.Action), Feed: v.Feed, Limit: v.Limit, Brief: v.Brief}
 		if v.Action == "delete" {

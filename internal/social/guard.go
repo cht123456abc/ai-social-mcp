@@ -10,13 +10,13 @@ import (
 
 // RiskPolicy controls per-platform pacing and automatic cooldown after a verification challenge.
 type RiskPolicy struct {
-	WriteMin      time.Duration
-	WriteJitter   time.Duration
-	InteractMin   time.Duration
-	InteractJit   time.Duration
-	SearchMin     time.Duration
-	SearchJitter  time.Duration
-	Cooldown      time.Duration
+	WriteMin     time.Duration
+	WriteJitter  time.Duration
+	InteractMin  time.Duration
+	InteractJit  time.Duration
+	SearchMin    time.Duration
+	SearchJitter time.Duration
+	Cooldown     time.Duration
 }
 
 // DefaultRiskPolicy returns conservative defaults for daily single-account operations.
@@ -114,6 +114,10 @@ const (
 )
 
 func opPaceClass(op string) paceClass {
+	// Public capability reads share the existing search pacing budget.
+	if actionID.MatchString(op) {
+		return paceSearch
+	}
 	switch op {
 	case "publish_content", "publish_with_video", "delete_post":
 		return paceWrite

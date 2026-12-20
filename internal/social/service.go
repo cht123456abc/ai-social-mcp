@@ -3,6 +3,7 @@ package social
 import "sync"
 
 type Service struct {
+	platforms  map[string]Platform
 	newBrowser func(string) ConnectDriver
 	dynamic    sync.Map // dynamically registered default profiles only
 	drivers    map[string]Driver

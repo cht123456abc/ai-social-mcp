@@ -362,3 +362,11 @@ func (d *Session) ensureStarted(headed, forceMode bool) error {
 	d.Page = p
 	return nil
 }
+
+// CapabilityPage reuses the leased main page, never the smart browser tab.
+func (d *Session) CapabilityPage() (*rod.Page, error) {
+	if err := d.Start(); err != nil {
+		return nil, err
+	}
+	return d.Page, nil
+}

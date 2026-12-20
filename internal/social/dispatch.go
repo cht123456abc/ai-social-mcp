@@ -53,6 +53,11 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 	if v := c.validate(s.platformKnown); v.Code != "" {
 		return v
 	}
+	if c.Op == "get_my_profile" {
+		if _, ok := s.platform(c.Platform).find("account.profile"); ok {
+			return s.run(ctx, RunArgs{Scope: Scope{Platform: c.Platform, Account: c.Account, Action: "account.profile"}, Args: map[string]any{"tab": c.Tab}}, true)
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	d := s.driver(c.Platform)

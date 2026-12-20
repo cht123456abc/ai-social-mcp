@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/bilibili"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
@@ -269,6 +270,15 @@ func Run() error {
 	s.SetCDPEnabled(os.Getenv("AI_SOCIAL_CDP") == "1")
 	s.SetRiskGuard(social.NewRiskGuard(social.DefaultRiskPolicy()))
 	defer s.Close()
+	compiled := platforms.Registry()
+	for _, p := range compiled {
+		if home, ok := browser.ConnectHome(p.Home); !ok || home != p.Home || !validExtraPlatform(p.Name) || browser.ValidateSmartURL(p.Name, home, false) != nil {
+			return fmt.Errorf("invalid compiled home for %q", p.Name)
+		}
+	}
+	if err = s.Install(compiled); err != nil {
+		return err
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	return server(s).Run(ctx, &mcp.StdioTransport{})
