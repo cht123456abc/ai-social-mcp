@@ -15,6 +15,7 @@ const home = "https://github.com/"
 func Platform() social.Platform {
 	return social.Platform{Name: "github", Home: home, Capabilities: []social.Capability{
 		social.Read("repository.summary", "公开仓库的完整名称和 About 简介。", social.Public, validateRepository, summary),
+		social.Read("repository.topics", "指定公开仓库可见的 Topics 标签，未加载或无标签时不返回空列表。", social.Public, validateRepository, topics),
 	}}
 }
 
@@ -34,12 +35,13 @@ func validateRepository(in repositoryInput) error {
 }
 
 type repositoryPage struct {
-	URL          string   `json:"url"`
-	Loaded       bool     `json:"loaded"`
-	Names        []string `json:"names"`
-	Visibility   []string `json:"visibility"`
-	Canonicals   []string `json:"canonicals"`
-	Descriptions []string `json:"descriptions"`
+	Groups       [][]topic `json:"groups"`
+	URL          string    `json:"url"`
+	Loaded       bool      `json:"loaded"`
+	Names        []string  `json:"names"`
+	Visibility   []string  `json:"visibility"`
+	Canonicals   []string  `json:"canonicals"`
+	Descriptions []string  `json:"descriptions"`
 }
 
 type repositorySummary struct {
@@ -47,17 +49,22 @@ type repositorySummary struct {
 	Description string
 }
 
-const readRepository = `() => {
+const readRepository = `withTopics => {
 	if (location.origin !== 'https://github.com' || document.readyState === 'loading') {
 		return {url: location.href, loaded: false};
 	}
 	const meta = (selector) => Array.from(document.head.querySelectorAll(selector), (node) => node.content);
-	const descriptions = Array.from(document.querySelectorAll(
+	const visible = node=>node.checkVisibility({visibilityProperty:true,opacityProperty:true});
+ const groups = withTopics ? Array.from(document.querySelectorAll('react-app[app-name="code-view"] [data-component="TopicTag.Group"]')).filter(visible).map(g=>
+  Array.from(g.querySelectorAll('[data-component="TopicTag"]'),a=>({label:visible(a)?a.innerText.trim():'',url:a.href}))
+ ) : [];
+ const descriptions = withTopics ? [] : Array.from(document.querySelectorAll(
 		'react-app[app-name="code-view"] [class^="sidebarSection__"] > p[class^="description__"][data-component="Text"]'
 	)).filter((node) => node.checkVisibility({visibilityProperty: true})).map((node) => node.textContent.trim());
 	return {
 		url: location.href,
 		loaded: true,
+ groups,
 		names: meta('meta[name="octolytics-dimension-repository_nwo"]'),
 		visibility: meta('meta[name="octolytics-dimension-repository_public"]'),
 		canonicals: meta('meta[property="og:url"]'),
@@ -65,20 +72,29 @@ const readRepository = `() => {
 	};
 }`
 
-func summary(ctx context.Context, v social.View, in repositoryInput) social.Result {
+func loadRepository(ctx context.Context, v social.View, in repositoryInput, withTopics bool) (repositoryPage, error) {
+	var snapshot repositoryPage
 	page := v.Page.Context(ctx)
 	if err := page.Navigate(home + in.Owner + "/" + in.Repo); err != nil {
-		return social.PageError()
+		return snapshot, err
 	}
 	if err := page.WaitLoad(); err != nil {
-		return social.PageError()
+		return snapshot, err
 	}
-	value, err := page.Eval(readRepository)
+	value, err := page.Eval(readRepository, withTopics)
 	if err != nil {
-		return social.PageError()
+		return snapshot, err
 	}
-	var snapshot repositoryPage
+
 	if err := value.Value.Unmarshal(&snapshot); err != nil {
+		return snapshot, err
+	}
+	return snapshot, nil
+}
+
+func summary(ctx context.Context, v social.View, in repositoryInput) social.Result {
+	snapshot, err := loadRepository(ctx, v, in, false)
+	if err != nil {
 		return social.PageError()
 	}
 	out, err := verifiedSummary(in, snapshot)
@@ -95,18 +111,23 @@ func matchesRepository(rawURL, fullName string) bool {
 		strings.EqualFold(u.EscapedPath(), "/"+fullName)
 }
 
-func verifiedSummary(in repositoryInput, page repositoryPage) (repositorySummary, error) {
+func checkRepository(in repositoryInput, page repositoryPage) error {
 	requested := in.Owner + "/" + in.Repo
 	if !page.Loaded || !matchesRepository(page.URL, requested) ||
 		len(page.Names) != 1 ||
 		len(page.Visibility) != 1 || page.Visibility[0] != "true" ||
-		len(page.Canonicals) != 1 || !matchesRepository(page.Canonicals[0], requested) ||
-		len(page.Descriptions) != 1 || strings.TrimSpace(page.Descriptions[0]) == "" || !social.Valid(page.Descriptions[0], 2048) {
-		return repositorySummary{}, errors.New("unverified GitHub repository summary")
+		len(page.Canonicals) != 1 || !matchesRepository(page.Canonicals[0], requested) {
+		return errors.New("unverified GitHub repository summary")
 	}
 	owner, repo, _ := strings.Cut(page.Names[0], "/")
 	if validateRepository(repositoryInput{Owner: owner, Repo: repo}) != nil || !strings.EqualFold(page.Names[0], requested) {
-		return repositorySummary{}, errors.New("unverified GitHub repository name")
+		return errors.New("unverified GitHub repository name")
+	}
+	return nil
+}
+func verifiedSummary(in repositoryInput, page repositoryPage) (repositorySummary, error) {
+	if checkRepository(in, page) != nil || len(page.Descriptions) != 1 || !social.Valid(page.Descriptions[0], 2048) {
+		return repositorySummary{}, errors.New("unverified description")
 	}
 	return repositorySummary{FullName: page.Names[0], Description: page.Descriptions[0]}, nil
 }
