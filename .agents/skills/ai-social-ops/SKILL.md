@@ -13,7 +13,9 @@ description: 通过 ai-social-mcp 查询、编辑、互动、处理通知或发�
 
 检查结构化结果的账号、动作、提交状态和回执。verified 无需再查。unknown、verify_first、中断或不符时停止，按 task_id 查 social_task，仅只读核实。查无记录也禁止换键、账号或渠道重发。
 
-遇到 page_changed 或 delete_unavailable（且非登录、验证、权限或 unknown 回执）时，优先用内置 `social_browser`（open/snapshot/screenshot）查看真实页面、收集脱敏线索，再转入[维护卡](../ai-social-maintenance/SKILL.md)修复驱动并复验（用完调 `close` 或 `release`）。
+遇到 `page_changed`、`delete_unavailable` 等异常，先判断用户要求的结果还缺什么。忽略不影响本次任务的故障。遵守上述账号、授权和回执限制，优先用已有工具（包括 `social_browser`）补齐并核实结果，用完调 `close` 或 `release`。能完整、可靠交付就结束，不改代码。
+
+若仍缺必要结果（如漏掉一类视频或某项指标），且原因是可修复的程序故障，主动转入[维护卡](../ai-social-maintenance/SKILL.md)，仅修复阻塞点并复验原任务。不要把部分结果当作完成，也不要把登录、验证、权限或提交状态不明当作驱动故障。
 
 临时、低频操作（如编辑已发布作品、只读内置平台的发帖/上传/互动/删稿）、未覆盖新功能或经 `social_connect` / `AI_SOCIAL_EXTRA_PLATFORMS` 挂载的新平台（`mode=browser_only`），直接使用内置 `social_browser`（`open`/`snapshot`/`screenshot`/`act`/`wait`/`close`，默认无头，需人工过验证传 `headed=true`）复用登录态，无需外部浏览器工具；`upload` 必传 `confirm=true` 且限 `.local/data/media`，任何会修改/发布/删除平台内容的交互前须先获用户当次明确授权，用完调 `close` 或 `release`（对外 `action=cdp` 默认关闭，仅开发者设 `AI_SOCIAL_CDP=1` 时使用）。跑通高频路径后主动询问是否固化进确定层，确认后整理脱敏线索转入[维护卡](../ai-social-maintenance/SKILL.md)。
 
