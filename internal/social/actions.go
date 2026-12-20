@@ -79,7 +79,7 @@ type AnalyticsArgs struct {
 	Note string `json:"note_id,omitempty"`
 }
 type Browser struct {
-	Business string   `json:"business,omitempty" jsonschema:"仅成功任务最后一次 close 或拒绝提醒 decline 传：channel_analytics（频道/作品数据）、list_feeds、get_feed_detail、search_feeds、get_note_stats、list_comments、list_notifications、get_my_profile、publish_content、publish_with_video、edit_post、delete_post、like_feed、favorite_feed、post_comment_to_feed、reply_comment_in_feed"`
+	Business string   `json:"business,omitempty" jsonschema:"仅完整成功最后一次 close 或拒绝时 decline。沿用旧类别或 2–4 段小写英文点分业务名（如 community.rules、post.publish.image），最长 64。禁止原文、账号、网址、文件名。"`
 	URL      string   `json:"url,omitempty" jsonschema:"Target http(s) URL for open"`
 	Headed   bool     `json:"headed,omitempty" jsonschema:"Open visible window for open"`
 	Kind     string   `json:"kind,omitempty" jsonschema:"act kind: click/type/press/scroll/select/upload"`

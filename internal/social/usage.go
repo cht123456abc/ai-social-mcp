@@ -9,6 +9,11 @@ const (
 
 // Keep labels independent of user wording. Never persist free-form intent or page text.
 func validBusiness(name string) bool {
+	// Existing clients retain their original rows and identifiers. New
+	// categories use the exact same constrained names as compiled capabilities.
+	if len(name) <= 64 && actionID.MatchString(name) {
+		return true
+	}
 	switch name {
 	case "channel_analytics", "list_feeds", "get_feed_detail", "search_feeds", "get_note_stats",
 		"list_comments", "list_notifications", "get_my_profile", "publish_content", "publish_with_video",
@@ -25,7 +30,7 @@ func (s *Service) recordBusiness(d Driver, c Command, result *Result) {
 	if name == "channel_analytics" {
 		op = "get_creator_stats"
 	}
-	if d.Supports(op) {
+	if _, covered := s.platform(c.Platform).find(name); covered || d.Supports(op) {
 		return
 	}
 	count, err := s.store.completeBusiness(c.Platform, name, c.Key, time.Now())
