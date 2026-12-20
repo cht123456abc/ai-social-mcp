@@ -33,18 +33,19 @@ Instead of juggling fragile per-platform scripts or heavy Python/Node browser ru
 ## Why AI Social MCP?
 
 - **Lightweight in both runtime & AI tokens**: Single pure-Go binary (`rod`, `modelcontextprotocol/go-sdk`, `modernc.org/sqlite`), zero Python/Node runtime, Chrome launched on demand and released when idle. All platforms share **11 MCP tools**; QR codes and screenshots are attached via standard `ImageContent` (stripped of raw Base64 from `structuredContent` by default) to keep AI context minimal.
-- **Two-layer architecture (Deterministic + Built-in Smart Layer)**:
-  - **10 deterministic tools** (`social_inspect`, `social_connect`, `social_account`, `social_posts`, `social_search`, `social_interact`, `social_notifications`, `social_analytics`, `social_publish`, `social_task`) with default read-only switches, idempotency keys, SQLite task ledger, persistent cross-process risk cooldowns, and post-publish read-back verification.
-  - **1 built-in smart layer (`social_browser`)**: Reuses each platform's isolated logged-in Chrome session in a dedicated tab (`open` / `snapshot` / `screenshot` / `act` / `wait` / `close`). No external Node/Playwright/DevTools MCP required — works out of the box in any stdio MCP client.
+- **Two layers**. The 10 built-in tools (`social_inspect`, `social_connect`, `social_account`, `social_posts`, `social_search`, `social_interact`, `social_notifications`, `social_analytics`, `social_publish`, `social_task`) handle routine operations with account checks, deduplication and receipt verification. `social_browser` reuses the platform’s isolated Chrome session.
+- **AI-driven self-evolution**. The agent uses `social_browser` to explore new platforms and tasks beyond the built-in tools. Developing or repairing a driver requires source access and permission to edit, test and build the project.
+  - **Ask before adding a driver.** MCP counts successful tasks reported by the agent across sessions. After three completions in 30 days for the same platform profile and task category, the agent asks whether to add built-in support. Only with explicit approval does it implement, test and build a driver for future sessions.
+  - **Repair only when blocked.** The agent tries existing tools first. If a software fault still prevents a complete, reliable result, it fixes the affected code and verifies the original task again. Sign-in, identity checks and permission issues require user action.
 - **Two-stage extensibility for new platforms**:
   - **Stage 1** uses one `social_connect` call to connect a new platform. Use `social_browser` for subsequent tasks. Existing `AI_SOCIAL_EXTRA_PLATFORMS` settings still work.
-  - **Stage 2 (Optional deterministic codification)**: Once high-frequency flows stabilize, developers can run `cmd/platform-probe` to collect PII-sanitized DOM/API clues and reuse `internal/creator` (~80 lines per creator-studio platform) without adding new MCP tools.
+  - **Stage 2**. With user approval, developers can collect sanitized page details with `cmd/platform-probe` and reuse `internal/creator` to add a driver without adding MCP tools.
 
 ### Frequent task suggestions in v2.16.0
 
 The agent classifies the user’s goal and reports a completed browser-only task once on the final close, e.g. `social_browser(action="close", business="channel_analytics")` for channel or multi-post metrics. Omit the label for intermediate closes, partial results or failures. Reuse a unique `key` for retries across tabs. Local SQLite tracks completion, prompt and decline times and optional key digests by platform profile and category. No background scan or extra lookup is required.
 
-The third success in a rolling 30-day window returns `data.evolution.suggest=true` and a count. Ask before implementing a driver. Each prompt suppresses repeats for 30 days. On explicit refusal, call `social_browser(action="decline", platform=..., business=...)` to restart that interval. Built-in operations and unlabeled closes are excluded.
+When a suggestion is due, MCP returns `data.evolution.suggest=true` and the rolling 30-day count. Each prompt suppresses repeats for 30 days. On explicit refusal, call `social_browser(action="decline", platform=..., business=...)` to restart that interval. Built-in operations and unlabeled closes are excluded.
 
 ### YouTube Studio in v2.15.0
 

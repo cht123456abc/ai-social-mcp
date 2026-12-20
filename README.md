@@ -26,7 +26,7 @@
 
 **AI Social MCP** 是一个面向 AI Agent（Claude Desktop、Cursor、Cherry Studio、Antigravity 等）的**本地优先（Local-First）跨平台社媒 MCP 服务器**，旨在让 AI 用极低的上下文成本与严格的安全护栏，统一完成多平台账号管理、内容调研、数据分析与授权发布。
 
-针对传统社媒自动化工具普遍存在的**多套脚本难维护、依赖笨重、页面改版即瘫痪、写入易误发或重发**等痛点，本项目以单一 Go 二进制（~18 MB，零 Python/Node 依赖）收敛出 **11 个共享 MCP 工具**，内置**小红书、抖音、微信视频号、B站、X、YouTube**六平台驱动，并通过内置受限智能浏览器 `social_browser` 支持任意新平台**零代码开箱扩展**与页面改版自愈。所有登录会话、SQLite 任务账本与素材均严格保留在用户本机，默认只读运行，不上传任何凭证或第三方云端数据。
+针对传统社媒自动化工具普遍存在的**多套脚本难维护、依赖笨重、页面改版即瘫痪、写入易误发或重发**等痛点，本项目以单一 Go 二进制（~18 MB，零 Python/Node 依赖）收敛出 **11 个共享 MCP 工具**，内置**小红书、抖音、微信视频号、B站、X、YouTube**六平台驱动，并通过内置受限智能浏览器 `social_browser` 支持任意新平台**零代码开箱扩展**与页面改版排查。所有登录会话、SQLite 任务账本与素材均严格保留在用户本机，默认只读运行，不上传任何凭证或第三方云端数据。
 
 ---
 
@@ -36,21 +36,24 @@
 - **极简底座**：纯 Go 单文件二进制（约 **18 MB**），零 Python/Node 运行时，全仓仅 **3 个直接依赖**（`rod`、`modelcontextprotocol/go-sdk`、`modernc.org/sqlite`）。按需启动独立 Chrome，空闲自动释放，主进程空闲 CPU 趋近于零。
 - **极低 Token 成本**：所有平台收敛为 **11 个共享工具**（10 个确定层业务工具 + 1 个内置极简智能层 `social_browser`）；完整数据放在 `structuredContent`，文本默认只返回摘要；二维码与截图仅通过标准 `ImageContent` 附带，默认从 `structuredContent` 剔除原始 Base64 仅保留紧凑元信息（`image_attached`/`image_mime`/`image_bytes`），媒体与页面快照自动去噪，减少 AI 的上下文占用与调用往返。
 
-### 2. 原生自我进化（确定层业务工具 + 内置极简智能层）
-- **确定层（10 个业务工具）**：承接高频、高风险、强护栏操作——账号核验、默认只读开关、幂等 `key` 与 SQLite 任务账本、`unknown` 自动冻结禁重发、平台节流冷却与拟人化交互。
-- **内置极简智能层（`social_browser`）**：直接复用本进程各平台已登录的隔离 Chrome（独立临时标签页），提供 `open` / `snapshot` / `screenshot` / `act` / `wait` / `close` 六个原子动作。**无需 Node.js、无需额外安装 Chrome DevTools MCP 或配置端口**，在任意 MCP 客户端（含无终端聊天客户端）均可单二进制开箱即用，承接低频运营、页面改版排障与新平台探路。
-- **开发者外接逃生舱（`AI_SOCIAL_CDP=1`，默认关闭）**：对外借出 `127.0.0.1` CDP 端口默认关闭以缩小安全面；开发者如需用 `cmd/platform-probe` 或 Chrome DevTools / Playwright 深度抓包调试，设 `AI_SOCIAL_CDP=1` 一键开启。
-- **自我进化闭环**：`页面改版 / 新需求 → social_browser（或开发者 platform-probe）实机探路 → 提取脱敏线索 → 按维护卡固化进驱动并补离线回归测试 → 重编切换`。高频稳定路径沉淀为确定层，低频边缘路径留在智能层，系统越用越稳而不膨胀。
+### 2. AI 驱动的自我进化
+
+AI 用 `social_browser` 探索新平台和未覆盖的操作。开发和修复驱动需要 Agent 能访问源码，并有权限修改、测试和构建项目。
+
+- **高频操作先询问**。MCP 在本地跨会话统计 AI 上报的成功任务。同一平台配置下，同类任务在 30 天内完成 3 次，AI 会询问是否固化。用户明确同意后，Agent 才开发、测试并编译驱动，后续会话可直接复用。
+- **仅修复阻塞任务的故障**。AI 优先用现有工具完成任务。只有程序故障导致必要结果缺失，且替代路径也无法可靠补齐时，Agent 才修复相关代码并重新验证原任务。登录、身份验证和权限问题交由用户处理。
+
+10 个确定层工具负责账号核验、业务操作、幂等去重和回执核实。`social_browser` 复用隔离的 Chrome 登录态，无需额外安装浏览器工具。
 
 ### 3. 高扩展性（新平台两阶段快速接入）
 - **阶段一 · 一次调用接入**。使用 `social_connect`，只需 `platform`，首次另传 `url`。完成接入后即可使用 `social_browser`。保留 `AI_SOCIAL_EXTRA_PLATFORMS` 兼容已有配置。
-- **阶段二 · 渐进固化进确定层（开发者 / Coding Agent 按需沉淀）**：跑熟高频路径后，用 `cmd/platform-probe` 提取脱敏页面线索，创作者后台与内容主页类平台仅需约 85–135 行配置与页面脚本即可复用 `internal/creator` 引擎（支持跨域 `LoginOrigin`、自定义身份源、动态 `/{handle}` 主页路由、可选扫码与按能力渐进开放）平滑升级为完整双层驱动，不需要新增 MCP 工具（B站 `internal/platforms/bilibili`、X `internal/platforms/x` 均经此两阶段实机验证落地）。
+- **阶段二 · 按需固化**。经用户确认后，可用 `cmd/platform-probe` 收集脱敏线索，复用 `internal/creator` 开发驱动。B 站和 X 已通过这两阶段接入，沿用现有 MCP 工具。
 
 #### v2.16.0 高频业务提醒
 
 AI 按用户目标归类，未内置任务完整成功后仅在最后一次 `social_browser(action="close", business="channel_analytics")` 上报一次（例为频道或多条作品数据）。失败、部分结果和中途关页省略 `business`。同一任务跨标签页重试可复用唯一 `key`。本地 SQLite 按平台配置和业务类别统计近 30 天，保留完成时间、提醒和拒绝时间及可选 key 摘要。无需后台扫描或额外查询。
 
-第 3 次成功时返回 `data.evolution.suggest=true` 和次数，AI 随答复询问是否固化，明确同意后才开发。提醒后 30 天内不重复询问。明确拒绝时调用 `social_browser(action="decline", platform=原平台, business=原类别)`，从拒绝起静默 30 天。已内置的对应能力跳过统计。旧客户端省略业务类别时不计数。
+满足提醒条件时，MCP 返回 `data.evolution.suggest=true` 和次数。提醒后 30 天内不重复询问。明确拒绝时调用 `social_browser(action="decline", platform=原平台, business=原类别)`，从拒绝起静默 30 天。已内置的对应能力跳过统计。旧客户端省略业务类别时不计数。
 
 #### v2.15.0 新增 YouTube 只读查询
 
@@ -177,7 +180,7 @@ flowchart LR
 - **内置智能层（默认开箱可用）**：调用 `social_browser(platform, action=...)` 在该平台隔离 Chrome 中自动管理**独立临时标签页**（不污染确定层主标签页），支持 `open`（可选 `headed=true`）、`snapshot`（去噪文本与编号 `[e1..eN]` 控件列表，支持同源 `iframe`，密码自动脱敏）、`screenshot`（会话内展示 JPEG 截图）、`act`（`click`/`type`/`press`/`scroll`/`select`/`upload`，走拟人化节奏）、`wait`、`close`。
 - **内置安全边界**：不开放任意 JS `eval`；内置六平台强制官方域名白名单，额外新平台禁止 `file://`、凭据与私网/回环 SSRF（跳转后亦二次核验）；`upload` 强制 `confirm=true` 且限定 `<data_dir>/media` 合法普通文件；任何会修改、发布或删除平台内容的交互前仍须取得用户当次明确授权。
 - **开发者外接 CDP（一键开关，默认关闭）**：日常运营与常规改版排查无需开启；仅在需要运行 `cmd/platform-probe` 或外接 Chrome DevTools / Playwright 深度抓包调试时，设置 `AI_SOCIAL_CDP=1` 开启 `social_account(platform, action="cdp")`（仅监听 `127.0.0.1`，默认租约 15 分钟，`platform-probe` 自动注入该开关）。
-- **自我进化闭环**：通过 `social_browser` 或 `platform-probe` 跑通新功能路径、定位页面改版或摸清新平台页面结构后，整理脱敏页面线索，按 [维护卡](.agents/skills/ai-social-maintenance/SKILL.md) 沉淀进对应驱动或基于 `internal/creator` 新建平台适配器，并补充离线回归测试。
+- **驱动维护**。开发或修复时，按[维护卡](.agents/skills/ai-social-maintenance/SKILL.md)使用脱敏线索，补充离线回归测试，重编后用新进程复验原只读请求。
 
 ## 删除本人作品
 
