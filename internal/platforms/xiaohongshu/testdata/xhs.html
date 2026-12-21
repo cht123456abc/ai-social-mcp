@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <div id="app">
-<div class="main-container"><li class="user side-bar-component"><a class="link-wrapper" href="#me"><span class="channel">我</span></a></li></div>
+<div class="main-container"><li class="user side-bar-component"><a class="link-wrapper" href="/user/profile/test-xhs" onclick="event.preventDefault();if(location.protocol==='https:')history.pushState(null,'',this.href)"><span class="channel">我</span></a></li></div>
 <div class="interact-container"><div class="left">
 <button class="like-lottie" onclick="flags.liked=!flags.liked">赞</button>
 <button class="reds-icon collect-icon" onclick="flags.collected=!flags.collected">收藏</button>
@@ -35,7 +35,7 @@ function submitComment() {
 const flags={liked:false,collected:false};
 const feed={id:"n1",xsecToken:"fixture-reference-only",modelType:"note",noteCard:{type:"video",displayTitle:"样例视频",user:{userId:"test-xhs"}}};
 window.__INITIAL_STATE__={
- user:{userInfo:{value:{userId:"test-xhs",nickname:"离线账号"}},userPageData:{value:{basicInfo:{nickname:"离线账号"},interactions:[]}},notes:{value:[[feed]]}},
+ user:{userInfo:{value:{userId:"test-xhs",redId:"fixture-red",nickname:"离线账号"}},userPageData:{value:{basicInfo:{userId:"test-xhs",redId:"fixture-red",nickname:"离线账号"},interactions:[]}},activeTab:{value:{query:"note",index:0}},isFetchingNotes:{value:[false]},notes:{value:[[feed]]}},
  notification:{notificationMap:{mentions:{hasMore:false,messageList:[notice]}},notificationCount:{mentions:1,likes:2,connections:3,unreadCount:6}},
  feed:{feeds:{value:[feed,{modelType:"live_v2",id:"ignore-me"}]}},
  note:{noteDetailMap:{n1:{note:{noteId:"n1",title:"样例视频",type:"video",interactInfo:flags,user:{userId:"test-xhs"}},comments:{list:[{id:"c1",content:"样例评论"}]}}}}

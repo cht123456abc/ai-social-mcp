@@ -1,4 +1,5 @@
 <!doctype html><meta charset="utf-8">
+<div class="user-info"><img class="user_avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">测试</div>
 <title>本地创作表单</title>
 <style>
 .creator-tab {display:inline-block;padding:12px;margin:4px;border:1px solid}
@@ -12,11 +13,17 @@
 <div role="textbox" contenteditable="true"></div>
 <div class="permission-card-wrapper"><div class="d-select-content" onclick="document.querySelector('.d-options-wrapper').hidden=false">公开可见</div></div>
 <div hidden class="d-options-wrapper"><div class="d-grid-item"><div class="custom-option" onclick="document.querySelector('.d-select-content').innerText=this.innerText;this.closest('.d-options-wrapper').hidden=true">仅自己可见</div></div></div>
-<div class="publish-page-publish-btn"><button class="bg-red" disabled>在本地样例提交</button></div>
+<div class="publish-page-publish-btn"><button class="bg-red" disabled>发布</button></div>
 <script>
+window.__INITIAL_STATE__={user:{userInfo:{value:{userId:"test-xhs"}}}}
 let kind='',file=''
 const button=document.querySelector('button')
-function selectKind(value){kind=value}
+function selectKind(value){
+ kind=value
+ const video=kind==='video'
+ document.querySelectorAll('.creator-tab').forEach((el,i)=>el.classList.toggle('active',i===(video?1:0)))
+ document.querySelector('input[type=file]').accept=video?'video/*':'image/*'
+}
 document.querySelector('input[type=file]').onchange=async event=>{
  const chosen=event.target.files[0]
  if (!kind||!chosen||chosen.name!==(kind==='normal'?'sample.png':'sample.mp4'))return
@@ -37,6 +44,13 @@ button.onclick=async()=>{
  if (!title||!body||!file)return
  // Only form metadata reaches the in-memory test handler. File bytes stay here.
  const result=await fetch('/_fixture/confirm?'+new URLSearchParams({kind,title,body,file}))
- if(result.ok)history.replaceState(null,'','/_fixture/accepted')
+ if(result.ok){
+   const {noteId}=await result.json()
+   const success=document.createElement('div')
+   success.className='publish-success'
+   success.innerText='发布成功'
+   document.body.appendChild(success)
+   history.replaceState(null,'','/publish/success?noteId='+noteId)
+ }
 }
 </script>

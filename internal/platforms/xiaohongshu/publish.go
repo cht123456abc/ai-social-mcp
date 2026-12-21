@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,61 +29,106 @@ const (
 	aiDeclarationOption = "笔记含AI合成内容"
 )
 
-func publishNote(ctx context.Context, page *rod.Page, c social.Command) error {
-	isVideo := c.Op == "publish_with_video"
-	tabName := "上传图文"
-	if isVideo {
-		tabName = "上传视频"
-	}
-	private := c.Visibility == "仅自己可见"
-	if private {
-		remove, err := page.EvalOnNewDocument(privateGuard)
-		if err != nil {
-			return err
-		}
-		defer remove()
-	}
-
-	if err := openCreatorPublishPage(ctx, page, tabName); err != nil {
-		return err
-	}
-	if private {
-		if err := requirePrivateGuard(page); err != nil {
-			return err
-		}
-	}
-
-	p := page.Context(ctx).Timeout(5 * time.Minute)
-	if isVideo {
-		if err := uploadVideo(ctx, p, c.Media.Video); err != nil {
-			return err
-		}
-	} else {
-		if err := uploadImages(ctx, p, c.Images); err != nil {
-			return err
-		}
-	}
-
-	return fillAndSubmitPublish(ctx, p, c)
-}
-
-func openCreatorPublishPage(ctx context.Context, page *rod.Page, tabName string) error {
-	setup := page.Context(ctx).Timeout(20 * time.Second)
+func prepareNote(ctx context.Context, page *rod.Page, c social.Command, badge creatorBadge) (*proto.RuntimeRemoteObject, error) {
+	setup := page.Timeout(20 * time.Second)
 	defer setup.CancelTimeout()
-
 	if err := setup.Navigate(creatorPublishURL); err != nil {
-		return err
+		return nil, err
 	}
 	if err := waitCreatorPublishPage(setup); err != nil {
-		return err
+		return nil, err
 	}
-	if err := clickPublishTab(setup, tabName); err != nil {
-		return err
+	if c.Visibility == "仅自己可见" {
+		if err := requirePrivateGuard(page); err != nil {
+			return nil, err
+		}
 	}
-	if err := browser.Sleep(setup.GetContext(), time.Second); err != nil {
-		return err
+	video := c.Op == "publish_with_video"
+	tab, paths := "上传图文", c.Images
+	if video {
+		tab, paths = "上传视频", []string{c.Media.Video}
 	}
-	return waitCreatorPublishPage(setup)
+	visibility := c.Visibility
+	if visibility == "" {
+		visibility = "公开可见"
+	}
+	tags := make([]string, len(c.Media.Tags))
+	for i, raw := range c.Media.Tags {
+		tags[i] = strings.TrimSpace(strings.TrimLeft(raw, "#"))
+		if tags[i] == "" {
+			return nil, errors.New("empty topic")
+		}
+	}
+	expected := map[string]any{
+		"account": c.Account, "badge": badge, "tab": tab, "video": video, "count": len(paths),
+		"title": c.Media.Title, "body": strings.ReplaceAll(strings.ReplaceAll(c.Media.Content, "\r\n", "\n"), "\r", "\n"),
+		"tags": tags, "visibility": visibility, "original": c.Original, "ai": c.AI,
+	}
+	v, err := setup.Eval(`expected => window.__socialPublish("start",expected)`, expected)
+	if err != nil || !v.Value.Bool() {
+		return nil, errors.New("creator account or tab mismatch")
+	}
+	if err := browser.Sleep(ctx, time.Second); err != nil {
+		return nil, err
+	}
+	for i, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil || info.Size() == 0 {
+			return nil, errors.New("missing upload")
+		}
+		input, err := page.Evaluate(rod.Eval(`(name,size)=>window.__socialPublish('input',{name,size})`, filepath.Base(path), info.Size()).ByObject())
+		if err != nil || input.ObjectID == "" {
+			return nil, errors.New("upload target unavailable")
+		}
+		in, err := page.ElementFromObject(input)
+		if err != nil {
+			return nil, err
+		}
+		if err := in.SetFiles([]string{path}); err != nil {
+			return nil, err
+		}
+		if !video {
+			if err := waitImageUploadCount(ctx, page, i+1); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if video {
+		if err := page.Wait(rod.Eval(`()=>window.__socialPublish('ready')`)); err != nil {
+			return nil, err
+		}
+	}
+	v, err = page.Eval(`()=>window.__socialPublish('edit')`)
+	if err != nil || !v.Value.Bool() {
+		return nil, errors.New("unexpected editor or media")
+	}
+	if err := fillPublish(ctx, page, c); err != nil {
+		return nil, err
+	}
+	ready := page.Timeout(15 * time.Second)
+	defer ready.CancelTimeout()
+	if err := ready.Wait(rod.Eval(`()=>window.__socialPublish('ready')`)); err != nil {
+		return nil, err
+	}
+	browser.Delay(ctx, browser.BeforeSubmit)
+	return armPublish(page)
+}
+
+func armPublish(page *rod.Page) (*proto.RuntimeRemoteObject, error) {
+	fn, err := page.Evaluate(rod.Eval(`()=>window.__socialPublish('arm')`).ByObject())
+	if err != nil || fn.Type != proto.RuntimeRemoteObjectTypeFunction || fn.ObjectID == "" {
+		return nil, errors.New("publish form changed")
+	}
+	return fn, nil
+}
+
+func clickPublish(page *rod.Page, fn *proto.RuntimeRemoteObject) error {
+	// Binding This prevents Rod from retrying this call on a new document.
+	v, err := page.Evaluate(rod.Eval(`function(){return this()}`).This(fn).ByUser())
+	if err != nil || !v.Value.Bool() {
+		return errors.New("publish click not confirmed")
+	}
+	return nil
 }
 
 func waitCreatorPublishPage(page *rod.Page) error {
@@ -129,7 +174,7 @@ func creatorPublishRoute(rawURL string) (bool, error) {
 	if host != creatorHost {
 		return false, nil
 	}
-	return strings.TrimSuffix(path, "/") == creatorPublishPath, nil
+	return rawURL == creatorPublishURL, nil
 }
 
 func hasCreatorUploadPanel(page *rod.Page) bool {
@@ -145,135 +190,10 @@ func hasCreatorUploadPanel(page *rod.Page) bool {
 	return err == nil && found
 }
 
-func clickPublishTab(page *rod.Page, tabName string) error {
-	ctx := page.GetContext()
-	ticker := time.NewTicker(200 * time.Millisecond)
-	defer ticker.Stop()
-
-	for ctx.Err() == nil {
-		tab, blocked, err := findPublishTab(page, tabName)
-		switch {
-		case err != nil:
-		case blocked:
-			dismissPopCover(ctx, page)
-		case tab != nil:
-			if browser.Click(tab) == nil {
-				return nil
-			}
-		}
-		select {
-		case <-ctx.Done():
-		case <-ticker.C:
-		}
-	}
-	return fmt.Errorf("publish tab %q unavailable: %w", tabName, ctx.Err())
-}
-
-func findPublishTab(page *rod.Page, tabName string) (*rod.Element, bool, error) {
-	elems, err := page.Elements("div.creator-tab")
-	if err != nil {
-		return nil, false, err
-	}
-	for _, elem := range elems {
-		if !isPublishElemVisible(elem) {
-			continue
-		}
-		text, err := elem.Text()
-		if err != nil || strings.TrimSpace(text) != tabName {
-			continue
-		}
-		blocked, err := isElemBlocked(elem)
-		if err != nil {
-			return nil, false, err
-		}
-		return elem, blocked, nil
-	}
-	return nil, false, nil
-}
-
-func isElemBlocked(elem *rod.Element) (bool, error) {
-	res, err := elem.Eval(`() => {
-		const rect = this.getBoundingClientRect()
-		if (rect.width === 0 || rect.height === 0) return true
-		const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-		return !(target === this || this.contains(target))
-	}`)
-	if err != nil {
-		return false, err
-	}
-	return res.Value.Bool(), nil
-}
-
-func dismissPopCover(ctx context.Context, page *rod.Page) {
-	hasPop := func() bool {
-		ok, _, err := page.Has("div.d-popover")
-		return err == nil && ok
-	}
-	_ = page.Keyboard.Press(input.Escape)
-	_ = browser.Sleep(ctx, 200*time.Millisecond)
-	if !hasPop() {
-		return
-	}
-	_ = browser.ClickBox(page, browser.Box{X: float64(380 + rand.Intn(100)), Y: float64(20 + rand.Intn(60)), W: 4, H: 4}, nil)
-	_ = browser.Sleep(ctx, 200*time.Millisecond)
-	if !hasPop() {
-		return
-	}
-	if ok, elem, err := page.Has("div.d-popover"); err == nil && ok {
-		_ = elem.Remove()
-	}
-}
-
-func uploadImages(ctx context.Context, page *rod.Page, paths []string) error {
-	if len(paths) == 0 {
-		return errors.New("no images provided")
-	}
-	for i, path := range paths {
-		if _, err := os.Stat(path); err != nil {
-			return err
-		}
-		in, err := findImageUploadInput(page, i == 0)
-		if err != nil {
-			return err
-		}
-		if err := in.SetFiles([]string{path}); err != nil {
-			return err
-		}
-		if err := waitImageUploadCount(ctx, page, i+1); err != nil {
-			return err
-		}
-		if err := browser.Sleep(ctx, 500*time.Millisecond); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func findImageUploadInput(page *rod.Page, first bool) (*rod.Element, error) {
-	if first {
-		return page.Element(".upload-input")
-	}
-	inputs, err := page.Elements(`input[type="file"]`)
-	if err != nil || len(inputs) == 0 {
-		return nil, errors.New("image upload input missing")
-	}
-	for _, in := range inputs {
-		accept, err := in.Attribute("accept")
-		if err != nil || accept == nil {
-			continue
-		}
-		a := strings.ToLower(*accept)
-		if strings.Contains(a, "image/") || strings.Contains(a, ".jpg") || strings.Contains(a, ".png") || strings.Contains(a, ".webp") {
-			return in, nil
-		}
-	}
-	return inputs[0], nil
-}
-
 func waitImageUploadCount(ctx context.Context, page *rod.Page, want int) error {
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
-		if elems, err := page.Elements(".img-preview-area .pr"); err == nil && len(elems) >= want {
+		if elems, err := page.Elements(".img-preview-area .pr"); err == nil && len(elems) == want {
 			return nil
 		}
 		if err := browser.Sleep(ctx, 300*time.Millisecond); err != nil {
@@ -283,25 +203,7 @@ func waitImageUploadCount(ctx context.Context, page *rod.Page, want int) error {
 	return fmt.Errorf("image upload %d timed out", want)
 }
 
-func uploadVideo(ctx context.Context, page *rod.Page, videoPath string) error {
-	if _, err := os.Stat(videoPath); err != nil {
-		return err
-	}
-	in, err := page.Element(".upload-input")
-	if err != nil || in == nil {
-		in, err = page.Element(`input[type="file"]`)
-		if err != nil || in == nil {
-			return errors.New("video upload input missing")
-		}
-	}
-	if err := in.SetFiles([]string{videoPath}); err != nil {
-		return err
-	}
-	_, err = waitPublishButtonClickable(ctx, page, 5*time.Minute)
-	return err
-}
-
-func fillAndSubmitPublish(ctx context.Context, page *rod.Page, c social.Command) error {
+func fillPublish(ctx context.Context, page *rod.Page, c social.Command) error {
 	titleEl, err := page.Element("div.d-input input")
 	if err != nil {
 		return err
@@ -348,10 +250,7 @@ func fillAndSubmitPublish(ctx context.Context, page *rod.Page, c social.Command)
 		}
 	}
 
-	if err := clickPublishButton(ctx, page); err != nil {
-		return err
-	}
-	return waitPublishSuccess(ctx, page, 15*time.Second)
+	return nil
 }
 
 func findContentEditor(ctx context.Context, page *rod.Page, timeout time.Duration) (*rod.Element, error) {
@@ -835,100 +734,39 @@ func visibleElements(elems rod.Elements, err error) (rod.Elements, error) {
 	return out, nil
 }
 
-type publishBtn struct {
-	elem     *rod.Element
-	isWidget bool
-}
-
-func clickPublishButton(ctx context.Context, page *rod.Page) error {
-	btn, err := waitPublishButtonClickable(ctx, page, 15*time.Second)
+// A route change alone is not a receipt. Require an explicit success result
+// for this creator and a note ID that must also be new on the verified profile.
+func publishReceipt(page *rod.Page, account string, badge creatorBadge) string {
+	p := page.Timeout(15 * time.Second)
+	defer p.CancelTimeout()
+	v, err := p.Eval(`async (account,badge) => {
+		const visible = el => el.checkVisibility({visibilityProperty:true,opacityProperty:true})
+		for (let i=0; i<70; i++) {
+			if (location.origin !== "https://creator.xiaohongshu.com" || location !== top.location) return ""
+			if (location.pathname === "/publish/success") {
+				const u = window.__INITIAL_STATE__?.user?.userInfo
+				const me = u?.value ?? u?._value ?? u
+				const id = new URL(location.href).searchParams.get("noteId")
+				const results = [...document.querySelectorAll(".publish-success")].filter(visible)
+                const badges = [...document.querySelectorAll(".user-info")].filter(visible)
+                const marker = badges[0]
+				if (!/^[A-Za-z0-9_-]{1,128}$/.test(id || "") ||
+					location.href !== "https://creator.xiaohongshu.com/publish/success?noteId="+id ||
+					(me && (me.guest || (me.userId || me.user_id)!==account || (me.user_id && me.user_id!==account))) ||
+                    badges.length!==1 || marker.innerText.trim()!==badge.Name || marker.querySelectorAll('img.user_avatar,.user_avatar img').length!==1 || marker.querySelector('img.user_avatar,.user_avatar img')?.currentSrc!==badge.Avatar ||
+					document.querySelector(".login-container,.captcha-container") || results.length!==1 ||
+					results[0].innerText.trim()!=="发布成功") return ""
+				return id
+			}
+			if (location.href !== "https://creator.xiaohongshu.com/publish/publish?source=official") return ""
+			await new Promise(resolve => setTimeout(resolve,200))
+		}
+		return ""
+	}`, account, badge)
 	if err != nil {
-		return err
+		return ""
 	}
-	browser.Delay(ctx, browser.BeforeSubmit)
-	if !btn.isWidget {
-		return browser.Click(btn.elem)
-	}
-	if err := btn.elem.ScrollIntoView(); err != nil {
-		return err
-	}
-	if err := browser.Sleep(ctx, 200*time.Millisecond); err != nil {
-		return err
-	}
-	shape, err := btn.elem.Shape()
-	if err != nil || shape.Box() == nil {
-		return errors.New("publish widget box unavailable")
-	}
-	b := shape.Box()
-	return browser.ClickBox(page, browser.Box{X: b.X + b.Width*0.65, Y: b.Y + b.Height/2, W: 4, H: 4}, nil)
-}
-
-func waitPublishButtonClickable(ctx context.Context, page *rod.Page, maxWait time.Duration) (*publishBtn, error) {
-	deadline := time.Now().Add(maxWait)
-	var lastReason string
-	for time.Now().Before(deadline) {
-		btn, reason, err := findPublishButton(page)
-		if err == nil && btn != nil && reason == "" {
-			return btn, nil
-		}
-		if reason != "" {
-			lastReason = reason
-		}
-		if err := browser.Sleep(ctx, 500*time.Millisecond); err != nil {
-			return nil, err
-		}
-	}
-	if lastReason != "" {
-		return nil, fmt.Errorf("publish button not clickable: %s", lastReason)
-	}
-	return nil, errors.New("publish button not clickable")
-}
-
-func findPublishButton(page *rod.Page) (*publishBtn, string, error) {
-	if widgets, err := page.Elements("xhs-publish-btn"); err == nil {
-		for _, w := range widgets {
-			if !isPublishElemVisible(w) {
-				continue
-			}
-			if ip, _ := w.Attribute("is-publish"); ip != nil && *ip == "false" {
-				continue
-			}
-			if sd, _ := w.Attribute("submit-disabled"); sd != nil && *sd == "true" {
-				return &publishBtn{elem: w, isWidget: true}, "widget submit-disabled", nil
-			}
-			return &publishBtn{elem: w, isWidget: true}, "", nil
-		}
-	}
-	if buttons, err := page.Elements(".publish-page-publish-btn button.bg-red"); err == nil {
-		for _, b := range buttons {
-			if !isPublishElemVisible(b) {
-				continue
-			}
-			if isBtnDisabled(b) {
-				return &publishBtn{elem: b}, "button disabled", nil
-			}
-			if ad, _ := b.Attribute("aria-disabled"); ad != nil && *ad == "true" {
-				return &publishBtn{elem: b}, "aria-disabled", nil
-			}
-			return &publishBtn{elem: b}, "", nil
-		}
-	}
-	return nil, "", nil
-}
-
-func waitPublishSuccess(ctx context.Context, page *rod.Page, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		if info, err := page.Info(); err == nil && !strings.Contains(info.URL, creatorPublishPath) {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return errors.New("publish did not navigate away from publish page")
-		}
-		if err := browser.Sleep(ctx, 300*time.Millisecond); err != nil {
-			return err
-		}
-	}
+	return v.Value.Str()
 }
 
 var opacityZeroRE = regexp.MustCompile(`opacity:\s*0(\s|;|$)`)
@@ -952,7 +790,7 @@ func isPublishElemVisible(elem *rod.Element) bool {
 		}
 	}
 	vis, err := elem.Visible()
-	return err != nil || vis
+	return err == nil && vis
 }
 
 func isBtnDisabled(btn *rod.Element) bool {

@@ -1,0 +1,168 @@
+// Installed before the creator application's own event handlers. Bound to this
+// document only. A navigation drops all upload references and the armed button.
+(() => {
+  const editorURL = 'https://creator.xiaohongshu.com/publish/publish?source=official'
+  if (window !== top || location.href !== editorURL) return
+
+  const all = (selector, root = document) => [...root.querySelectorAll(selector)]
+  const visible = el => el.isConnected && el.getClientRects().length &&
+    !el.closest('[hidden],[inert],[aria-hidden=true]') &&
+    el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  const shown = selector => all(selector).filter(visible)
+  const one = list => list.length === 1 ? list[0] : null
+  const label = el => el?.innerText.trim()
+  const enabled = el => el && !el.matches(':disabled,.disabled,[disabled],[aria-disabled=true],[submit-disabled=true],[is-publish=false]')
+  const previews = () => all('.img-preview-area .pr')
+  const buttons = () => shown('xhs-publish-btn,.publish-page-publish-btn button.bg-red')
+  const title = () => one(shown('div.d-input input'))
+  const editor = () => one(shown('div[role=textbox][contenteditable=true],div.tiptap[contenteditable=true],div.ql-editor'))
+  const scope = () => one(shown('div.permission-card-wrapper div.d-select-content'))
+
+  let expected, pending, lastFile, armed, firing, delivered
+  const uploaded = []
+  // A carousel can render multiple copies of the tabs. Only the element
+  // actually hit at its centre is a selectable target.
+  const selectable = el => {
+    const r = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2))
+  }
+  function owner() {
+    const info = window.__INITIAL_STATE__?.user?.userInfo
+    const me = info?.value ?? info?._value ?? info
+    const badge = one(shown('.user-info'))
+    return location.href === editorURL && !document.querySelector('.login-container,.captcha-container') &&
+      (!me || (!me.guest && (me.userId || me.user_id) === expected.account &&
+        (!me.user_id || me.user_id === expected.account))) &&
+      !!badge && label(badge) === expected.badge.Name &&
+      one(all('img.user_avatar,.user_avatar img',badge))?.currentSrc === expected.badge.Avatar
+  }
+  function selected() {
+    const active = one(shown('.creator-tab.active,.creator-tab[aria-selected=true]').filter(selectable))
+    return owner() && label(active) === expected.tab
+  }
+  function uploadTarget() {
+    const input = one(all('input[type=file]'))
+    if (!selected() || !enabled(input) || !input.closest('div.upload-content') ||
+        !visible(input.closest('div.upload-content')) || previews().length !== uploaded.length) return null
+    const accepts = input.accept.toLowerCase().split(',').map(s => s.trim())
+    const type = expected.video ? /^(video\/|\.(mp4|mov)$)/ : /^(image\/|\.(png|jpe?g|webp)$)/
+    return accepts.some(ext => type.test(ext)) ? input : null
+  }
+  function stop(event) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+  // SetFiles targets a specific node. Check again at delivery, before the SPA
+  // can read bytes if the account, tab, input, or document changed meanwhile.
+  for (const type of ['input', 'change']) window.addEventListener(type, event => {
+    const input = event.target
+    if (!input.matches?.('input[type=file]')) return
+    let valid = false
+    try {
+      const file = one(input.files)
+      valid = pending?.input === input && uploadTarget() === input &&
+        file?.name === pending.name && file.size === pending.size
+      if (valid && type === 'change') {
+        lastFile = file
+        uploaded.push(input)
+        pending = null
+      }
+    } finally {
+      if (!valid) {
+        stop(event)
+        input.value = ''
+      }
+    }
+  }, true)
+  function mediaReady() {
+    return selected() && !pending && uploaded.length === expected.count &&
+      one(all('input[type=file]')) === uploaded.at(-1) && one(uploaded.at(-1).files) === lastFile &&
+      previews().length === (expected.video ? 0 : expected.count) &&
+      !document.querySelector('.upload-error,.upload-failed,.uploading,[aria-busy=true]')
+  }
+  function bodyMatches(el) {
+    const body = el.innerText.replaceAll('\r\n', '\n')
+    if (!expected.tags.length) return body === expected.body
+    if (!body.startsWith(expected.body + '\n\n')) return false
+    const tags = body.slice(expected.body.length + 2).trim().split(/\s+/)
+    if (tags.length !== expected.tags.length || tags.some((v, i) => v !== '#' + expected.tags[i])) return false
+    return all('a[data-topic]', el).every(node => {
+      const name = JSON.parse(node.dataset.topic).name
+      return expected.tags.includes(name) && label(node) === '#' + name
+    })
+  }
+  function declarationsMatch() {
+    const cards = shown('div.custom-switch-card').filter(el => label(el).includes('原创声明'))
+    if (expected.original || cards.length) {
+      if (cards.length !== 1 || one(all('.d-switch input[type=checkbox]', cards[0]))?.checked !== expected.original) return false
+    }
+    const ai = shown('div.d-select-wrapper').filter(el => el.matches('.declaration-wrapper,[lass~="declaration-wrapper"]') ||
+      ['添加内容类型声明','虚构演绎，仅供娱乐','笔记含AI合成内容','内容包含营销广告','内容来源声明'].includes(label(el)))
+    if (!ai.length) return !expected.ai
+    return label(one(ai)) === (expected.ai ? '笔记含AI合成内容' : '添加内容类型声明')
+  }
+  function matches(target) {
+    return mediaReady() && target === one(buttons()) && enabled(target) &&
+      (target.matches('xhs-publish-btn') || label(target) === '发布') &&
+      title()?.value === expected.title && editor() && bodyMatches(editor()) &&
+      label(scope()) === expected.visibility && declarationsMatch() &&
+      !document.querySelector('.publish-success,.length-error,.max_suffix')
+  }
+  // Refuse implicit submit, unrelated clicks, and re-entry by the page. Use
+  // the exact node captured before the Go submission boundary, never a point.
+  for (const type of ['pointerdown','mousedown','pointerup','mouseup','click','submit']) {
+    window.addEventListener(type, event => {
+      if (type !== 'submit' && !event.composedPath().some(el => el.matches?.('xhs-publish-btn,.publish-page-publish-btn'))) return
+      let allow = false
+      try {
+        allow = type === 'click' && firing && !delivered && event.target === firing && matches(firing)
+        if (allow) delivered = event
+      } finally {
+        if (!allow) stop(event)
+      }
+    }, true)
+  }
+  function commit() {
+    const target = armed
+    armed = null
+    if (!target || !matches(target)) return false
+    firing = target
+    // Capture changes made by document-level listeners before target handlers.
+    let passed = false
+    target.addEventListener('click', event => {
+      try {
+        passed = event === delivered && matches(target)
+      } finally {
+        if (!passed) stop(event)
+      }
+    }, { capture:true, once:true })
+    try { HTMLElement.prototype.click.call(target) } finally { firing = null }
+    return passed
+  }
+  Object.defineProperty(window, '__socialPublish', {value: (stage, data) => {
+    switch (stage) {
+      case 'start': {
+        if (expected) return false
+        expected = data
+        const tab = one(shown('.creator-tab').filter(selectable).filter(el => label(el) === expected.tab))
+        if (!owner() || !enabled(tab)) return false
+        tab.click()
+        return true
+      }
+      case 'input': {
+        const input = uploadTarget()
+        if (!input || pending || (uploaded.length === 0 && input.files.length)) return null
+        pending = {input, name:data.name, size:data.size}
+        return input
+      }
+      case 'edit': return mediaReady() && title()?.value === '' && editor()?.innerText.trim() === ''
+      case 'ready': return enabled(one(buttons())) === true
+      case 'arm': {
+        const target = one(buttons())
+        if (!target || delivered || !matches(target)) return null
+        armed = target
+        return commit
+      }
+    }
+  }})
+})()

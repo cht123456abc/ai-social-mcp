@@ -43,7 +43,8 @@ func (d *Driver) list(ctx context.Context, account string) ([]post, social.Resul
 		case browser.RouteLogin:
 			return nil, social.Fail("login_required", "account", "登录已失效，请重新登录。")
 		}
-		v, err := p.Eval(d.Read, d.Origin, listPath)
+		handle, _ := d.status.Data["handle"].(string)
+		v, err := p.Eval(d.Read, d.Origin, listPath, false, handle)
 		var rows []post
 		if err != nil || v.Value.Unmarshal(&rows) != nil || rows == nil {
 			time.Sleep(350 * time.Millisecond)

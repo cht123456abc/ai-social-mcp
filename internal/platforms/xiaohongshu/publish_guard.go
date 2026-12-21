@@ -1,15 +1,19 @@
 package xiaohongshu
 
 import (
+	_ "embed"
 	"errors"
 
 	"github.com/go-rod/rod"
 )
 
+//go:embed publish_guard.js
+var publishGuard string
+
 // Install before the creator document loads, ahead of the page's own handlers.
 // Defense-in-depth capture guard ensuring private visibility is applied before submit.
 const privateGuard = `(() => {
- if (window !== top || location.origin !== "https://creator.xiaohongshu.com" || !location.pathname.startsWith("/publish/publish")) return
+ if (window !== top || location.href !== "https://creator.xiaohongshu.com/publish/publish?source=official") return
  const visible = e => e.getClientRects().length && getComputedStyle(e).visibility === "visible"
  let attempted = false
  function guard(ev) {
@@ -18,7 +22,7 @@ const privateGuard = `(() => {
    let allow = false
    try {
      const controls = [...document.querySelectorAll("div.permission-card-wrapper div.d-select-content")].filter(visible)
-     allow = !attempted && controls.length === 1 && controls[0].innerText.trim() === "仅自己可见"
+     allow = location.href === "https://creator.xiaohongshu.com/publish/publish?source=official" && !attempted && controls.length === 1 && controls[0].innerText.trim() === "仅自己可见"
      if (allow && (ev.type === "click" || ev.type === "submit")) attempted = true
    } finally {
      if (!allow) {

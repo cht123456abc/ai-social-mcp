@@ -53,10 +53,15 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 	if v := c.validate(s.platformKnown); v.Code != "" {
 		return v
 	}
-	if c.Op == "get_my_profile" {
-		if _, ok := s.platform(c.Platform).find("account.profile"); ok {
-			return s.run(ctx, RunArgs{Scope: Scope{Platform: c.Platform, Account: c.Account, Action: "account.profile"}, Args: map[string]any{"tab": c.Tab}}, true)
+	for _, capability := range s.platform(c.Platform).Capabilities {
+		if capability.legacyOp == "" || capability.legacyOp != c.Op {
+			continue
 		}
+		args := map[string]any{"tab": c.Tab}
+		if c.Op == "list_feeds" {
+			args = map[string]any{"limit": min(c.Limit, 5)}
+		}
+		return s.run(ctx, RunArgs{Scope: Scope{Platform: c.Platform, Account: c.Account, Action: capability.action}, Args: args}, true)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -68,6 +73,16 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 		return Unsupported()
 	}
 	start := time.Now()
+	if c.Mutation() {
+		slot, _ := s.writes.LoadOrStore(c.Platform, make(chan struct{}, 1))
+		lock := slot.(chan struct{})
+		select {
+		case lock <- struct{}{}:
+			defer func() { <-lock }()
+		case <-ctx.Done():
+			return Fail("cancelled", "preflight", "已取消等待独占写入。")
+		}
+	}
 	r := s.guard.Before(ctx, c.Platform, c.Op)
 	if r.Code == "" {
 		r = s.attempt(ctx, d, c)
@@ -113,6 +128,18 @@ func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result)
 	if IsBrowserOp(c.Op) {
 		if sb, ok := d.(smartBrowser); ok {
 			return sb.RunBrowser(ctx, c)
+		}
+	}
+	perform := d.Perform
+	registered := false
+	if c.Op == "publish_content" || c.Op == "publish_with_video" {
+		if def, ok := s.platform(c.Platform).find("post.publish"); ok && def.publication != nil {
+			publisher, ok := d.(Publisher)
+			if !ok {
+				return Fail("permission", "preflight", "发布缺少必要的素材和提交保护。")
+			}
+			perform = publisher.Publish
+			registered = true
 		}
 	}
 	defer d.Release()
@@ -193,10 +220,28 @@ func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result)
 	if _, ok := d.(publicationReader); ok && c.Op == "publish_with_video" {
 		pending.Data = map[string]any{"started_at": time.Now().UTC().Format(time.RFC3339)}
 	}
-	if old, won := s.store.reserveOperation(id, key, guard, pending); !won {
+	var equivalent []string
+	if registered {
+		def, _ := s.platform(c.Platform).find("post.publish")
+		if def.equivalents != nil {
+			for _, other := range def.equivalents(fingerprint) {
+				alt := OperationID(scope, other)
+				if alt != id && !slices.Contains(equivalent, alt) {
+					equivalent = append(equivalent, alt)
+				}
+			}
+		}
+	}
+	if old, won := s.store.reserveIntent(id, key, guard, pending, equivalent); !won {
 		return old
 	}
-	r = d.Perform(ctx, c)
+	c.grant = &submission{}
+	defer c.grant.close()
+	r = perform(ctx, c)
+	attempted, delivered := c.grant.close()
+	if attempted && (!delivered || r.Submission == "not_sent" || ctx.Err() != nil) || registered && r.Submission == "verified" && !delivered {
+		return pending
+	}
 	if c.Op == "publish_with_video" && r.Code == "verification" && r.Submission == "unknown" {
 		// Only return the ephemeral challenge to the caller, never persist its image.
 		s.guard.TriggerCooldown(c.Platform)

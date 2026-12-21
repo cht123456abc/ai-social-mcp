@@ -2,6 +2,9 @@ package creator
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,27 +45,73 @@ func (d *Driver) Fingerprint(ctx context.Context, c *social.Command) error {
 	return nil
 }
 
-const uploadInput = `originURL=>{
- if(location.origin!==originURL)return null
- const inputs=Array.from(document.querySelectorAll('input[type=file]')).filter(e=>/video|mp4/i.test(e.accept)&&!e.files.length)
- return inputs.length===1?inputs[0]:null
+// A separate creator-home check is required even on pages without an account
+// badge. A conflicting badge on the upload/edit page always vetoes the action.
+type publishOwner struct {
+	Selector, Pattern, Handle string
+}
+
+//go:embed publish_guard.js
+var publishGuard string
+
+const publishPage = `
+ const documents=()=>frame
+   ? Array.from(document.querySelectorAll('iframe'),f=>f.contentDocument).filter(d=>d&&d.location.origin===originURL)
+   : [document]
+ const onPage=()=>location.origin===originURL&&location.pathname===path
+ let badgeSeen=false
+ const sameOwner=()=>{
+   const pattern=new RegExp(owner.Pattern,'g')
+   const docs=frame?[document,...documents()]:[document]
+   const ids=docs.flatMap(d=>[...d.querySelectorAll(owner.Selector)].flatMap(el=>
+     Array.from((el.innerText||'').matchAll(pattern),m=>m[1])))
+   if(!ids.length)return !badgeSeen
+   badgeSeen=true
+   return ids.every(id=>id===owner.Handle)
+ }
+`
+
+// Only a missing input is retriable. Returning undefined makes ElementByJS
+// stop on a wrong route or ambiguous target. Rebind immediately before SetFiles
+// and check again on file events in case the SPA switched routes in between.
+const uploadInput = `(originURL,path,frame,owner,expected,name,size)=>{` + publishPage + `
+ const candidates=()=>documents().flatMap(d=>[...d.querySelectorAll('input[type=file]')])
+     .filter(el=>el.accept.split(',').some(t=>/^(video\/(?:\*|mp4)|\.mp4)$/i.test(t.trim())))
+ const locate=()=>{
+   if(!onPage()||location.href!==originURL+path||!sameOwner())return
+   const inputs=candidates()
+   if(!inputs.length)return null
+   const el=inputs[0]
+   if(inputs.length===1&&el.isConnected&&!el.matches(':disabled')&&!el.webkitdirectory)return el
+ }
+ const el=locate()
+ if(!el)return el
+ if(el.files.length)return
+ if(!expected)return el
+ if(el!==expected)return false
+ const original=()=>{
+   const inputs=candidates()
+   return el.isConnected?inputs.length===1&&inputs[0]===el:inputs.length===0
+ }
+ return el.ownerDocument.defaultView.__creatorPublish?.bind(el,name,size,()=>locate()===el,original)===true
 }`
 
-func (d *Driver) targetFrames(p *rod.Page) []*rod.Page {
-	if !d.Frame {
-		return []*rod.Page{p}
-	}
-	frames, err := p.Elements("iframe")
+func (d *Driver) input(p *rod.Page, owner publishOwner) *rod.Element {
+	search := p.Timeout(25 * time.Second)
+	defer search.CancelTimeout()
+	el, err := search.ElementByJS(rod.Eval(uploadInput, d.Origin, d.Upload, d.Frame, owner))
 	if err != nil {
 		return nil
 	}
-	var out []*rod.Page
-	for _, f := range frames {
-		if fp, err := f.Frame(); err == nil && fp != nil {
-			out = append(out, fp)
-		}
+	info, err := os.Stat(d.asset)
+	if err != nil {
+		return nil
 	}
-	return out
+	v, err := p.Eval(uploadInput, d.Origin, d.Upload, d.Frame, owner, el.Object, filepath.Base(d.asset), info.Size())
+	if err != nil || !v.Value.Bool() {
+		return nil
+	}
+	return el.Context(p.GetContext())
 }
 
 func (d *Driver) openUpload(p *rod.Page) bool {
@@ -77,46 +126,24 @@ func (d *Driver) openUpload(p *rod.Page) bool {
 	deadline := time.Now().Add(12 * time.Second)
 	clicked := false
 	for p.GetContext().Err() == nil && time.Now().Before(deadline) {
-		v, err := p.Eval(`(originURL, uploadPath, homePath, entryButton) => {
-			if (location.origin !== originURL) return {state: 'wait'}
-			if (location.pathname === uploadPath) return {state: 'ready'}
-			if (location.pathname !== homePath) return {state: 'wait'}
+		v, err := p.Eval(`(originURL, uploadPath, homePath, entryButton, clicked) => {
+			if (location.origin !== originURL) return 'wait'
+			if (location.pathname === uploadPath) return 'ready'
+			if (clicked || location.pathname !== homePath) return 'wait'
 			const docs = [document, ...Array.from(document.querySelectorAll('iframe'), f => f.contentDocument).filter(Boolean)]
-			for (const doc of docs) {
-				const btn = [...doc.querySelectorAll('button,[role=button]')].find(e => e.getClientRects().length && (e.innerText || '').trim() === entryButton)
-				if (btn) {
-					btn.scrollIntoView({block:'center',behavior:'instant'})
-					const r = btn.getBoundingClientRect()
-					if (r.width <= 0 || r.height <= 0) continue
-					let x = r.left + r.width/2, y = r.top + r.height/2
-					const f = btn.ownerDocument.defaultView.frameElement
-					if (f) {
-						const b = f.getBoundingClientRect()
-						if (b.width > 0 || b.height > 0) { x += b.left + f.clientLeft; y += b.top + f.clientTop }
-					}
-					return {state: 'click', box: {x, y, w: r.width, h: r.height}}
-				}
-			}
-			return {state: 'wait'}
-		}`, d.Origin, d.Upload, d.Home, d.UploadEntryButton)
+			const buttons = docs.flatMap(d=>[...d.querySelectorAll('button,[role=button]')])
+			  .filter(e => e.getClientRects().length && e.innerText.trim() === entryButton)
+			if (buttons.length !== 1 || buttons[0].disabled) return 'wait'
+			buttons[0].click()
+			return 'clicked'
+		}`, d.Origin, d.Upload, d.Home, d.UploadEntryButton, clicked)
 		if err == nil {
-			var res struct {
-				State string       `json:"state"`
-				Box   *browser.Box `json:"box,omitempty"`
-			}
-			if v.Value.Unmarshal(&res) == nil {
-				if res.State == "ready" {
-					return true
-				}
-				if res.State == "click" && !clicked && res.Box != nil {
-					browser.Delay(p.GetContext(), browser.BeforeClick)
-					if browser.ClickBox(p, *res.Box, nil) != nil {
-						return false
-					}
-					clicked = true
-					browser.Delay(p.GetContext(), browser.AfterClick)
-					continue
-				}
+			switch v.Value.Str() {
+			case "ready":
+				return true
+			case "clicked":
+				clicked = true
+				browser.Delay(p.GetContext(), browser.AfterClick)
 			}
 		}
 		time.Sleep(350 * time.Millisecond)
@@ -124,93 +151,62 @@ func (d *Driver) openUpload(p *rod.Page) bool {
 	return false
 }
 
-func (d *Driver) input(p *rod.Page) *rod.Element {
-	for p.GetContext().Err() == nil {
-		for _, target := range d.targetFrames(p) {
-			el, err := target.Timeout(1500 * time.Millisecond).ElementByJS(rod.Eval(uploadInput, d.Origin))
-			if err == nil && el != nil {
-				return el
-			}
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	return nil
-}
-
-// The final check and click share a capture-phase guard. Only the configure
-// stage may change controls. Never retry the submit stage, even on a transport error.
-const form = `(originURL,path,frame,title,body,visibility,button,stage)=>{
- if(location.origin!==originURL||location.pathname!==path)return {ok:false,reason:'route_mismatch'}
- const docs=frame
-   ? Array.from(document.querySelectorAll("iframe"),f=>f.contentDocument).filter(d=>d&&d.location.origin===originURL)
-   : [document]
- const vis=(d,s)=>Array.from(d.querySelectorAll(s)).filter(e=>e.getClientRects().length)
- const doc=docs.find(d=>vis(d,'input[placeholder*="标题"]').length===1&&vis(d,'[contenteditable]:not([contenteditable=false])').length===1)
- if(!doc)return {ok:false,reason:'editor_missing'}
- const visible=s=>vis(doc,s)
- const fields=visible('input[placeholder*="标题"]'),editors=visible('[contenteditable]:not([contenteditable=false])')
- if(fields.length!==1||editors.length!==1)return {ok:false,reason:'editor_missing'}
- const field=fields[0],editor=editors[0]
- const norm=s=>String(s||'').replace(/\u200b/g,'').replace(/\r\n?/g,'\n').replace(/[\t \u00a0]+/g,' ').replace(/ *\n */g,'\n').replace(/\n+/g,'\n').trim()
- const content=()=>norm(editor.innerText)
- const wantBody=norm(body)
- const boxOf=el=>{
-   el.scrollIntoView({block:'center',behavior:'instant'})
-   const rect=el.getBoundingClientRect()
-   if(rect.width<=0||rect.height<=0)return null
-   let x=rect.left+rect.width/2, y=rect.top+rect.height/2
-   if(frame){
-     const f=el.ownerDocument.defaultView.frameElement
-     if(f){
-       const bounds=f.getBoundingClientRect()
-       if(bounds.width>0||bounds.height>0){x+=bounds.left+f.clientLeft;y+=bounds.top+f.clientTop}
-     }
+// Configure by node in a single JS turn, never by delayed screen coordinates.
+// Return a document-bound function for the final submit. Re-resolve the full
+// form both on entry and in the window and target capture handlers.
+const form = `(originURL,path,frame,owner,title,body,visibility,button,stage)=>{` + publishPage + `
+ const visible=(d,s)=>[...d.querySelectorAll(s)].filter(e=>e.getClientRects().length&&e.checkVisibility({visibilityProperty:true}))
+ const resolve=()=>{
+   if(!onPage())return 'route_mismatch'
+   if(!sameOwner())return 'account_mismatch'
+   const docs=documents()
+   const fields=docs.flatMap(d=>visible(d,'input[placeholder*="标题"]'))
+   const editors=docs.flatMap(d=>visible(d,'[contenteditable]:not([contenteditable=false])'))
+   if(fields.length!==1||editors.length!==1||fields[0].ownerDocument!==editors[0].ownerDocument)return 'editor_missing'
+   const field=fields[0],editor=editors[0],doc=field.ownerDocument
+   if(!doc.defaultView.__creatorPublish?.ready())return 'upload_unverified'
+   const norm=s=>String(s||'').replace(/\u200b/g,'').replace(/\r\n?/g,'\n').replace(/[\t \u00a0]+/g,' ').replace(/ *\n */g,'\n').replace(/\n+/g,'\n').trim()
+   if(stage==='fill'||stage==='title'){
+     if(field.value||norm(editor.innerText))return 'fields_not_empty'
+     return field
    }
-   return {x,y,w:rect.width,h:rect.height}
- }
- if(stage==='fill'){
-   return (!field.value&&!content())?{ok:true}:{ok:false,reason:'fields_not_empty'}
- }
- const check=mode=>{
-   if(location.origin!==originURL||location.pathname!==path)return 'route_mismatch'
    if(field.value!==title)return 'title_mismatch'
-   if(content()!==wantBody)return 'content_mismatch'
-   const res=(SITE_EDITOR)(doc,mode,visibility,boxOf)
-   if(res&&typeof res==='object'&&typeof res.x==='number')return res
+   if(stage==='body')return norm(editor.innerText)?'fields_not_empty':editor
+   if(norm(editor.innerText)!==norm(body))return 'content_mismatch'
+   const controls=[field,editor]
+   const res=(SITE_EDITOR)(doc,stage,visibility,el=>el,(...nodes)=>controls.push(...nodes))
    if(typeof res==='string')return res
-   if(res!==true)return mode==='configure'?'editor_controls_not_ready':'configure_control_unavailable'
-   const btns=visible('button,[role=button]').filter(e=>e.innerText.trim()===button)
+   if(stage==='configure'&&res?.nodeType===1)return {target:res,controls}
+   if(res!==true)return 'configure_control_unavailable'
+   const btns=visible(doc,'button,[role=button]').filter(e=>e.innerText.trim()===button)
    if(btns.length!==1)return 'submit_button_missing'
-   if(btns[0].disabled||btns[0].getAttribute("aria-disabled")==="true")return 'submit_button_disabled'
-   return true
+   if(btns[0].matches(':disabled,[aria-disabled=true]'))return 'submit_button_disabled'
+   return {target:btns[0],controls,ready:true}
+ }
+ const initial=resolve()
+ if(stage==='title'||stage==='body')return typeof initial==='string'?undefined:initial
+ if(typeof initial==='string')return stage==='submit'?initial:{ok:false,reason:initial}
+ if(stage==='fill'||(stage==='configure'&&initial.ready))return {ok:true}
+ const {target,controls}=initial
+ const win=target.ownerDocument.defaultView
+ const current=()=>{
+   const now=resolve()
+   return now.target===target&&now.ready===initial.ready&&now.controls.length===controls.length&&
+     controls.every((node,i)=>node===now.controls[i]&&node.isConnected)
  }
  if(stage==='configure'){
-   const res=check('configure')
-   if(res===true)return {ok:true}
-   if(typeof res==='object')return {ok:false,click:res,reason:'configure_control'}
-   return {ok:false,reason:res}
+   if(target.closest('button,[role=button],a')||target.querySelector('button,[role=button],a')||!current())
+     return {ok:false,reason:'configure_control_unavailable'}
+   win.HTMLElement.prototype.click.call(target)
+   return {ok:false,reason:'configure_control'}
  }
- if(stage==='submit'){
-   const res=check('check')
-   if(res!==true)return {ok:false,reason:typeof res==='string'?res:'submit_not_ready'}
-   const btn=visible('button,[role=button]').filter(e=>e.innerText.trim()===button)[0]
-   const box=boxOf(btn)
-   if(!box)return {ok:false,reason:'submit_button_missing'}
-   doc.defaultView.addEventListener('click',e=>{
-     if(!e.composedPath().includes(btn)||!btn.isConnected||check('check')!==true){
-       e.preventDefault()
-       e.stopImmediatePropagation()
-     }
-   },{capture:true,once:true})
-   return {ok:true,click:box}
- }
- return {ok:false,reason:'invalid_stage'}
+ if(stage!=='submit')return 'invalid_stage'
+ return ()=>win.__creatorPublish.commit(target,current)
 }`
 
 type formState struct {
-	OK     bool         `json:"ok"`
-	Click  *browser.Box `json:"click,omitempty"`
-	Reason string       `json:"reason,omitempty"`
+	OK     bool   `json:"ok"`
+	Reason string `json:"reason,omitempty"`
 }
 
 var publishReasonText = map[string]string{
@@ -233,7 +229,8 @@ var publishReasonText = map[string]string{
 	"submit_button_missing":         "未找到唯一的发布按钮",
 	"submit_button_disabled":        "发布按钮处于禁用状态",
 	"eval_failed":                   "读取发布表单状态失败",
-	"click_control_failed":          "点击发布选项失败",
+	"account_mismatch":              "编辑页显示的账号与当前账号不一致",
+	"upload_unverified":             "上传控件或已选视频发生变化",
 }
 
 func describePublishFailure(phase, reason string) string {
@@ -257,31 +254,17 @@ func publishFail(code, phase, reason, advice string) social.Result {
 	return r
 }
 
-func (d *Driver) fillFields(p *rod.Page, title, body string) bool {
-	var target *rod.Page
-	var field *rod.Element
-	for _, cand := range d.targetFrames(p) {
-		el, err := cand.Timeout(2 * time.Second).Element(`input[placeholder*="标题"]`)
-		if err == nil && el != nil {
-			target, field = cand, el
-			break
-		}
-	}
-	if target == nil || field == nil {
-		return false
-	}
+func fillFields(p *rod.Page, field func(string) (*rod.Element, error), title, body string) bool {
 	browser.Delay(p.GetContext(), browser.BeforeClick)
-	if browser.Type(p.GetContext(), field, title) != nil {
+	input, err := field("title")
+	if err != nil || browser.Type(p.GetContext(), input, title) != nil {
 		return false
 	}
 	browser.Delay(p.GetContext(), browser.AfterType)
 	if body != "" {
-		editor, err := target.Timeout(3 * time.Second).Element(`[contenteditable]:not([contenteditable=false])`)
-		if err != nil {
-			return false
-		}
 		browser.Delay(p.GetContext(), browser.BeforeClick)
-		if browser.TypeContent(p.GetContext(), editor, body) != nil {
+		editor, err := field("body")
+		if err != nil || browser.TypeContent(p.GetContext(), editor, body) != nil {
 			return false
 		}
 		browser.Delay(p.GetContext(), browser.AfterType)
@@ -309,11 +292,10 @@ func (d *Driver) waitFormStage(ctx context.Context, p *rod.Page, run func(string
 		if st.OK {
 			return social.Success()
 		}
-		if stage == "configure" && st.Click != nil {
-			browser.Delay(p.GetContext(), browser.BeforeClick)
-			if browser.ClickBox(p, *st.Click, nil) != nil {
-				return publishFail("page_changed", stage, "click_control_failed", "")
-			}
+		if st.Reason == "account_mismatch" {
+			return publishFail("account_mismatch", stage, st.Reason, "")
+		}
+		if stage == "configure" && st.Reason == "configure_control" {
 			browser.Delay(p.GetContext(), browser.AfterClick)
 			continue
 		}
@@ -340,20 +322,36 @@ func (d *Driver) publish(ctx context.Context, c social.Command) social.Result {
 	}
 	p := d.Page.Context(ctx).Timeout(3 * time.Minute)
 	defer p.CancelTimeout()
+	origin, _ := json.Marshal(d.Origin)
+	button, _ := json.Marshal(d.Button)
+	remove, err := d.Page.EvalOnNewDocument("(" + publishGuard + ")(" + string(origin) + "," + string(button) + ")")
+	if err != nil {
+		return publishFail("page_changed", "open_upload", "eval_failed", "")
+	}
+	defer remove()
 	if !d.openUpload(p) {
 		return publishFail("page_changed", "open_upload", "route_or_button_missing", "打开发布上传页超时或路由异常，尚未点击发布。")
 	}
-	file := d.input(p.Timeout(25 * time.Second))
+	handle, _ := d.status.Data["handle"].(string)
+	if handle == "" || d.status.Account != c.Account {
+		return publishFail("account_mismatch", "upload_input", "account_mismatch", "")
+	}
+	badge := publishOwner{d.ProfileSelector, d.HandlePattern, handle}
+	file := d.input(p, badge)
 	if file == nil {
 		return publishFail("page_changed", "upload_input", "upload_input_missing", "未找到视频上传控件，尚未点击发布。")
 	}
-	if file.Context(p.GetContext()).SetFiles([]string{d.asset}) != nil {
+	if file.SetFiles([]string{d.asset}) != nil {
 		return publishFail("page_changed", "set_files", "set_files_failed", "选择上传视频文件失败，尚未点击发布。")
 	}
 	script := strings.ReplaceAll(form, "SITE_EDITOR", d.Editor)
+	eval := func(stage string) *rod.EvalOptions {
+		return rod.Eval(script, d.Origin, d.EditPath, d.Frame, badge, c.Media.Title, c.Media.Content, c.Visibility, d.Button, stage)
+	}
+	field := func(stage string) (*rod.Element, error) { return p.ElementByJS(eval(stage)) }
 	run := func(stage string) (formState, error) {
 		var st formState
-		v, e := p.Eval(script, d.Origin, d.EditPath, d.Frame, c.Media.Title, c.Media.Content, c.Visibility, d.Button, stage)
+		v, e := p.Evaluate(eval(stage))
 		if e != nil {
 			return st, e
 		}
@@ -365,35 +363,53 @@ func (d *Driver) publish(ctx context.Context, c social.Command) social.Result {
 	if r := d.waitFormStage(ctx, p, run, "fill", d.fillWindow()); r.Code != "" {
 		return r
 	}
-	if !d.fillFields(p, c.Media.Title, c.Media.Content) {
+	if !fillFields(p, field, c.Media.Title, c.Media.Content) {
 		return publishFail("page_changed", "fill_fields", "type_failed", "填写标题或正文失败，尚未点击发布。")
 	}
 	if r := d.waitFormStage(ctx, p, run, "configure", d.configureWindow()); r.Code != "" {
 		return r
 	}
+	// Bind before the independent owner check. A navigation while that check
+	// is running invalidates the function instead of targeting a new document.
+	commit, err := p.Evaluate(eval("submit").ByObject())
+	if err != nil || commit.Type != proto.RuntimeRemoteObjectTypeFunction {
+		reason := "eval_failed"
+		if err == nil && commit.Type == proto.RuntimeRemoteObjectTypeString {
+			reason = commit.Value.Str()
+		}
+		return publishFail("page_changed", "submit_preflight", reason, "")
+	}
+	defer p.Release(commit)
 	check, err := d.Browser.Context(p.GetContext()).Page(proto.TargetCreateTarget{})
 	if err != nil {
 		return publishFail("page_changed", "owner_check", "new_tab_failed", "发布前创建账号核验页失败，尚未点击发布。")
 	}
+	browser.Delay(p.GetContext(), browser.BeforeSubmit)
 	owner := d.readIdentity(p.GetContext(), check)
+	atHome, routeErr := check.Context(p.GetContext()).Eval(`(origin,path)=>location.origin===origin&&location.pathname===path`, d.Origin, d.Home)
 	check.Close()
-	if owner.Account != c.Account {
+	if owner.Account != c.Account || owner.Data["handle"] != handle || routeErr != nil || !atHome.Value.Bool() {
 		if owner.Code == "verification" || owner.Code == "login_required" {
 			return publishFail(owner.Code, "owner_check", owner.Code, owner.Advice)
 		}
 		return publishFail("account_mismatch", "owner_check", "account_mismatch", "发布前核对账号不一致，尚未点击发布。")
 	}
-	browser.Delay(p.GetContext(), browser.BeforeSubmit)
 	started := time.Now()
-	st, err := run("submit")
-	if err != nil || !st.OK || st.Click == nil {
-		reason := st.Reason
-		if err != nil && reason == "" {
-			reason = "eval_failed"
+	attempted := false
+	if err := c.Submit(ctx, func() error {
+		attempted = true
+		clicked, err := p.Evaluate(rod.Eval(`function(){return this()}`).This(commit).ByUser())
+		if err != nil {
+			return err
 		}
-		return publishFail("page_changed", "submit_preflight", reason, "")
-	}
-	if browser.ClickBox(p, *st.Click, nil) != nil {
+		if !clicked.Value.Bool() {
+			return errors.New("publication guard blocked the click")
+		}
+		return nil
+	}); err != nil {
+		if !attempted {
+			return publishFail("cancelled", "submit_preflight", "submit_blocked", "提交未获授权或已取消，尚未点击发布。")
+		}
 		return social.Uncertain("")
 	}
 	// Keep the editor intact if verification is requested. Only navigate away
@@ -423,7 +439,7 @@ func (d *Driver) publish(ctx context.Context, c social.Command) social.Result {
 		for {
 			after, res := d.list(ctx, c.Account)
 			if res.Code != "" {
-				return res
+				return social.Uncertain("")
 			}
 			if ref := match(c, before, after, started, time.Now()); ref != "" {
 				return social.Receipt(c, ref, "verified")

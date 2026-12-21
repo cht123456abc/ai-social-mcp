@@ -107,16 +107,7 @@ func server(s *social.Service) *mcp.Server {
 		register(srv, "social_search", "最多五条。小红书支持全站筛选，YouTube 搜索本频道视频标题，其余内置平台仅搜索本人当前页标题。", func(ctx context.Context, v social.Search) social.Result {
 			return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account}, Op: "search_feeds", Keyword: v.Keyword, Filters: v.Filters})
 		})
-		register(srv, "social_publish", "授权发布。抖音 video 公开可见或仅自己可见，视频号 video 仅接受公开可见。小红书 images 或 video。", func(ctx context.Context, v social.PublishRequest) social.Result {
-			if !v.Confirm {
-				return social.Fail("confirmation_required", "validate", "请先取得发布授权。")
-			}
-			op := "publish_with_video"
-			if len(v.Images) > 0 {
-				op = "publish_content"
-			}
-			return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform, Account: v.Account, Key: v.Key, Confirm: v.Confirm}, Op: op, Media: v.VideoInput, Options: v.Options})
-		})
+		register(srv, "social_publish", "授权发布。抖音 video 公开可见或仅自己可见，视频号 video 仅接受公开可见。小红书 images 或 video。", s.Publish)
 	}
 	register(srv, "social_task", "查回执。unknown 禁重发，抖音/视频号可传 verify 只读复核。", s.CheckTask)
 	registerActions(srv, s, candidate)

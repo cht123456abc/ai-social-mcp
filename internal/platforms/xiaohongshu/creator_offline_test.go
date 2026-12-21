@@ -17,6 +17,9 @@ import (
 	"github.com/go-rod/rod/lib/proto"
 )
 
+const creatorHomeHTML = `<!doctype html><meta charset=utf-8><div class="user-info"><img class="user_avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">测试</div>
+        <div class="personal"><div class="base"><div class="text"><div class="others description-text"><div>小红书账号：fixture-red</div></div></div></div></div>`
+
 // No web server, no HTTP client and no passthrough. Chrome's Fetch domain
 // fulfills every document and XHR before DNS. An unreachable proxy and failed
 // host resolution keep Chrome offline independently of the interception layer.
@@ -64,7 +67,7 @@ func (f *creatorSite) serve(h *rod.Hijack) {
 		reject()
 		return
 	}
-	h.Response.SetHeader("Cache-Control", "no-store", "Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'")
+	h.Response.SetHeader("Cache-Control", "no-store", "Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'")
 	html := func(s string) { h.Response.SetHeader("Content-Type", "text/html; charset=utf-8").SetBody(s) }
 	if path == "/favicon.ico" {
 		h.Response.Payload().ResponseCode = 204
@@ -119,7 +122,7 @@ func (f *creatorSite) serve(h *rod.Hijack) {
 			return
 		}
 		f.posts = append(f.posts, map[string]any{"id": "created-" + kind, "modelType": "note", "noteCard": map[string]any{"displayTitle": q.Get("title"), "type": kind, "user": map[string]string{"userId": fixtureAccount}}})
-		h.Response.SetBody("OK")
+		h.Response.SetHeader("Content-Type", "application/json").SetBody(map[string]string{"noteId": "created-" + kind})
 	default:
 		reject()
 	}
@@ -156,6 +159,31 @@ func TestRodOfflineCreator(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	// Intercept the auxiliary creator identity tabs before they can navigate.
+	watch := b.EachEvent(func(e *proto.TargetAttachedToTarget) {
+		if !e.WaitingForDebugger {
+			return
+		}
+		enable := proto.FetchEnable{}
+		if _, err := b.Call(ctx, string(e.SessionID), enable.ProtoReq(), enable); err != nil {
+			return
+		}
+		resume := proto.RuntimeRunIfWaitingForDebugger{}
+		_, _ = b.Call(ctx, string(e.SessionID), resume.ProtoReq(), resume)
+	}, func(e *proto.FetchRequestPaused, session proto.TargetSessionID) {
+		if e.FrameID == p.FrameID || session == p.SessionID {
+			return
+		}
+		var response proto.Request = proto.FetchFailRequest{RequestID: e.RequestID, ErrorReason: proto.NetworkErrorReasonBlockedByClient}
+		if e.Request.URL == "https://creator.xiaohongshu.com/new/home" {
+			response = proto.FetchFulfillRequest{RequestID: e.RequestID, ResponseCode: 200, Body: []byte(creatorHomeHTML), ResponseHeaders: []*proto.FetchHeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}}
+		}
+		_, _ = b.Call(ctx, string(session), response.ProtoReq(), response)
+	})
+	go watch()
+	if err := (proto.TargetSetAutoAttach{AutoAttach: true, WaitForDebuggerOnStart: true, Flatten: true, Filter: proto.TargetTargetFilter{{Type: "page"}, {Exclude: true}}}).Call(b); err != nil {
+		t.Fatal(err)
+	}
 	router := p.HijackRequests()
 	if e = router.Add("*", "", site.serve); e != nil {
 		t.Fatal(e)
@@ -168,7 +196,7 @@ func TestRodOfflineCreator(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer remove()
-		p.MustNavigate("https://creator.xiaohongshu.com/publish/publish").MustWaitLoad()
+		p.MustNavigate(creatorPublishURL).MustWaitLoad()
 		if err := requirePrivateGuard(p); err != nil {
 			t.Fatal(err)
 		}
@@ -194,9 +222,13 @@ func TestRodOfflineCreator(t *testing.T) {
 			t.Fatal("private submit guard failed")
 		}
 	})
+	t.Run("publish_guards", func(t *testing.T) { testPublishGuards(t, p) })
 	d.Page = p
 	d.Chrome = "/invalid/offline-only"
 	s := actionService(t, d)
+	if err := s.Install([]social.Platform{Platform()}); err != nil {
+		t.Fatal(err)
+	}
 	invoke := func(t *testing.T, c social.Command) social.Result {
 		t.Helper()
 		c.Platform = "xiaohongshu"
@@ -315,6 +347,16 @@ func TestRodOfflineCreator(t *testing.T) {
 			r := invoke(t, c)
 			if r.Receipt != "created-"+spec.kind || r.Submission != "verified" || r.ID == "" || s.TaskStatus(r.ID).Receipt != r.Receipt {
 				t.Fatal(r)
+			}
+			if spec.kind == "video" {
+				c.Visibility = "公开可见"
+				c.Platform = "xiaohongshu"
+				c.Account = fixtureAccount
+				c.Confirm = true
+				c.Key = "alternate"
+				if dup := s.Invoke(ctx, c); !dup.Reused || dup.ID != r.ID {
+					t.Fatal("public alias bypassed reservation", dup)
+				}
 			}
 			if dup := invoke(t, c); !dup.Reused || dup.ID != r.ID {
 				t.Fatal("duplicate")

@@ -3,7 +3,10 @@ package xiaohongshu
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,10 +21,12 @@ func New(root, chrome string, writes bool) social.Driver { return newRodDriver(r
 // cookie file is attached. The page lease spans identity check and action.
 type rodDriver struct {
 	*browser.Session
-	profile string
-	owner   string
-	writes  bool
-	tokens  map[string]string
+	profile   string
+	owner     string
+	writes    bool
+	tokens    map[string]string
+	uploadDir string
+	uploads   []string
 }
 
 func newRodDriver(root, chrome string, writes bool) *rodDriver {
@@ -335,23 +340,62 @@ func (d *rodDriver) comment(ctx context.Context, c social.Command, token string)
 }
 
 func (d *rodDriver) publish(ctx context.Context, c social.Command) social.Result {
+	if !d.writes || !c.Confirm || c.Account == "" || c.Account != d.owner {
+		return social.Fail("permission", "publish_preflight", "核对写入开关、登录账号和授权。")
+	}
+	if c.Op == "publish_with_video" && len(d.uploads) == 1 {
+		c.Media.Video = d.uploads[0]
+	} else if c.Op == "publish_content" && len(c.Images) > 0 && len(c.Images) == len(d.uploads) {
+		c.Images = d.uploads
+	} else {
+		return social.Fail("invalid_asset", "publish_preflight", "未取得本次素材快照。")
+	}
 	page := d.Page.Context(ctx)
-	prior, e := myProfile(ctx, page, tabNotes, true)
-	if e != nil {
+	prior, check := publishProfile(ctx, page, c.Account)
+	if check.Code != "" {
+		return social.Fail(check.Code, "publish_preflight", check.Advice)
+	}
+	badge, err := creatorIdentity(page, prior.Basic.RedID)
+	if err != nil {
+		return social.Fail("identity_unknown", "publish_preflight", "未核实创作者首页的小红书账号。")
+	}
+	remove, err := page.EvalOnNewDocument(publishGuard)
+	if err != nil {
+		return social.Fail("page_changed", "publish_preflight", "无法启用提交保护。")
+	}
+	defer remove()
+	if c.Visibility == "仅自己可见" {
+		removePrivate, err := page.EvalOnNewDocument(privateGuard)
+		if err != nil {
+			return social.Fail("page_changed", "publish_preflight", "无法启用私密保护。")
+		}
+		defer removePrivate()
+	}
+	fn, err := prepareNote(ctx, page, c, badge)
+	if err != nil {
+		return social.Fail("page_changed", "publish_preflight", "未能核实创作账号、素材或发布表单，请核对页面。")
+	}
+	if current, err := creatorIdentity(page, prior.Basic.RedID); err != nil || current != badge {
+		return social.Fail("account_mismatch", "publish_preflight", "提交前创作者身份变化。")
+	}
+	if err := c.Submit(ctx, func() error {
+		return clickPublish(page, fn)
+	}); err != nil {
 		return social.Uncertain("")
 	}
-	if e := publishNote(ctx, page, c); e != nil {
-		return social.Uncertain("")
-	}
-	after, e := myProfile(ctx, page, tabNotes, false)
-	if e != nil {
-		return social.Uncertain("")
-	}
-	id := newPostID(prior.Feeds, after.Feeds, c)
+	id := publishReceipt(page, c.Account, badge)
 	if id == "" {
 		return social.Uncertain("")
 	}
-	d.feeds(after.Feeds)
+	me := identify(ctx, page)
+	if me.Code != "" || me.Account != c.Account {
+		return social.Uncertain("")
+	}
+	after, check := publishProfile(ctx, page, c.Account)
+	if check.Code != "" || after.Basic.RedID != prior.Basic.RedID || newPostID(prior.Notes, after.Notes, c) != id {
+		return social.Uncertain("")
+	}
+	d.feeds(after.Notes)
 	return social.Receipt(c, id, "verified")
 }
 
@@ -360,10 +404,14 @@ func newPostID(before, after []feed, c social.Command) string {
 	for _, f := range before {
 		old[f.ID] = true
 	}
+	want := "normal"
+	if c.Op == "publish_with_video" {
+		want = "video"
+	}
 	found := ""
 	for _, f := range after {
 		n := f.NoteCard
-		if f.ID == "" || old[f.ID] || n.DisplayTitle != c.Media.Title || n.User.UserID != c.Account || (c.Op == "publish_with_video") != (n.Type == "video") {
+		if f.ID == "" || old[f.ID] || n.DisplayTitle != c.Media.Title || n.User.UserID != c.Account || n.Type != want {
 			continue
 		}
 		if found != "" {
@@ -374,25 +422,55 @@ func newPostID(before, after []feed, c social.Command) string {
 	return found
 }
 
-// Fingerprint hashes local media contents for duplicate detection across renames.
+// Hash and snapshot the same stream under the session lease. Keep filenames
+// intact for the web upload control, including duplicate names in an album.
 func (d *rodDriver) Fingerprint(ctx context.Context, c *social.Command) error {
-	hash := func(path string) (string, error) {
-		return media.Hash(ctx, d.Root, path, nil)
+	d.clearUploads()
+	if c.Op != "publish_content" && c.Op != "publish_with_video" {
+		return nil
 	}
-	if c.Media.Video != "" {
-		v, e := hash(c.Media.Video)
-		if e != nil {
-			return e
-		}
-		c.Media.Video = v
+	dir, err := os.MkdirTemp(d.Root, "upload-*")
+	if err != nil {
+		return err
 	}
-	c.Images = slices.Clone(c.Images)
-	for i, img := range c.Images {
-		v, e := hash(img)
-		if e != nil {
-			return e
+	d.uploadDir = dir
+	video := c.Op == "publish_with_video"
+	paths := slices.Clone(c.Images)
+	if video {
+		paths = []string{c.Media.Video}
+	}
+	for i, path := range paths {
+		dst := filepath.Join(dir, strconv.Itoa(i), filepath.Base(path))
+		if err := os.Mkdir(filepath.Dir(dst), 0700); err != nil {
+			return err
 		}
-		c.Images[i] = v
+		file, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400)
+		if err != nil {
+			return err
+		}
+		hash, err := media.Hash(ctx, d.Root, path, file)
+		if closeErr := file.Close(); err != nil || closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+		paths[i] = hash
+		d.uploads = append(d.uploads, dst)
+	}
+	if video {
+		c.Media.Video = paths[0]
+	} else {
+		c.Images = paths
 	}
 	return nil
+}
+
+func (d *rodDriver) clearUploads() {
+	if d.uploadDir != "" {
+		_ = os.RemoveAll(d.uploadDir)
+		d.uploadDir, d.uploads = "", nil
+	}
+}
+
+func (d *rodDriver) Release() {
+	d.clearUploads()
+	d.Session.Release()
 }

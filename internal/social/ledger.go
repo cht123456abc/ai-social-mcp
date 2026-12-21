@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -84,30 +85,57 @@ func (l *ledger) lookup(id, key string) (Result, bool) {
 // A crash or lost receipt leaves the guard in place even for reversible
 // actions (like, undo, like) that normally permit a fresh intent key.
 func (l *ledger) reserveOperation(id, key, guard string, r Result) (Result, bool) {
+	return l.reserveIntent(id, key, guard, r, nil)
+}
+
+// Look for an equivalent v2 spelling in the same transaction. Never rewrite
+// existing IDs, task keys or pending_guards during an upgrade.
+func (l *ledger) reserveIntent(id, key, guard string, r Result, equivalent []string) (Result, bool) {
 	tx, err := l.Begin()
 	if err != nil {
 		return dbFailure(), false
 	}
 	defer tx.Rollback()
 	var raw []byte
-	err = tx.QueryRow(taskQuery+"intent=? OR id=? OR id=(SELECT task_id FROM pending_guards WHERE fingerprint=?) ORDER BY intent=? DESC LIMIT 1", key, id, guard, key).Scan(&raw)
-	if err == nil {
+	// Check the original key first, including conflicts with a different intent.
+	// Alias rows point back to the one real task. Its review takes precedence.
+	for _, candidate := range append([]string{id}, equivalent...) {
+		err = tx.QueryRow(taskQuery+"intent=? OR id=? OR id=(SELECT task_id FROM pending_guards WHERE fingerprint=?) ORDER BY intent=? DESC LIMIT 1", key, candidate, guard, key).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
 		var old Result
-		if json.Unmarshal(raw, &old) != nil {
+		if err != nil || json.Unmarshal(raw, &old) != nil {
 			return dbFailure(), false
 		}
-		if old.ID != id && old.Submission != "unknown" {
-			return Fail("key_conflict", "ledger", "幂等键已用于其他内容。"), false
+		if old.ID != candidate && old.Submission != "unknown" && old.ID != id && !slices.Contains(equivalent, old.ID) {
+			var alias bool
+			if tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=? AND intent=?)", candidate, aliasKey(old.ID, candidate)).Scan(&alias) != nil {
+				return dbFailure(), false
+			}
+			if !alias {
+				return Fail("key_conflict", "ledger", "幂等键已用于其他内容。"), false
+			}
+		}
+		if old.ID != candidate && len(equivalent) > 0 {
+			if tx.QueryRow(taskQuery+"id=?", old.ID).Scan(&raw) != nil || json.Unmarshal(raw, &old) != nil {
+				return dbFailure(), false
+			}
 		}
 		old.Reused = true
 		return old, false
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return dbFailure(), false
-	}
 	raw, _ = json.Marshal(r)
 	if _, err = tx.Exec("INSERT INTO tasks VALUES(?,?,?)", id, key, raw); err != nil {
 		return dbFailure(), false
+	}
+	// v2 only consults tasks and pending_guards; the latter has a UNIQUE
+	// task_id. Reserve alternate legacy IDs atomically in tasks, using a
+	// non-digest namespace disjoint from all caller idempotency keys.
+	for _, alt := range equivalent {
+		if _, err = tx.Exec("INSERT INTO tasks VALUES(?,?,?)", alt, aliasKey(id, alt), raw); err != nil {
+			return dbFailure(), false
+		}
 	}
 	if _, err = tx.Exec("INSERT INTO pending_guards VALUES(?,?)", guard, id); err != nil {
 		return dbFailure(), false
@@ -117,6 +145,8 @@ func (l *ledger) reserveOperation(id, key, guard string, r Result) (Result, bool
 	}
 	return r, true
 }
+func aliasKey(id, alt string) string { return "alias:" + id + ":" + alt }
+
 func (l *ledger) complete(r Result) bool {
 	tx, err := l.Begin()
 	if err != nil {
@@ -130,6 +160,9 @@ func (l *ledger) complete(r Result) bool {
 	}
 	n, err := res.RowsAffected()
 	if err != nil || n != 1 {
+		return false
+	}
+	if _, err = tx.Exec("UPDATE tasks SET result=? WHERE intent GLOB ?", raw, aliasKey(r.ID, "*")); err != nil {
 		return false
 	}
 	if _, err = tx.Exec("DELETE FROM pending_guards WHERE task_id=?", r.ID); err != nil {
@@ -146,7 +179,7 @@ func (l *ledger) releaseReservation(id string) bool {
 	if _, err = tx.Exec("DELETE FROM pending_guards WHERE task_id=?", id); err != nil {
 		return false
 	}
-	if _, err = tx.Exec("DELETE FROM tasks WHERE id=?", id); err != nil {
+	if _, err = tx.Exec("DELETE FROM tasks WHERE id=? OR intent GLOB ?", id, aliasKey(id, "*")); err != nil {
 		return false
 	}
 	return tx.Commit() == nil

@@ -97,7 +97,7 @@ func myProfile(ctx context.Context, page *rod.Page, tab profileTab, onExplore bo
 	if _, err := p.Element("div#app"); err != nil {
 		return nil, err
 	}
-	_ = p.Timeout(3 * time.Second).WaitDOMStable(300*time.Millisecond, 0.1)
+	_ = p.Timeout(3*time.Second).WaitDOMStable(300*time.Millisecond, 0.1)
 
 	profileLink, err := p.Element("div.main-container li.user.side-bar-component a.link-wrapper span.channel")
 	if err != nil {
@@ -136,7 +136,7 @@ func selectProfileTab(ctx context.Context, page *rod.Page, tab profileTab) error
 			return err
 		}
 		browser.Delay(ctx, browser.AfterClick)
-		_ = page.Timeout(3 * time.Second).WaitDOMStable(300*time.Millisecond, 0.1)
+		_ = page.Timeout(3*time.Second).WaitDOMStable(300*time.Millisecond, 0.1)
 		return nil
 	}
 	return fmt.Errorf("profile tab %q not found", label)
@@ -195,9 +195,10 @@ func extractProfileData(page *rod.Page, tab profileTab) (*userProfileResponse, e
 		UserBasicInfo: pageData.BasicInfo,
 		Interactions:  pageData.Interactions,
 	}
-	if notesData.Index >= 0 && notesData.Index < len(notesData.Notes) {
-		resp.Feeds = append(resp.Feeds, notesData.Notes[notesData.Index]...)
+	if notesData.Index < 0 || notesData.Index >= len(notesData.Notes) || notesData.Notes[notesData.Index] == nil {
+		return nil, fmt.Errorf("profile notes unavailable for tab %q", want)
 	}
+	resp.Feeds = notesData.Notes[notesData.Index]
 	return resp, nil
 }
 

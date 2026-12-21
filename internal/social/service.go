@@ -5,6 +5,7 @@ import "sync"
 type Service struct {
 	platforms  map[string]Platform
 	newBrowser func(string) ConnectDriver
+	writes     sync.Map // serialize guard, session and cooldown per slot
 	dynamic    sync.Map // dynamically registered default profiles only
 	drivers    map[string]Driver
 	store      *ledger

@@ -44,7 +44,10 @@ type RunArgs struct {
 }
 
 type Capability struct {
+	equivalents     func(Command) []Command
+	publication     func(map[string]any) (Video, Options, error)
 	action, summary string
+	legacyOp        string
 	access          Access
 	schema          *jsonschema.Resolved
 	bind            func(map[string]any) (func(context.Context, View) Result, error)
@@ -52,38 +55,69 @@ type Capability struct {
 
 var actionID = regexp.MustCompile(`^[a-z]+(\.[a-z]+){1,3}$`)
 
+func definition[T any](action, summary string, access Access) Capability {
+	schema, err := jsonschema.For[T](nil)
+	if err != nil || schema.Type != "object" {
+		return Capability{}
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return Capability{}
+	}
+	return Capability{action: action, summary: summary, access: access, schema: resolved}
+}
+
+func decodeInput[T any](schema *jsonschema.Resolved, args map[string]any, validate func(T) error) (T, error) {
+	var input T
+	if args == nil {
+		args = map[string]any{}
+	}
+	if err := schema.Validate(args); err != nil {
+		return input, err
+	}
+	b, err := json.Marshal(args)
+	if err != nil {
+		return input, err
+	}
+	if err = json.Unmarshal(b, &input); err != nil {
+		return input, err
+	}
+	return input, validate(input)
+}
+
 // Read binds one concrete input type for both discovery and execution.
 func Read[T any](action, summary string, access Access, validate func(T) error, run func(context.Context, View, T) Result) Capability {
-	c := Capability{action: action, summary: summary, access: access}
-	schema, err := jsonschema.For[T](nil)
-	if err != nil || schema.Type != "object" || validate == nil || run == nil {
-		return c
-	}
-	c.schema, err = schema.Resolve(nil)
-	if err != nil {
-		return c
+	c := definition[T](action, summary, access)
+	if c.schema == nil || validate == nil || run == nil {
+		return Capability{}
 	}
 	c.bind = func(args map[string]any) (func(context.Context, View) Result, error) {
-		if args == nil {
-			args = map[string]any{}
-		}
-		if err := c.schema.Validate(args); err != nil {
-			return nil, err
-		}
-		b, err := json.Marshal(args)
+		input, err := decodeInput(c.schema, args, validate)
 		if err != nil {
-			return nil, err
-		}
-		var input T
-		if err = json.Unmarshal(b, &input); err != nil {
-			return nil, err
-		}
-		if err = validate(input); err != nil {
 			return nil, err
 		}
 		return func(ctx context.Context, v View) Result { return run(ctx, v, input) }, nil
 	}
 	return c
+}
+
+// LegacyRead keeps the v2 alias and pacing on both surfaces.
+func (c Capability) LegacyRead(op string) Capability {
+	if c.bind == nil || c.access != Self || (op != "list_feeds" && op != "get_my_profile") {
+		return Capability{}
+	}
+	c.legacyOp = op
+	return c
+}
+
+func (c Capability) valid(p Platform) bool {
+	if !actionID.MatchString(c.action) || len(c.action) > 64 || !Valid(c.summary, 512) || c.schema == nil {
+		return false
+	}
+	if c.publication != nil {
+		return c.access == Self && c.bind == nil
+	}
+	return c.bind != nil && (c.access == Public || c.access == Self && p.Identify != nil)
 }
 
 // Install is called once, before the service starts serving requests.
@@ -96,10 +130,13 @@ func (s *Service) Install(platforms []Platform) error {
 		}
 		seen := map[string]bool{}
 		for _, c := range p.Capabilities {
-			if !actionID.MatchString(c.action) || len(c.action) > 64 || seen[c.action] || !Valid(c.summary, 512) || c.bind == nil || c.schema == nil || (c.access != Public && c.access != Self) || (c.access == Self && p.Identify == nil) {
+			if seen[c.action] || seen[c.legacyOp] || !c.valid(p) {
 				return fmt.Errorf("invalid or duplicate capability %s/%s", p.Name, c.action)
 			}
 			seen[c.action] = true
+			if c.legacyOp != "" {
+				seen[c.legacyOp] = true
+			}
 		}
 		p.Capabilities = slices.Clone(p.Capabilities)
 		registry[p.Name] = p
@@ -149,7 +186,11 @@ func (s *Service) Discover(slot, action string) Result {
 	if !ok {
 		return Unsupported()
 	}
-	return DataResult("", map[string]any{"summary": c.summary, "access": c.access, "effect": "read", "args": c.schema.Schema()})
+	effect := "read"
+	if c.publication != nil {
+		effect = "write"
+	}
+	return DataResult("", map[string]any{"summary": c.summary, "access": c.access, "effect": effect, "args": c.schema.Schema()})
 }
 
 func (s *Service) checkHome(ctx context.Context, p Platform) Result {
@@ -173,13 +214,31 @@ func (s *Service) run(ctx context.Context, in RunArgs, legacy bool) (out Result)
 	defer func() {
 		out = guidance(out)
 		out.Platform = in.Platform
-		out.Action = in.Action
+		if !legacy || out.Action == "" {
+			out.Action = in.Action
+		}
 		out.AdapterVersion = Version
 	}()
 	p := s.platform(in.Platform)
 	c, ok := p.find(in.Action)
 	if !ok {
 		return Unsupported()
+	}
+	if c.publication != nil {
+		if !in.Confirm || !Valid(in.Key, 128) {
+			return Fail("confirmation_required", "validate", "变更操作需要明确授权及唯一 key。")
+		}
+		if !Valid(in.Account, 128) {
+			return Fail("invalid_account", "validate", "请核对账号。")
+		}
+		v, options, err := c.publication(in.Args)
+		if err != nil {
+			return Fail("invalid_input", "validate", "请核对平台发布选项、素材和可见范围。")
+		}
+		if r := s.checkHome(ctx, p); r.Code != "" {
+			return r
+		}
+		return s.Invoke(ctx, publishCommand(in.Scope, v, options))
 	}
 	if in.Key != "" || in.Confirm || in.Account != "" && (c.access == Public || !Valid(in.Account, 128)) {
 		return Fail("invalid_input", "validate", "检查只读参数与账号要求。")
@@ -207,7 +266,11 @@ func (s *Service) run(ctx context.Context, in RunArgs, legacy bool) (out Result)
 	start := time.Now()
 	session.Acquire(30 * time.Second)
 	defer d.Release()
-	if r := s.guard.Before(ctx, in.Platform, in.Action); r.Code != "" {
+	pace := in.Action
+	if c.legacyOp != "" {
+		pace = c.legacyOp
+	}
+	if r := s.guard.Before(ctx, in.Platform, pace); r.Code != "" {
 		return r
 	}
 	defer func() {
@@ -215,7 +278,7 @@ func (s *Service) run(ctx context.Context, in RunArgs, legacy bool) (out Result)
 			out = PageError()
 		}
 		out.Source = d.Source()
-		s.guard.After(in.Platform, in.Action, out)
+		s.guard.After(in.Platform, pace, out)
 		s.store.record(in.Platform, in.Action, out.Source, out, time.Since(start).Milliseconds())
 	}()
 	if ctx.Err() != nil {

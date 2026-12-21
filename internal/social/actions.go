@@ -101,6 +101,7 @@ type BrowserArgs struct {
 
 // Only typed tool handlers construct commands. No external tool name or URL is executable.
 type Command struct {
+	grant *submission
 	Scope
 	Options
 	Interaction
