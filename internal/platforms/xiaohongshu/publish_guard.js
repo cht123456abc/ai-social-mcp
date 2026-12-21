@@ -20,6 +20,21 @@
 
   let expected, pending, lastFile, armed, firing, delivered
   const uploaded = []
+  const album = []
+  // Each SetFiles replaces the preceding FileList. Pin its new preview before
+  // accepting the next file, then recheck the ordered nodes and their content.
+  function sameAlbum() {
+    const rows = previews()
+    if (expected.video) return rows.length === 0
+    if (rows.length !== uploaded.length || !album.every((item, i) =>
+      item.node === rows[i] && item.content === rows[i].outerHTML)) return false
+    if (rows.length === album.length) return true
+    if (rows.length !== album.length + 1) return false
+    const node = rows.at(-1)
+    if (!node.querySelector('img[src]:not([src=""])') && node.textContent.trim() !== lastFile.name) return false
+    album.push({node, content:node.outerHTML})
+    return true
+  }
   // A carousel can render multiple copies of the tabs. Only the element
   // actually hit at its centre is a selectable target.
   const selectable = el => {
@@ -43,7 +58,7 @@
   function uploadTarget() {
     const input = one(all('input[type=file]'))
     if (!selected() || !enabled(input) || !input.closest('div.upload-content') ||
-        !visible(input.closest('div.upload-content')) || previews().length !== uploaded.length) return null
+        !visible(input.closest('div.upload-content')) || !sameAlbum()) return null
     const accepts = input.accept.toLowerCase().split(',').map(s => s.trim())
     const type = expected.video ? /^(video\/|\.(mp4|mov)$)/ : /^(image\/|\.(png|jpe?g|webp)$)/
     return accepts.some(ext => type.test(ext)) ? input : null
@@ -77,7 +92,7 @@
   function mediaReady() {
     return selected() && !pending && uploaded.length === expected.count &&
       one(all('input[type=file]')) === uploaded.at(-1) && one(uploaded.at(-1).files) === lastFile &&
-      previews().length === (expected.video ? 0 : expected.count) &&
+      sameAlbum() &&
       !document.querySelector('.upload-error,.upload-failed,.uploading,[aria-busy=true]')
   }
   function bodyMatches(el) {

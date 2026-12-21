@@ -81,7 +81,7 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
 	open := func() {
 		p.MustNavigate(creatorPublishURL).MustWaitLoad()
 	}
-	start := `()=>window.__socialPublish('start',{account:'test-xhs',badge:{Name:'测试',Avatar:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='},tab:'上传图文',video:false,count:1,
+	start := `()=>window.__socialPublish('start',{account:'test-xhs',badge:{Name:'测试',Avatar:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='},tab:'上传图文',video:false,count:2,
     title:'title',body:'content',tags:[],original:false,ai:false,visibility:'仅自己可见'})`
 	t.Run("creator_mismatch", func(t *testing.T) {
 		open()
@@ -99,19 +99,26 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
 			t.Fatal("duplicate upload target")
 		}
 	})
-	for _, variant := range []string{"scope", "owner", "badge", "target", "route", "title", "body", "duplicate", "capture"} {
+	for _, variant := range []string{"scope", "owner", "badge", "target", "route", "title", "body", "duplicate", "capture",
+		"album_ok", "album_before_arm", "album_reorder", "album_replace", "album_capture"} {
 		t.Run(variant, func(t *testing.T) {
 			open()
 			if !p.MustEval(start).Bool() {
 				t.Fatal("tab not selected")
 			}
 			p.MustEval(`() => {
-    const i=window.__socialPublish('input',{name:'x.png',size:1})
-    const dt=new DataTransfer()
-    dt.items.add(new File(['x'],'x.png'))
-    i.files=dt.files
-    i.dispatchEvent(new Event('change',{bubbles:true}))
-    document.querySelector('.img-preview-area').innerHTML='<div class="pr">x.png</div>'
+    for(const name of ['x.png','y.png']){
+      const i=window.__socialPublish('input',{name,size:1})
+      const dt=new DataTransfer()
+      dt.items.add(new File([name[0]],name))
+      i.files=dt.files
+      i.dispatchEvent(new Event('change',{bubbles:true}))
+      const preview=document.createElement('div')
+      preview.className='pr'
+      preview.textContent=name
+      document.querySelector('.img-preview-area').append(preview)
+    }
+    if(!window.__socialPublish('edit'))throw Error('album not ready')
     document.querySelector('.d-input input').value='title'
     document.querySelector('[role=textbox]').innerText='content'
     document.querySelector('.d-select-content').innerText='仅自己可见'
@@ -121,12 +128,20 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
     b.onclick=()=>window.clicks++
     b.click()
    }`)
+			if variant == "album_before_arm" {
+				p.MustEval(`()=>document.querySelector('.pr').textContent='other.png'`)
+				if _, err := armPublish(p); err == nil {
+					t.Fatal("replaced image accepted before arming")
+				}
+				return
+			}
 			fn, err := armPublish(p)
 			if err != nil {
 				t.Fatal(err)
 			}
 			p.MustEval(`variant=>{
     const b=document.querySelector('button')
+    const first=document.querySelector('.pr')
     const reset=()=>document.querySelector('.d-select-content').innerText='公开可见'
     switch(variant){
      case 'scope':reset();break
@@ -138,8 +153,17 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
      case 'body':document.querySelector('[role=textbox]').innerText='changed';break
      case 'duplicate':b.after(b.cloneNode(true));break
      case 'capture':document.addEventListener('click',reset,true);break
+     case 'album_reorder':first.parentElement.append(first);break
+     case 'album_replace':first.replaceWith(first.cloneNode(true));break
+     case 'album_capture':document.addEventListener('click',()=>first.textContent='other.png',true);break
     }
    }`, variant)
+			if variant == "album_ok" {
+				if clickPublish(p, fn) != nil || p.MustEval(`()=>window.clicks`).Int() != 1 {
+					t.Fatal("expected exactly one album submission")
+				}
+				return
+			}
 			if clickPublish(p, fn) == nil || p.MustEval(`()=>window.clicks`).Int() != 0 {
 				t.Fatal("unsafe submit")
 			}

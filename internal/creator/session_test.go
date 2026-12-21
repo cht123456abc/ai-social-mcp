@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,8 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/youtube"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
 )
 
 var sites = map[string]creator.Site{"douyin": douyin.Site(), "wechat_channels": wechat_channels.Site()}
@@ -44,7 +47,59 @@ func localService(t *testing.T, root string, site creator.Site) (*creator.Sessio
 	opened := p.Open(root, os.Getenv("AI_SOCIAL_CHROME"), true)
 	d := testSession(opened)
 	d.Site = site
-	p.Identify = site.Identify
+	// Migrated reads must run against the compiled HTTPS origin. Route only
+	// this fixture's GETs to its loopback server, including new login tabs.
+	target, err := url.Parse(site.Origin)
+	if err != nil || target.Hostname() != "127.0.0.1" {
+		t.Fatal("expected loopback fixture")
+	}
+	identify := p.Identify
+	routed := map[proto.TargetTargetID]bool{}
+	p.Identify = func(ctx context.Context, page *rod.Page) social.Result {
+		// The QR fixture redirects to a second local origin while waiting.
+		if d.Page.TargetID != page.TargetID {
+			return site.Identify(ctx, page)
+		}
+		if !routed[page.TargetID] {
+			router := page.Context(t.Context()).HijackRequests()
+			client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+			if err := router.Add("https://*/*", "", func(h *rod.Hijack) {
+				u := h.Request.URL()
+				api := site.Platform == "bilibili" && u.Host == "api.bilibili.com" && u.Path == "/x/web-interface/nav"
+				if h.Request.Method() != "GET" || (!api && "https://"+u.Host+"/" != p.Home) {
+					h.Response.Fail(proto.NetworkErrorReasonBlockedByClient)
+					return
+				}
+				req := h.Request.Req()
+				req.URL.Scheme, req.URL.Host, req.Host = target.Scheme, target.Host, target.Host
+				if err := h.LoadResponse(client, true); err != nil {
+					h.Response.Fail(proto.NetworkErrorReasonBlockedByClient)
+					return
+				}
+				if api {
+					h.Response.SetHeader("Access-Control-Allow-Origin", strings.TrimSuffix(p.Home, "/"), "Access-Control-Allow-Credentials", "true")
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			go router.Run()
+			routed[page.TargetID] = true
+		}
+		// The publisher fixture records its synthetic post at the HTTP origin.
+		var stamp string
+		if site.Upload != "" {
+			if v, e := page.Eval("origin=>location.origin===origin && localStorage.sent ? localStorage.pubTime : ''", site.Origin); e == nil {
+				stamp = v.Value.Str()
+			}
+		}
+		res := identify(ctx, page)
+		if stamp != "" && res.Account != "" {
+			if _, e := page.Eval("stamp=>{localStorage.sent=1;localStorage.pubTime=stamp}", stamp); e != nil {
+				t.Fatal(e)
+			}
+		}
+		return res
+	}
 	s, err := social.New(filepath.Join(root, "db"), map[string]social.Session{p.Name: opened})
 	if err != nil {
 		t.Fatal(err)

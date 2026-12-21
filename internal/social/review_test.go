@@ -35,7 +35,8 @@ func TestReviewPreservesReservation(t *testing.T) {
 	old.Platform = "douyin"
 	old.Source = d.Source()
 	old.Action = "publish_with_video"
-	if _, won := s.store.reserveOperation(id, "intent", "guard", old); !won {
+	alias := Digest("other spelling")
+	if _, won := s.store.reserveIntent(id, "intent", "guard", old, []string{alias}); !won {
 		t.Fatal("reserve")
 	}
 	q := Task{ID: id}
@@ -52,6 +53,9 @@ func TestReviewPreservesReservation(t *testing.T) {
 	}
 	if got := s.TaskStatus(id); got.Receipt != "post-1" {
 		t.Fatal(got)
+	}
+	if got, won := s.store.reserveOperation(alias, "another-key", "another-guard", Uncertain(alias)); won || !got.Reused || got.ID != id || got.Receipt != "post-1" {
+		t.Fatal("lost review via alias", got)
 	}
 	var raw []byte
 	var original Result

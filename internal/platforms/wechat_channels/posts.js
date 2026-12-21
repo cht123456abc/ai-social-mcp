@@ -1,7 +1,21 @@
-(origin, path, elements = false) => {
+(origin, path, elements = false, handle = '') => {
   if (location.origin !== origin || location.pathname !== path) return null
+  // A parent empty state may be visible before the actual list frame loads.
+  if (document.readyState !== 'complete') return null
   const docs = [document, ...Array.from(document.querySelectorAll('iframe'), f => f.contentDocument).filter(Boolean)]
-  const doc = docs.find(d => d.querySelector('.post-list,.post-feed-item') || /没有发表过视频|暂无视频|暂无作品/.test(d.body?.innerText))
+  // Never accept a receipt from a different account or a second list.
+  if (handle) {
+    for (const d of docs) {
+      for (const el of d.querySelectorAll('.finder-card.finder-info,.account-info,header')) {
+        for (const [, id] of el.innerText.matchAll(/视频号\s*(?:ID|id|帐号|账号)\s*[:：]\s*([\w.@-]+)/g)) {
+          if (id !== handle) return [null]
+        }
+      }
+    }
+  }
+  const candidates = docs.filter(d => d.querySelector('.post-list,.post-feed-item') || /没有发表过视频|暂无视频|暂无作品/.test(d.body?.innerText))
+  if (candidates.length > 1) return elements ? null : [null]
+  const doc = candidates[0]
   if (!doc) return null
   const rows = [...doc.querySelectorAll('.post-feed-item')]
   if (!rows.length && !/没有发表过视频|暂无视频|暂无作品/.test(doc.body.innerText)) return null

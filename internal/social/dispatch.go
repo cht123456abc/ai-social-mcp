@@ -89,13 +89,7 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 		if capability.legacyOp == "" || capability.legacyOp != c.Op {
 			continue
 		}
-		args := map[string]any{}
-		if c.Tab != "" {
-			args["tab"] = c.Tab
-		}
-		if c.Op == "list_feeds" {
-			args = map[string]any{"limit": min(c.Limit, 5)}
-		}
+		args := legacyArgs(c, capability.action)
 		return s.run(ctx, RunArgs{Scope: Scope{Platform: c.Platform, Account: c.Account, Action: capability.action}, Args: args}, true)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -171,17 +165,15 @@ func (s *Service) attempt(ctx context.Context, d Session, c Command) (out Result
 			if !ok {
 				return Fail("permission", "preflight", "发布缺少必要的素材和提交保护。")
 			}
+			if !publisher.WritesEnabled() {
+				return Fail("permission", "preflight", "该账号未开启写入。")
+			}
 			perform = publisher.Publish
 			registered = true
 		}
 	}
 	if perform == nil && c.Op != Inspect {
 		return Unsupported()
-	}
-	if check, ok := d.(interface{ ValidateLegacy(*Command) Result }); ok && !registered {
-		if r := check.ValidateLegacy(&c); r.Code != "" {
-			return r
-		}
 	}
 	prep, ok := d.(Preparer)
 	if !ok {
@@ -193,6 +185,9 @@ func (s *Service) attempt(ctx context.Context, d Session, c Command) (out Result
 		return r
 	}
 	if c.Op == Inspect {
+		if s.preconfigured(c.Platform) {
+			r.Capabilities = s.legacyCapabilities(d, c.Platform, r)
+		}
 		if !s.cdpEnabled && len(r.Capabilities) > 0 {
 			r.Capabilities = slices.DeleteFunc(slices.Clone(r.Capabilities), func(op string) bool {
 				return op == "browser_cdp"
@@ -230,7 +225,11 @@ func (s *Service) attempt(ctx context.Context, d Session, c Command) (out Result
 		return Fail("cancelled", "preflight", "本次操作已取消。")
 	}
 	if !c.Mutation() {
-		return perform(ctx, c)
+		result := perform(ctx, c)
+		if c.Op == "check_login_status" && s.preconfigured(c.Platform) && result.Code == "" && result.Data["writes_enabled"] != nil {
+			result.Capabilities = s.legacyCapabilities(d, c.Platform, result)
+		}
+		return result
 	}
 	// Keep existing task keys stable across upgrades.
 	const scope = "platform"

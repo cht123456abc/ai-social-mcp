@@ -104,7 +104,7 @@ func (d *rodSession) Prepare(ctx context.Context, c social.Command) social.Resul
 	}
 	r := social.DataResult(id, data)
 	if c.Op == social.Inspect {
-		r.Capabilities = social.FilterCapabilities(social.Capabilities(), ok, d.writes)
+
 		return r
 	}
 	if c.Anonymous() || c.Account != id {

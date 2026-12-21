@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/creator"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/go-rod/rod"
 )
@@ -20,7 +21,8 @@ type pageData struct {
 
 // Each evaluation checks both the selected Studio channel and the current route.
 // Wait for the previous page to disappear after a pagination click.
-func readPage(p *rod.Page, origin, handle, tab, previous string) (pageData, social.Result) {
+func readPage(p *rod.Page, handle, tab, previous string) (pageData, social.Result) {
+	site := Site()
 	page := p.Timeout(18 * time.Second)
 	defer page.CancelTimeout()
 	// An empty placeholder can render just before Studio opens its verification dialog.
@@ -29,7 +31,7 @@ func readPage(p *rod.Page, origin, handle, tab, previous string) (pageData, soci
 		if browser.CheckRoute(page) == browser.RouteVerification {
 			return pageData{}, verification()
 		}
-		v, err := page.Eval(studio, origin, "https://accounts.google.com", handle, tab, previous)
+		v, err := page.Eval(studio, site.Origin, site.LoginOrigin, handle, tab, previous)
 		var data pageData
 		if err == nil && v.Value.Unmarshal(&data) == nil {
 			switch data.State {
@@ -62,17 +64,21 @@ func verification() social.Result {
 
 // Read every tab unless a single requested video has already been found.
 // A failed page invalidates all of the partial rows collected so far.
-func (d *session) videos(ctx context.Context, feed string) ([]social.Item, social.Result) {
-	p, handle := d.Page.Context(ctx), d.Handle()
+func videos(ctx context.Context, v social.View, feed string) ([]social.Item, social.Result) {
+	handle, _ := v.Identity.Data["handle"].(string)
+	if handle == "" {
+		return nil, social.Fail("identity_unknown", "account", "未读取到频道 ID。")
+	}
+	p := v.Page.Context(ctx)
 	seen := map[string]bool{}
 	var items []social.Item
 	for _, tab := range []string{"upload", "short", "live"} {
-		if p.Navigate(d.Origin+"/channel/"+handle+"/videos/"+tab) != nil {
+		if p.Navigate(Site().Origin+"/channel/"+handle+"/videos/"+tab) != nil {
 			return nil, social.PageError()
 		}
 		previous := ""
 		for {
-			data, result := readPage(p, d.Origin, handle, tab, previous)
+			data, result := readPage(p, handle, tab, previous)
 			if result.Code != "" {
 				return nil, result
 			}
@@ -102,33 +108,36 @@ func (d *session) videos(ctx context.Context, feed string) ([]social.Item, socia
 	return items, social.Success()
 }
 
-func (d *session) detail(ctx context.Context, c social.Command) social.Result {
-	items, r := d.videos(ctx, c.Feed)
+func detail(ctx context.Context, v social.View, in creator.DetailInput) social.Result {
+	items, r := videos(ctx, v, in.Feed)
 	if r.Code != "" {
 		return r
 	}
 	item := items[0]
-	return social.DataResult(c.Account, map[string]any{"title": item.Title, "published": item.Published, "visibility": item.Visibility, "kind": item.Kind, "metrics": item.Metrics})
+	if in.Brief && !v.Legacy {
+		return social.DataResult(v.Account, map[string]any{"title": item.Title})
+	}
+	return social.DataResult(v.Account, map[string]any{"title": item.Title, "published": item.Published, "visibility": item.Visibility, "kind": item.Kind, "metrics": item.Metrics})
 }
 
-func (d *session) videoStats(ctx context.Context, c social.Command) social.Result {
-	items, r := d.videos(ctx, c.Feed)
+func videoStats(ctx context.Context, v social.View, in creator.StatsInput) social.Result {
+	items, r := videos(ctx, v, in.Note)
 	if r.Code != "" {
 		return r
 	}
 	if len(items[0].Metrics) == 0 {
 		return social.PageError()
 	}
-	return social.DataResult(c.Account, map[string]any{"metrics": items[0].Metrics})
+	return social.DataResult(v.Account, map[string]any{"metrics": items[0].Metrics})
 }
 
-func (d *session) search(ctx context.Context, c social.Command) social.Result {
-	items, r := d.videos(ctx, "")
+func search(ctx context.Context, v social.View, in creator.SearchInput) social.Result {
+	items, r := videos(ctx, v, "")
 	if r.Code != "" {
 		return r
 	}
-	r = social.DataResult(c.Account, map[string]any{"scope": "own_page"})
-	keyword := strings.ToLower(c.Keyword)
+	r = social.DataResult(v.Account, map[string]any{"scope": "own_page"})
+	keyword := strings.ToLower(in.Keyword)
 	for _, it := range items {
 		if strings.Contains(strings.ToLower(it.Title), keyword) {
 			r.Items = append(r.Items, it)
@@ -141,8 +150,12 @@ func (d *session) search(ctx context.Context, c social.Command) social.Result {
 	return r
 }
 
-func (d *session) channel(ctx context.Context) (map[string]any, []social.Item, social.Result) {
-	dashboard, r := readPage(d.Page.Context(ctx), d.Origin, d.Handle(), "", "")
+func channel(ctx context.Context, v social.View) (map[string]any, []social.Item, social.Result) {
+	handle, _ := v.Identity.Data["handle"].(string)
+	if handle == "" {
+		return nil, nil, social.Fail("identity_unknown", "account", "未读取到频道 ID。")
+	}
+	dashboard, r := readPage(v.Page.Context(ctx), handle, "", "")
 	if r.Code != "" {
 		return nil, nil, r
 	}
@@ -152,7 +165,7 @@ func (d *session) channel(ctx context.Context) (map[string]any, []social.Item, s
 		"views_28d":       dashboard.Summary["views"],
 		"watch_hours_28d": dashboard.Summary["hours"],
 	}
-	items, r := d.videos(ctx, "")
+	items, r := videos(ctx, v, "")
 	if r.Code != "" {
 		if r.Code == "verification" {
 			r.Data = map[string]any{"dashboard": summary, "complete": false}
@@ -178,24 +191,24 @@ func (d *session) channel(ctx context.Context) (map[string]any, []social.Item, s
 	return summary, items, social.Success()
 }
 
-func (d *session) channelStats(ctx context.Context, c social.Command) social.Result {
-	summary, _, r := d.channel(ctx)
+func channelStats(ctx context.Context, v social.View, _ channelInput) social.Result {
+	summary, _, r := channel(ctx, v)
 	if r.Code != "" {
 		return r
 	}
-	return social.DataResult(c.Account, summary)
+	return social.DataResult(v.Account, summary)
 }
 
-func (d *session) list(ctx context.Context, c social.Command) social.Result {
-	summary, items, r := d.channel(ctx)
+func list(ctx context.Context, v social.View, in creator.ListInput) social.Result {
+	summary, items, r := channel(ctx, v)
 	if r.Code != "" {
 		return r
 	}
-	r = social.DataResult(c.Account, map[string]any{"channel": summary})
+	r = social.DataResult(v.Account, map[string]any{"channel": summary})
 	r.Items = items
-	if c.Limit > 0 && len(items) > c.Limit {
+	if in.Limit > 0 && len(items) > in.Limit {
 		r.Data["truncated"] = true
-		r.Items = items[:c.Limit]
+		r.Items = items[:in.Limit]
 	}
 	r.Data["count"] = len(r.Items)
 	return r

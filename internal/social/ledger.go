@@ -117,7 +117,7 @@ func (l *ledger) reserveIntent(id, key, guard string, r Result, equivalent []str
 				return Fail("key_conflict", "ledger", "幂等键已用于其他内容。"), false
 			}
 		}
-		if old.ID != candidate && len(equivalent) > 0 {
+		if old.ID != candidate {
 			if tx.QueryRow(taskQuery+"id=?", old.ID).Scan(&raw) != nil || json.Unmarshal(raw, &old) != nil {
 				return dbFailure(), false
 			}

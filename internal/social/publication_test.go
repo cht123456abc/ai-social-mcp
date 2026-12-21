@@ -118,3 +118,19 @@ func TestPublicImageSeed(t *testing.T) {
 		t.Fatal(got, d.writes)
 	}
 }
+
+func (uncertainPublisher) WritesEnabled() bool { return true }
+
+func TestImageSpellingCandidate(t *testing.T) {
+	db, d, c := publicImageFixture(t)
+	spelling(&c)
+	s, err := social.New(db, map[string]social.Session{c.Platform: uncertainPublisher{d}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.Install([]social.Platform{xiaohongshu.Platform()}); err != nil {
+		t.Fatal(err)
+	}
+	checkSpelling(t, s.Invoke(t.Context(), c), d)
+}

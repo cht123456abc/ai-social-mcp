@@ -73,8 +73,8 @@ func currentUser(ctx context.Context, page *rod.Page) (*currentUserInfo, error) 
 	res, err := p.Eval(`() => {
 		const u = window.__INITIAL_STATE__?.user
 		const info = u?.userInfo?.value !== undefined ? u.userInfo.value : u?.userInfo
-		if (!info || info.guest) return ""
-		return JSON.stringify({nickname: info.nickname || "", userId: info.userId || info.user_id || ""})
+		if (!info || info.guest || (info.userId && info.user_id && info.userId!==info.user_id) || (info.redId && info.red_id && info.redId!==info.red_id)) return ""
+		return JSON.stringify({redId: info.redId||info.red_id||"",nickname: info.nickname || "", userId: info.userId || info.user_id || ""})
 	}`)
 	if err != nil {
 		return nil, err
@@ -135,6 +135,6 @@ func waitFeedPageReady(page *rod.Page) error {
 	if err := page.WaitLoad(); err != nil {
 		return err
 	}
-	_ = page.Timeout(3 * time.Second).WaitDOMStable(300*time.Millisecond, 0.1)
+	_ = page.Timeout(3*time.Second).WaitDOMStable(300*time.Millisecond, 0.1)
 	return nil
 }

@@ -85,6 +85,37 @@ func TestYouTubeWorkflow(t *testing.T) {
 			if len(limited.Items) != 1 || limited.Data["truncated"] != true || limited.Data["channel"].(map[string]any)["video_count"] != 3 {
 				t.Fatal(limited)
 			}
+			run := func(action string, args map[string]any) social.Result {
+				t.Helper()
+				in := social.RunArgs{Scope: scope, Args: args}
+				in.Action = action
+				got := s.Run(ctx, in)
+				if got.Code != "" || got.Account != scope.Account || got.Action != action {
+					t.Fatalf("%s: %+v", action, got)
+				}
+				return got
+			}
+			if got := run("post.own.list", map[string]any{"limit": 0}); len(got.Items) != len(lst.Items) || got.Data["truncated"] != nil {
+				t.Fatalf("unlimited list: %+v", got)
+			}
+			if got := run("post.own.search", map[string]any{"keyword": "CLIP"}); len(got.Items) != 1 || got.Items[0].ID != "short123456" {
+				t.Fatalf("short search: %+v", got)
+			}
+			if got := run("post.detail", map[string]any{"feed_id": "video123457", "brief": true}); got.Data["title"] != "Other" {
+				t.Fatalf("second page detail: %+v", got)
+			}
+			video := run("post.stats", map[string]any{"note_id": "video123456"})
+			if metrics, _ := video.Data["metrics"].(map[string]string); metrics["views"] != "1234" {
+				t.Fatalf("video metrics: %+v", video)
+			}
+			if got := run("account.stats", map[string]any{"days": 28}); got.Data["days"] != 28 || got.Data["total_views"] != stats.Data["total_views"] {
+				t.Fatalf("channel metrics: %+v", got)
+			}
+			week := social.RunArgs{Scope: scope, Args: map[string]any{"days": 7}}
+			week.Action = "account.stats"
+			if got := s.Run(ctx, week); got.Code != "invalid_input" || got.Stage != "validate" {
+				t.Fatalf("unsupported dashboard window: %+v", got)
+			}
 			state.Store(6)
 			live := s.Invoke(ctx, social.Command{Scope: scope, Op: "list_feeds"})
 			if len(live.Items) != 4 || live.Items[3].Kind != "live" || live.Data["channel"].(map[string]any)["total_views"] != nil {
@@ -95,6 +126,12 @@ func TestYouTubeWorkflow(t *testing.T) {
 				got := s.Invoke(ctx, social.Command{Scope: scope, Op: "list_feeds"})
 				if got.Code != code || len(got.Items) > 0 || got.Data["count"] != nil {
 					t.Fatalf("unexpected failure result %+v", got)
+				}
+				if code == "verification" && (got.Data["complete"] != false || got.Data["dashboard"] == nil) {
+					t.Fatalf("missing incomplete dashboard marker: %+v", got)
+				}
+				if code == "account_mismatch" && len(got.Data) != 0 {
+					t.Fatalf("leaked dashboard after channel change: %+v", got)
 				}
 			}
 			state.Store(3)

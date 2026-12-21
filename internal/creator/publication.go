@@ -2,7 +2,6 @@ package creator
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
@@ -27,9 +26,4 @@ func (s Site) ValidatePost(in VideoPost) error {
 
 func NormalizePost(in VideoPost) (social.Video, social.Options) {
 	return social.Video{Title: in.Title, Content: in.Content, Video: in.Video}, social.Options{Visibility: in.Visibility}
-}
-
-func EquivalentPosts(c social.Command) []social.Command {
-	c.Media.Content = strings.ReplaceAll(strings.ReplaceAll(c.Media.Content, "\r\n", "\n"), "\r", "\n")
-	return []social.Command{c}
 }

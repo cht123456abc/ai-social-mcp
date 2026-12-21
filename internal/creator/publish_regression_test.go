@@ -337,6 +337,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	var pubTime string
 	var transcodeReadsRemaining int
 	var brokenRow bool
+	var conflict string
 	var oldDeleted bool
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -344,6 +345,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 		mu.Lock()
 		curBody, curTime := submittedBody, pubTime
 		broken := brokenRow
+		mismatch := conflict
 		deletedOld := oldDeleted
 		rem := transcodeReadsRemaining
 		if r.URL.Path == "/list-frame" && curBody != "" && rem > 0 {
@@ -355,8 +357,20 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 		case site.Home:
 			fmt.Fprint(w, `<div class="finder-card finder-info"><h2 class="finder-nickname">测试视频号</h2>视频号ID: wx_transcode</div>`)
 		case site.List:
+			if mismatch == "outer" {
+				fmt.Fprint(w, `<header>视频号ID：other</header>`)
+			}
+			if mismatch == "ambiguous" {
+				fmt.Fprint(w, `<div class="post-list">暂无作品</div>`)
+			}
 			fmt.Fprint(w, `<iframe src="/list-frame" style="width:900px;height:600px;border:0"></iframe>`)
 		case "/list-frame":
+			if mismatch == "ambiguous" {
+				time.Sleep(150 * time.Millisecond) // render the outer empty state first
+			}
+			if mismatch == "frame" {
+				fmt.Fprint(w, `<div class="account-info">视频号ID：other</div>`)
+			}
 			if broken {
 				fmt.Fprint(w, `<div class="post-feed-item"><div class="post-title">坏结构行</div></div>`)
 				return
@@ -527,7 +541,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	curPubTime := pubTime
 	mu.Unlock()
 
-	checked := s.CheckTask(ctx, social.Task{
+	q := social.Task{
 		ID: pub2.ID,
 		Verify: &social.PublicationReview{
 			Title:      reviewTitle,
@@ -536,7 +550,22 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 			Visibility: "公开可见",
 			Published:  curPubTime,
 		},
-	})
+	}
+	for _, wrong := range []string{"outer", "frame", "ambiguous"} {
+		mu.Lock()
+		conflict = wrong
+		mu.Unlock()
+		if r := s.CheckTask(ctx, q); r.Submission != "unknown" || r.Receipt != "" {
+			t.Fatal("false receipt", wrong, r)
+		}
+		if r := s.Run(ctx, social.RunArgs{Scope: social.Scope{Platform: "wechat_channels", Action: "post.own.list", Account: ins.Account}}); r.Code == "" || len(r.Items) > 0 {
+			t.Fatal("wrong list", wrong, r)
+		}
+	}
+	mu.Lock()
+	conflict = ""
+	mu.Unlock()
+	checked := s.CheckTask(ctx, q)
 	if checked.Submission != "verified" || !strings.HasPrefix(checked.Receipt, "local_") {
 		t.Fatalf("expected CheckTask(verify) to verify collapsed multiline post, got %+v", checked)
 	}

@@ -10,6 +10,6 @@
 const keyword=new URL(location.href).searchParams.get('keyword')
 const video={modelType:'note',id:'search-video',noteCard:{displayTitle:keyword+'视频',type:'video'},xsecToken:'fixture-reference-only'}
 const search={searchContext:{value:{keyword}},state:{value:'success'},feeds:{value:[{modelType:'note',id:'search-image'},video]}}
-window.__INITIAL_STATE__={search}
+window.__INITIAL_STATE__={search,user:{userInfo:{value:{userId:"test-xhs"}}}}
 function selectVideo(){search.feeds.value=[video]}
 </script>

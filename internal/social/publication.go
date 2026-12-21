@@ -3,6 +3,7 @@ package social
 import (
 	"context"
 	"encoding/json"
+	"strings"
 )
 
 // Publisher is the compatibility boundary for existing, media-backed posts.
@@ -10,6 +11,7 @@ import (
 // The same session must provide the write switch, identity, asset snapshot
 // and final submit routine. Missing any of them disables execution.
 type Publisher interface {
+	WritesEnabled() bool
 	Fingerprint(context.Context, *Command) error
 	Publish(context.Context, Command) Result
 }
@@ -71,4 +73,22 @@ func (s *Service) Publish(ctx context.Context, v PublishRequest) Result {
 		return out
 	}
 	return s.Invoke(ctx, publishCommand(scope, v.VideoInput, v.Options))
+}
+
+// EditorLineEndings checks both directions across v2 and current builds.
+// Bound the compatibility set to whole-document conventions plus the original.
+func EditorLineEndings(c Command) []Command {
+	out := []Command{c}
+	raw := c.Media.Content
+	lf := strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\r", "\n")
+	if !strings.Contains(lf, "\n") {
+		return out
+	}
+	for _, sep := range []string{"\n", "\r\n", "\r"} {
+		c.Media.Content = strings.ReplaceAll(lf, "\n", sep)
+		if c.Media.Content != raw {
+			out = append(out, c)
+		}
+	}
+	return out
 }

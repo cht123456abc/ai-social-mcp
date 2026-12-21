@@ -16,11 +16,11 @@ type post struct {
 	Metrics                                  map[string]string
 }
 
-func (d *Session) resolveListPath() string {
+func (d Site) resolveListPath(handle string) string {
 	if !strings.Contains(d.List, "{handle}") {
 		return d.List
 	}
-	handle := strings.TrimPrefix(strings.TrimSpace(d.Handle()), "@")
+	handle = strings.TrimPrefix(strings.TrimSpace(handle), "@")
 	if handle == "" {
 		return ""
 	}
@@ -28,11 +28,21 @@ func (d *Session) resolveListPath() string {
 }
 
 func (d *Session) list(ctx context.Context, account string) ([]post, social.Result) {
-	listPath := d.resolveListPath()
+	return d.Site.rows(ctx, social.View{Page: d.Page, Account: account, Identity: d.status})
+}
+
+func (d Site) rows(ctx context.Context, v social.View) ([]post, social.Result) {
+	handle, _ := v.Identity.Data["handle"].(string)
+	account := v.Account
+	if handle == "" || v.Identity.Account != account {
+		return nil, social.Fail("identity_unknown", "account", "缺少本人标识。")
+	}
+	listPath := d.resolveListPath(handle)
 	if listPath == "" {
 		return nil, social.Fail("identity_unknown", "account", "未读取到账号句柄，无法定位作品页。")
 	}
-	p := d.Page.Context(ctx).Timeout(18 * time.Second)
+	p := v.Page.Context(ctx).Timeout(18 * time.Second)
+	defer p.CancelTimeout()
 	if p.Navigate(d.Origin+listPath) != nil {
 		return nil, social.PageError()
 	}
@@ -43,9 +53,9 @@ func (d *Session) list(ctx context.Context, account string) ([]post, social.Resu
 		case browser.RouteLogin:
 			return nil, social.Fail("login_required", "account", "登录已失效，请重新登录。")
 		}
-		v, err := p.Eval(d.Read, d.Origin, listPath, false, d.Handle())
+		value, err := p.Eval(d.Read, d.Origin, listPath, false, handle)
 		var rows []post
-		if err != nil || v.Value.Unmarshal(&rows) != nil || rows == nil {
+		if err != nil || value.Value.Unmarshal(&rows) != nil || rows == nil {
 			time.Sleep(350 * time.Millisecond)
 			continue
 		}
@@ -73,7 +83,9 @@ func (d *Session) list(ctx context.Context, account string) ([]post, social.Resu
 				r.Visibility = "公开可见"
 			}
 		}
-		if current := d.identity(ctx); current.Account != account {
+		if current := d.Identify(ctx, v.Page); current.Code != "" {
+			return nil, current
+		} else if current.Account != account {
 			return nil, social.Fail("account_mismatch", "account", "重新核对账号。")
 		}
 		return rows, social.Success()
@@ -81,34 +93,37 @@ func (d *Session) list(ctx context.Context, account string) ([]post, social.Resu
 	return nil, social.PageError()
 }
 
-func (d *Session) findPost(ctx context.Context, c social.Command) (post, social.Result) {
-	rows, r := d.list(ctx, c.Account)
+func (d Site) findPost(ctx context.Context, v social.View, feed string) (post, social.Result) {
+	rows, r := d.rows(ctx, v)
 	if r.Code != "" {
 		return post{}, r
 	}
 	for _, row := range rows {
-		if row.ID == c.Feed {
+		if row.ID == feed {
 			return row, r
 		}
 	}
 	return post{}, social.Fail("not_found", "read", "当前作品页没有这条记录。")
 }
 
-func (d *Session) PostStats(ctx context.Context, c social.Command) social.Result {
-	row, r := d.findPost(ctx, c)
+func (d Site) PostStats(ctx context.Context, v social.View, in StatsInput) social.Result {
+	row, r := d.findPost(ctx, v, in.Note)
 	if r.Code != "" {
 		return r
 	}
 	if len(row.Metrics) == 0 {
 		return social.PageError()
 	}
-	return social.DataResult(c.Account, map[string]any{"metrics": row.Metrics})
+	return social.DataResult(v.Account, map[string]any{"metrics": row.Metrics})
 }
 
-func (d *Session) PostDetail(ctx context.Context, c social.Command) social.Result {
-	row, r := d.findPost(ctx, c)
+func (d Site) PostDetail(ctx context.Context, v social.View, in DetailInput) social.Result {
+	row, r := d.findPost(ctx, v, in.Feed)
 	if r.Code != "" {
 		return r
+	}
+	if in.Brief && !v.Legacy {
+		return social.DataResult(v.Account, map[string]any{"title": row.Title})
 	}
 	data := map[string]any{"title": row.Title, "published": row.Published}
 	if row.Visibility != "" {
@@ -117,26 +132,26 @@ func (d *Session) PostDetail(ctx context.Context, c social.Command) social.Resul
 	if row.Status != "" {
 		data["status"] = row.Status
 	}
-	return social.DataResult(c.Account, data)
+	return social.DataResult(v.Account, data)
 }
 
-func (d *Session) ListPosts(ctx context.Context, c social.Command) social.Result {
-	return d.posts(ctx, c.Account, c.Limit, "")
+func (d Site) ListPosts(ctx context.Context, v social.View, in ListInput) social.Result {
+	return d.posts(ctx, v, in.Limit, "")
 }
 
-func (d *Session) SearchPosts(ctx context.Context, c social.Command) social.Result {
-	return d.posts(ctx, c.Account, c.Limit, strings.ToLower(c.Keyword))
+func (d Site) SearchPosts(ctx context.Context, v social.View, in SearchInput) social.Result {
+	return d.posts(ctx, v, 5, strings.ToLower(in.Keyword))
 }
 
-func (d *Session) posts(ctx context.Context, account string, limit int, keyword string) social.Result {
-	rows, r := d.list(ctx, account)
+func (d Site) posts(ctx context.Context, v social.View, limit int, keyword string) social.Result {
+	rows, r := d.rows(ctx, v)
 	if r.Code != "" {
 		return r
 	}
 	if limit == 0 {
 		limit = 5
 	}
-	r.Account = account
+	r.Account = v.Account
 	for _, row := range rows {
 		if keyword != "" && !strings.Contains(strings.ToLower(row.Title), keyword) {
 			continue
@@ -154,7 +169,7 @@ func (d *Session) posts(ctx context.Context, account string, limit int, keyword 
 }
 
 func (d *Session) DeletePost(ctx context.Context, c social.Command) social.Result {
-	listPath := d.resolveListPath()
+	listPath := d.Site.resolveListPath(d.Handle())
 	if listPath == "" {
 		return social.Fail("identity_unknown", "account", "未读取到账号句柄，无法定位作品页。")
 	}

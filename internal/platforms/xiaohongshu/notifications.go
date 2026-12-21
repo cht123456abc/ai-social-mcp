@@ -90,7 +90,7 @@ func getUnreadCount(ctx context.Context, page *rod.Page, onExplore bool) (*notif
 	for {
 		res, err := p.Eval(`() => {
 			const c = window.__INITIAL_STATE__?.notification?.notificationCount
-			return c ? JSON.stringify(c) : ""
+			return c && ["mentions","likes","connections","unreadCount"].every(k=>Number.isSafeInteger(c[k])&&c[k]>=0) ? JSON.stringify(c) : ""
 		}`)
 		if err == nil && res.Value.Str() != "" {
 			raw = res.Value.Str()

@@ -15,6 +15,7 @@ var (
 )
 
 type currentUserInfo struct {
+	RedID    string `json:"redId"`
 	Nickname string `json:"nickname"`
 	UserID   string `json:"userId"`
 }

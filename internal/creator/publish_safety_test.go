@@ -22,6 +22,7 @@ func TestDouyinPublishGuards(t *testing.T) {
 	}{
 		{"redirect", "history.replaceState({},'', '/other')", "", "upload_input", 0},
 		{"redirect_query", "history.replaceState({},'', '?to=other')", "", "upload_input", 0},
+		{"edit_query", "file.addEventListener('change',()=>history.replaceState({},'', '?draftId=other'))", "", "fill", 0},
 		{"duplicate_file", "file.after(file.cloneNode())", "", "upload_input", 0},
 		{"wrong_badge", "badge.innerText='抖音号：other'", "", "upload_input", 0},
 		{"wrong_owner", "", "", "owner_check", 0},
@@ -40,6 +41,8 @@ func TestDouyinPublishGuards(t *testing.T) {
 		{"replace_scope", "", "priv.replaceWith(priv.cloneNode(true))", "", 0},
 		{"change_owner", "", "badge.innerText='抖音号：other'", "", 0},
 		{"change_path", "", "history.replaceState({},'', '/other')", "", 0},
+		{"change_query", "", "history.replaceState({},'', '?draftId=other')", "", 0},
+		{"change_fragment", "", "history.replaceState({},'', '#other')", "", 0},
 		{"remove_owner", "", "badge.remove()", "", 0},
 		{"navigate", "window.onstorage=()=>location.replace('/replacement')", "", "", 0},
 		{"wrong_receipt_owner", "", "", "", 1},

@@ -126,6 +126,9 @@ func TestAccountProfile(t *testing.T) {
 			if r.Code != "" || r.Account != owner || r.Data["handle"] != tc.handle || r.Data["nickname"] != "Test" {
 				t.Fatal(r)
 			}
+			if got := s.InspectAccount(ctx, slot); got.Account != owner || !slices.Contains(got.Capabilities, "account.profile") || slices.Contains(got.Capabilities, "post.publish") != publishes {
+				t.Fatal(got)
+			}
 			scope.Account = owner
 			old := social.Command{Op: "get_my_profile", Scope: scope}
 			legacy := s.Invoke(ctx, old)
@@ -137,6 +140,11 @@ func TestAccountProfile(t *testing.T) {
 					break
 				}
 				mode.Store(int32(i + 1))
+				if i == 1 {
+					if got := s.InspectAccount(ctx, slot); got.Account != "" || len(got.Capabilities) != 0 {
+						t.Fatal("guest capabilities", got)
+					}
+				}
 				for _, got := range []social.Result{s.Run(ctx, social.RunArgs{Scope: scope}), s.Invoke(ctx, old)} {
 					if got.Code != want || got.Account != "" || len(got.Data) != 0 {
 						t.Fatalf("state %d want %s, got %+v", i+1, want, got)

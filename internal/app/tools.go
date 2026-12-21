@@ -20,11 +20,16 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 	// All tools share the same envelope. Advertise only the invariant field.
 	tool := &mcp.Tool{Name: name, Description: desc}
 	full := os.Getenv("AI_SOCIAL_FULL_TEXT") == "1"
+	candidate := os.Getenv("AI_SOCIAL_TOOLS") == "5"
 	if !full {
 		tool.OutputSchema = map[string]any{"type": "object", "required": []string{"state"}, "properties": map[string]any{"state": map[string]string{"type": "string"}}}
 	}
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in T) (*mcp.CallToolResult, social.Result, error) {
 		r := run(ctx, in)
+		// The creator login prompt names the legacy QR tool. Keep other login paths intact.
+		if candidate && (r.Code == "login_required" || r.Data["logged_in"] == false) && strings.Contains(r.Advice, "social_account") {
+			r.Advice = `沿用当前 platform，调用 social_inspect(session="qr") 在当前会话扫码。`
+		}
 		var imgContent *mcp.ImageContent
 		if img, ok := r.Data["image"].(string); ok && strings.HasPrefix(img, "data:image/") {
 			header, payload, found := strings.Cut(img, ";base64,")
@@ -81,7 +86,7 @@ func server(s *social.Service) *mcp.Server {
 	candidate := os.Getenv("AI_SOCIAL_TOOLS") == "5"
 	instructions := "适配、添加或接入新平台，直接调用一次 social_connect。提示用户登录后关闭本次全部登录窗口，放弃请取消调用。常规接入无需读文档、运行终端或写代码，已知官网免搜索。接入成功即停，不验登、不测业务。"
 	if candidate {
-		instructions += "已知参数直接 social_run，未覆盖操作用 social_browser。未知提交禁止重试。"
+		instructions += "已知参数直接 social_run。未覆盖的只读查询可用 social_browser。未迁移的删除、互动、清未读等操作须用原专用工具，不可用时停止，禁止用浏览器替代。提交状态未知时用 social_task 核实，禁止重发。"
 	} else {
 		instructions += "操作内置平台优先用专用工具，其他平台或未覆盖的操作用 social_browser。异常时参考返回的处理建议。"
 	}

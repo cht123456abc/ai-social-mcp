@@ -112,20 +112,11 @@ func (d *Session) Legacy() social.Legacy { return d.Operations }
 
 // ProfileInfo adds session-only metadata to the identity observed on this page.
 func (d *Session) ProfileInfo(r social.Result) social.Result {
-	actions := append(social.BrowserOps(), "release_session", "browser_cdp", "get_my_profile")
-	for op := range d.Operations {
-		actions = append(actions, op)
-	}
-	publish := d.Upload != "" && d.Editor != ""
-	if publish {
-		actions = append(actions, "publish_with_video")
-	}
-	writesEnabled := d.writes && (publish || d.Operations["delete_post"] != nil)
-	r.Data["writes_enabled"] = writesEnabled
+	r.Data["writes_enabled"] = d.writes
 	if d.profile != "" {
 		r.Data["profile"] = d.profile
 	}
-	r.Capabilities = social.FilterCapabilities(actions, r.Account != "", writesEnabled)
+
 	return r
 }
 
@@ -191,17 +182,4 @@ func (d *Session) Prepare(ctx context.Context, c social.Command) social.Result {
 		d.Stop()
 	}
 	return d.status
-}
-
-func (d *Session) Unread(ctx context.Context, c social.Command) social.Result {
-	page := d.Page.Context(ctx).Timeout(6 * time.Second)
-	defer page.CancelTimeout()
-	for page.GetContext().Err() == nil {
-		v, e := page.Eval(d.Notice, d.Origin)
-		if e == nil && !v.Value.Nil() {
-			return social.DataResult(c.Account, map[string]any{"has_indicator": v.Value.Bool()})
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	return social.PageError()
 }

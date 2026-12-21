@@ -276,3 +276,5 @@ func TestPublicationConcurrentCooldown(t *testing.T) {
 		t.Fatal(a, b)
 	}
 }
+
+func (*publicationFixture) WritesEnabled() bool { return true }

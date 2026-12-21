@@ -11,7 +11,12 @@ func Platform() social.Platform {
 	site := Site()
 	return social.Platform{Name: site.Platform, Home: site.Origin + "/", Open: New, Identify: site.Identify, Capabilities: []social.Capability{
 		social.Read("account.profile", "本人视频号 ID 与可读取的昵称。", social.Self, creator.NoArgs, creator.ReadProfile).LegacyRead("get_my_profile"),
-		social.Publication("发布本人 MP4 视频。必须指定公开可见，设为不显示位置并立即发表。", site.ValidatePost, creator.NormalizePost).EquivalentPosts(creator.EquivalentPosts),
+		social.Read("post.own.list", "本人当前作品页，默认最多五条。", social.Self, creator.ValidateList, site.ListPosts).LegacyRead("list_feeds"),
+		social.Read("post.own.search", "在本人当前作品页按标题搜索，最多五条。", social.Self, creator.ValidateSearch, site.SearchPosts).LegacyRead("search_feeds"),
+		social.Read("post.detail", "核对本人作品页指定作品的详情。", social.Self, creator.ValidateDetail, site.PostDetail).LegacyRead("get_feed_detail"),
+		social.Read("post.stats", "本人当前作品页可读取的单条作品指标。", social.Self, creator.ValidateStats, site.PostStats).LegacyRead("get_note_stats"),
+		social.Read("notification.unread", "本人未读提示是否可见，不提供未读数。", social.Self, creator.NoArgs, site.Unread).LegacyRead("get_unread_count"),
+		social.Publication("发布本人 MP4 视频。必须指定公开可见，设为不显示位置并立即发表。", site.ValidatePost, creator.NormalizePost).EquivalentPosts(social.EditorLineEndings),
 	}}
 }
 
@@ -20,11 +25,6 @@ func New(root, chrome string, writes bool) social.Session {
 	d.Operations = social.Legacy{
 		"check_login_status": d.LoginStatus,
 		"get_login_qrcode":   d.LoginQR,
-		"list_feeds":         d.ListPosts,
-		"search_feeds":       d.SearchPosts,
-		"get_feed_detail":    d.PostDetail,
-		"get_note_stats":     d.PostStats,
-		"get_unread_count":   d.Unread,
 		"delete_post":        d.DeletePost,
 	}
 	return &creator.VideoSession{Session: d}

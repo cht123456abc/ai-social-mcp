@@ -122,6 +122,11 @@ func loadSessions(root, chrome string, getenv func(string) string) (map[string]s
 }
 func openSessions(compiled []social.Platform, root, chrome string, getenv func(string) string) (map[string]social.Session, error) {
 	platformOpeners := sessionOpeners(compiled)
+	for name := range platformOpeners {
+		if !isBuiltinPlatform(name) {
+			return nil, fmt.Errorf("platform %q: Open is reserved for historical profiles, omit it to reuse social_connect", name)
+		}
+	}
 	sessions := make(map[string]social.Session, len(legacyconfig.BuiltinPlatforms))
 	for _, meta := range legacyconfig.BuiltinPlatforms {
 		open := platformOpeners[meta.Name]

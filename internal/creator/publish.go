@@ -58,7 +58,8 @@ const publishPage = `
  const documents=()=>frame
    ? Array.from(document.querySelectorAll('iframe'),f=>f.contentDocument).filter(d=>d&&d.location.origin===originURL)
    : [document]
- const onPage=()=>location.origin===originURL&&location.pathname===path
+ // Query and fragment changes can select another draft without replacing the form.
+ const onPage=()=>location.href===originURL+path
  let badgeSeen=false
  const sameOwner=()=>{
    const pattern=new RegExp(owner.Pattern,'g')
@@ -78,7 +79,7 @@ const uploadInput = `(originURL,path,frame,owner,expected,name,size)=>{` + publi
  const candidates=()=>documents().flatMap(d=>[...d.querySelectorAll('input[type=file]')])
      .filter(el=>el.accept.split(',').some(t=>/^(video\/(?:\*|mp4)|\.mp4)$/i.test(t.trim())))
  const locate=()=>{
-   if(!onPage()||location.href!==originURL+path||!sameOwner())return
+   if(!onPage()||!sameOwner())return
    const inputs=candidates()
    if(!inputs.length)return null
    const el=inputs[0]

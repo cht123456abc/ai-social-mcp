@@ -280,6 +280,11 @@ func TestCandidateSessionTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := publicationClient(t, s, "5")
+	instructions := client.InitializeResult().Instructions
+	if strings.Contains(instructions, "未覆盖操作用 social_browser") || !strings.Contains(instructions, "只读查询") ||
+		!strings.Contains(instructions, "清未读") || !strings.Contains(instructions, "禁止用浏览器替代") {
+		t.Fatal(instructions)
+	}
 	call := func(tool string, args map[string]any) social.Result {
 		t.Helper()
 		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "social_" + tool, Arguments: args})
@@ -313,5 +318,58 @@ func TestCandidateSessionTools(t *testing.T) {
 	}
 	if logins != 1 {
 		t.Fatal(logins)
+	}
+}
+
+type loginAdviceFixture struct {
+	*browser.ProfileSession
+	status social.Result
+}
+
+func (f *loginAdviceFixture) Prepare(context.Context, social.Command) social.Result {
+	f.Acquire(0)
+	return f.status
+}
+
+func TestLoginAdviceMatchesToolset(t *testing.T) {
+	const qr = "使用 social_account 的 qr 动作在当前会话扫码。"
+	const other = "使用 social_browser 打开登录页。"
+	loggedOut := social.DataResult("", map[string]any{"logged_in": false})
+	loggedOut.Advice = qr
+	for _, tc := range []struct {
+		mode, platform string
+		status         social.Result
+		want           string
+	}{
+		{"11", "bilibili", loggedOut, qr},
+		{"5", "bilibili", loggedOut, "social_inspect(session=\"qr\")"},
+		{"5", "bilibili", social.Fail("login_required", "account", qr), "social_inspect(session=\"qr\")"},
+		{"5", "x", social.Fail("login_required", "account", other), other},
+	} {
+		root := t.TempDir()
+		d := &loginAdviceFixture{browser.NewProfile(tc.platform, root, "unused"), tc.status}
+		s, err := social.New(filepath.Join(root, "test.sqlite"), map[string]social.Session{tc.platform: d})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		if err := s.Install(platforms.Registry()); err != nil {
+			t.Fatal(err)
+		}
+		client := publicationClient(t, s, tc.mode)
+		args := map[string]any{"platform": tc.platform}
+		if tc.mode == "5" {
+			args["live"] = true
+		}
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "social_inspect", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(res.StructuredContent)
+		var out social.Result
+		if json.Unmarshal(raw, &out) != nil || out.Code != tc.status.Code || !strings.Contains(out.Advice, tc.want) ||
+			tc.mode == "5" && strings.Contains(out.Advice, "social_account") {
+			t.Errorf("%s %s: %s", tc.mode, tc.platform, raw)
+		}
 	}
 }

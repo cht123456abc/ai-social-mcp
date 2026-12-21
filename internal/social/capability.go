@@ -37,8 +37,9 @@ type View struct {
 	Page     *rod.Page
 	Account  string
 	// Only the compatibility adapter requests the old response and session references.
-	Legacy   bool
-	Remember func(kind, id, token string)
+	Legacy    bool
+	Remember  func(kind, id, token string)
+	Reference func(kind, id string) string
 }
 
 type RunArgs struct {
@@ -108,7 +109,7 @@ func Read[T any](action, summary string, access Access, validate func(T) error, 
 
 // LegacyRead keeps the v2 alias and pacing on both surfaces.
 func (c Capability) LegacyRead(op string) Capability {
-	if c.write || c.bind == nil || c.access != Self || (op != "list_feeds" && op != "get_my_profile") {
+	if c.write || c.bind == nil || c.access != Self || !legacyReadOp(op) {
 		return Capability{}
 	}
 	c.legacyOp = op
@@ -297,7 +298,15 @@ func (s *Service) InspectAccount(ctx context.Context, slot string) Result {
 		r := s.Invoke(ctx, Command{Scope: Scope{Platform: slot}, Op: Inspect})
 		r.Capabilities = nil
 		if r.State == "ok" {
-			r.Capabilities = s.Discover(slot, "").Capabilities
+			for _, def := range p.Capabilities {
+				if def.access == Self && r.Account == "" {
+					continue
+				}
+				if (def.write || def.publication != nil) && r.Data["writes_enabled"] != true {
+					continue
+				}
+				r.Capabilities = append(r.Capabilities, def.action)
+			}
 		}
 		return r
 	}
@@ -314,7 +323,7 @@ func (s *Service) InspectAccount(ctx context.Context, slot string) Result {
 
 func (s *Service) withPage(ctx context.Context, p Platform, c Capability, in RunArgs, legacy bool, run func(context.Context, View) Result) (out Result) {
 	timeout := time.Minute
-	if c.write {
+	if c.write || c.legacyOp != "" {
 		timeout = 5 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -375,6 +384,11 @@ func (s *Service) withPage(ctx context.Context, p Platform, c Capability, in Run
 	v := View{Page: page.Context(ctx), Legacy: legacy}
 	if c.access == Self {
 		id := p.Identify(ctx, v.Page)
+		if refs, ok := d.(interface {
+			BindReferences(string) (func(string, string, string), func(string, string) string)
+		}); ok {
+			v.Remember, v.Reference = refs.BindReferences(id.Account)
+		}
 		if id.Code != "" {
 			return id
 		}
@@ -391,12 +405,11 @@ func (s *Service) withPage(ctx context.Context, p Platform, c Capability, in Run
 				return PageError()
 			}
 		}
-		v.Identity = id
-		if refs, ok := d.(interface {
-			BindReferences(string) func(string, string, string)
-		}); ok {
-			v.Remember = refs.BindReferences(v.Account)
+		if legacy && c.legacyOp == "get_my_profile" {
+			id.Capabilities = s.legacyCapabilities(d, in.Platform, id)
 		}
+		v.Identity = id
+
 	}
 	if c.write {
 		if !onOrigin(v.Page, p.Home) {

@@ -703,3 +703,5 @@ func TestCostTaskComparison(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func (*costPublicationFixture) WritesEnabled() bool { return true }
