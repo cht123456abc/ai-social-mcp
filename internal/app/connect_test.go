@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -257,5 +258,60 @@ func testConnectMCP(t *testing.T, full bool) {
 	defer stop()
 	if r := other.Connect(short, "timeout", "https://test.example/", false); r.Code != "timeout" || inspect(s, "timeout").Code == "" {
 		t.Fatal(r)
+	}
+}
+
+func TestCandidateSessionTools(t *testing.T) {
+	root := t.TempDir()
+	var logins int
+	d := &connectFixture{browser.NewCDPDriver("xiaohongshu", root, "unused"), func(_ context.Context, home string, reuse bool) social.Result {
+		if reuse || home != "https://www.xiaohongshu.com/" {
+			t.Error("unexpected login destination")
+		}
+		logins++
+		return social.DataResult("", map[string]any{"connected": true})
+	}}
+	s, err := social.New(filepath.Join(root, "test.sqlite"), map[string]social.Driver{"xiaohongshu:work": d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if err := s.Install(platforms.Registry()); err != nil {
+		t.Fatal(err)
+	}
+	client := publicationClient(t, s, "5")
+	call := func(tool string, args map[string]any) social.Result {
+		t.Helper()
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "social_" + tool, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(res.StructuredContent)
+		var out social.Result
+		if json.Unmarshal(raw, &out) != nil || out.State == "" {
+			t.Fatal(string(raw))
+		}
+		return out
+	}
+	const slot = "xiaohongshu:work"
+	for _, v := range []struct {
+		tool   string
+		fields map[string]any
+		want   string
+	}{
+		{"inspect", map[string]any{"platform": slot, "session": "release"}, ""},
+		{"inspect", map[string]any{"platform": slot, "session": "cdp", "headed": true}, "permission"},
+		{"inspect", map[string]any{"platform": slot, "live": true, "session": "release"}, "invalid_input"},
+		{"inspect", map[string]any{"platform": "github", "live": true}, "unsupported"},
+		{"inspect", map[string]any{"platform": slot, "headed": true}, "invalid_input"},
+		{"connect", map[string]any{"platform": slot, "relogin": true, "url": "https://example.com/"}, "invalid_input"},
+		{"connect", map[string]any{"platform": slot, "relogin": true}, ""},
+	} {
+		if out := call(v.tool, v.fields); out.Code != v.want {
+			t.Fatal(v, out)
+		}
+	}
+	if logins != 1 {
+		t.Fatal(logins)
 	}
 }

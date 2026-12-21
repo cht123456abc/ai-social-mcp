@@ -73,14 +73,14 @@ func waitForClose(site *rod.Page, events <-chan *rod.Message) bool {
 	return false
 }
 
-func (d *CDPDriver) Connect(ctx context.Context, home string, allowReuse bool) social.Result {
+func (d *Session) Connect(ctx context.Context, home string, allowReuse bool) social.Result {
 	if h, ok := ConnectHome(home); !ok || h == "" || h != home || d.ExternalCDP != "" {
 		return social.Fail("invalid_input", "connect", "仅支持本机隔离环境与官方 HTTPS 首页。")
 	}
 	return d.connect(ctx, home, true, allowReuse, waitForClose)
 }
 
-func (d *CDPDriver) connect(ctx context.Context, home string, headed, allowReuse bool, wait func(*rod.Page, <-chan *rod.Message) bool) (out social.Result) {
+func (d *Session) connect(ctx context.Context, home string, headed, allowReuse bool, wait func(*rod.Page, <-chan *rod.Message) bool) (out social.Result) {
 	if !d.mu.TryLock() {
 		return social.Fail("busy", "connect", "浏览器正在使用。")
 	}

@@ -161,3 +161,26 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 	}()
 	return driver.Connect(ctx, home, registered && !relogin)
 }
+
+// Reconnect an existing built-in profile without creating a second dynamic
+// registration. Never let an incoming URL change its compiled destination.
+func (s *Service) Reconnect(ctx context.Context, slot string) (out Result) {
+	p := s.platform(slot)
+	d, ok := s.drivers[slot].(ConnectDriver)
+	if !ok || !platformOK(p.Name) {
+		return Unsupported()
+	}
+	if r := s.checkHome(ctx, p); r.Code != "" {
+		return r
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	started := time.Now()
+	if r := s.guard.Before(ctx, slot, "connect"); r.Code != "" {
+		return r
+	}
+	out = guidance(d.Connect(ctx, p.Home, false))
+	out.Platform, out.Action, out.Source, out.AdapterVersion = slot, "connect", d.Source(), Version
+	s.store.record(slot, "connect", out.Source, out, time.Since(started).Milliseconds())
+	return out
+}

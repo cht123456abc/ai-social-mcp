@@ -80,10 +80,10 @@ def receive(lines, request_id):
             return message["result"], received
 
 
-def measure(binary, timeout, idle_seconds):
+def measure(binary, timeout, idle_seconds, tool_count):
     sample = {}
     with tempfile.TemporaryDirectory(prefix="measure-mcp-") as data_dir, tempfile.TemporaryFile() as stderr:
-        env = {"AI_SOCIAL_DATA_DIR": data_dir, "PATH": os.defpath}
+        env = {"AI_SOCIAL_DATA_DIR": data_dir, "PATH": os.defpath, "AI_SOCIAL_TOOLS": str(tool_count)}
         try:
             started = time.monotonic()
             process = subprocess.Popen(
@@ -132,6 +132,8 @@ def measure(binary, timeout, idle_seconds):
                 params = {"cursor": cursor}
                 request_id += 1
             startup_ms = (time.monotonic() - started) * 1_000
+            if len(tools) != tool_count:
+                raise ValueError(f"expected {tool_count} tools, got {len(tools)}")
             if len(set(tools)) != len(tools):
                 raise ValueError("MCP server returned duplicate tool names")
 
@@ -184,6 +186,7 @@ def main():
     parser.add_argument("--runs", type=int, default=3, help="number of fresh processes (minimum 3)")
     parser.add_argument("--timeout", type=float, default=10, help="startup and discovery timeout in seconds")
     parser.add_argument("--idle-seconds", type=float, default=1, help="idle sampling window in seconds")
+    parser.add_argument("--tools", choices=(5, 11), type=int, default=11)
     args = parser.parse_args()
     if args.runs < 3 or not (0 < args.timeout < float("inf") and 0 < args.idle_seconds < float("inf")):
         parser.error("use at least three runs and finite, positive time windows")
@@ -194,7 +197,7 @@ def main():
         parser.error(f"binary is not an executable file: {binary}")
     binary_bytes = binary.stat().st_size
 
-    runs = [measure(binary, args.timeout, args.idle_seconds) for _ in range(args.runs)]
+    runs = [measure(binary, args.timeout, args.idle_seconds, args.tools) for _ in range(args.runs)]
     successful = [sample for sample in runs if "error" not in sample]
     metrics = (
         "startup_ms", "initialize_request_bytes", "initialize_response_bytes", "list_request_bytes",

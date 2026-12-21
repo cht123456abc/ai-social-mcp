@@ -87,13 +87,24 @@ func server(s *social.Service) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions})
 	if candidate {
 		register(srv, "social_run", "执行已注册能力。本人资料用 account.profile，args 按能力提供。", s.Run)
-		register(srv, "social_inspect", "静态列平台，传 platform 列能力，加 action 查参数。live=true 核验账号。", func(ctx context.Context, v struct {
+		register(srv, "social_inspect", "静态列平台，传 platform 列能力，加 action 查参数。live=true 核验账号。session 可选 release、qr 或 cdp。", func(ctx context.Context, v struct {
 			Platform string `json:"platform,omitempty"`
 			Action   string `json:"action,omitempty"`
 			Live     bool   `json:"live,omitempty"`
+			Session  string `json:"session,omitempty"`
+			Headed   bool   `json:"headed,omitempty"`
 		}) social.Result {
+			if v.Headed && v.Session != "cdp" {
+				return social.Fail("invalid_input", "validate", "仅 cdp 支持 headed。")
+			}
+			if v.Session != "" {
+				if v.Platform == "" || v.Action != "" || v.Live || !slices.Contains([]string{"release", "qr", "cdp"}, v.Session) {
+					return social.Fail("invalid_input", "validate", "session 单独搭配 platform 使用。")
+				}
+				return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform}, Op: social.Action("account", v.Session), Headed: v.Headed})
+			}
 			if v.Live && v.Platform != "" && v.Action == "" {
-				return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: v.Platform}, Op: social.Inspect})
+				return s.InspectAccount(ctx, v.Platform)
 			}
 			if v.Live || v.Action != "" && v.Platform == "" {
 				return social.Fail("invalid_input", "validate", "请核对 platform、action 与 live。")
@@ -148,9 +159,25 @@ func registerActions(srv *mcp.Server, s *social.Service, candidate bool) {
 		}
 		return s.Connect(ctx, platform, home, relogin)
 	}
-	register(srv, "social_connect", "适配、添加、接入新平台调一次。已登记只传 platform，已知官网免搜索。提示登录后关闭所有登录窗，放弃则取消。connected=true 即停，不验登、不测业务。", func(ctx context.Context, v social.ConnectArgs) social.Result {
-		return connect(ctx, v.Platform, v.URL, false)
-	})
+	if candidate {
+		register(srv, "social_connect", "接入新平台调一次，提示登录后关闭本次全部窗口。重新登录先 release，再传 relogin=true。成功即停。", func(ctx context.Context, v struct {
+			social.ConnectArgs
+			Relogin bool `json:"relogin,omitempty"`
+		}) social.Result {
+			name, _, _ := strings.Cut(v.Platform, ":")
+			if isBuiltinPlatform(name) {
+				if !v.Relogin || v.URL != "" {
+					return social.Fail("invalid_input", "connect", "预置平台重新登录只传 platform 和 relogin=true。")
+				}
+				return s.Reconnect(ctx, v.Platform)
+			}
+			return connect(ctx, v.Platform, v.URL, v.Relogin)
+		})
+	} else {
+		register(srv, "social_connect", "适配、添加、接入新平台调一次。已登记只传 platform，已知官网免搜索。提示登录后关闭所有登录窗，放弃则取消。connected=true 即停，不验登、不测业务。", func(ctx context.Context, v social.ConnectArgs) social.Result {
+			return connect(ctx, v.Platform, v.URL, false)
+		})
+	}
 	if !candidate {
 		register(srv, "social_account", "status/qr(会话展示)/me、release 关浏览器、cdp(headed) 默认关闭。掉线先 release 再 connect(relogin=true)。", func(ctx context.Context, v social.AccountArgs) social.Result {
 			// Existing clients and re-login share the same checks and registry.

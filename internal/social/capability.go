@@ -247,6 +247,36 @@ func (s *Service) run(ctx context.Context, in RunArgs, legacy bool) (out Result)
 	if err != nil {
 		return Fail("invalid_input", "validate", "检查参数名称、类型和范围，可通过 social_inspect 查询。")
 	}
+	return s.readCapability(ctx, p, c, in, legacy, run)
+}
+
+// InspectAccount uses the same identity check as private reads. A connected
+// browser without an identity function cannot assert a logged-in account.
+func (s *Service) InspectAccount(ctx context.Context, slot string) Result {
+	p := s.platform(slot)
+	if r := s.checkHome(ctx, p); r.Code != "" {
+		return r
+	}
+	if platformOK(p.Name) {
+		r := s.Invoke(ctx, Command{Scope: Scope{Platform: slot}, Op: Inspect})
+		r.Capabilities = nil
+		if r.State == "ok" {
+			r.Capabilities = s.Discover(slot, "").Capabilities
+		}
+		return r
+	}
+	if p.Identify == nil {
+		return Unsupported()
+	}
+	in := RunArgs{Scope: Scope{Platform: slot, Action: Inspect}}
+	r := s.readCapability(ctx, p, Capability{access: Self}, in, false, func(_ context.Context, v View) Result {
+		return DataResult(v.Account, map[string]any{"logged_in": true})
+	})
+	r.Platform, r.Action, r.AdapterVersion = slot, Inspect, Version
+	return guidance(r)
+}
+
+func (s *Service) readCapability(ctx context.Context, p Platform, c Capability, in RunArgs, legacy bool, run func(context.Context, View) Result) (out Result) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	if r := s.checkHome(ctx, p); r.Code != "" {
