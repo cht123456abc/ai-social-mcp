@@ -8,7 +8,7 @@
 
 A single Go binary (~18 MB, 3 direct dependencies) supporting **Xiaohongshu (RedNote) · Douyin · WeChat Channels · Bilibili · X · YouTube**, with **zero-code onboarding** via `social_connect` and a built-in sandboxed browser for subsequent work (`social_browser`).
 
-![Version](https://img.shields.io/badge/version-v2.16.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.17.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -26,7 +26,7 @@ A single Go binary (~18 MB, 3 direct dependencies) supporting **Xiaohongshu (Red
 
 **AI Social MCP** is a **local-first, cross-platform social media MCP server** built for AI agents (Claude Desktop, Cursor, Cherry Studio, Antigravity, and any stdio MCP host). It gives agents a unified, token-efficient, and safety-guarded interface to inspect accounts, research feeds, read creator analytics, and perform explicitly authorized publishing across platforms.
 
-Instead of juggling fragile per-platform scripts or heavy Python/Node browser runtimes, AI Social MCP packages **Xiaohongshu (RedNote), Douyin, WeChat Channels, Bilibili, X, and YouTube** into a single ~18 MB Go binary exposing the **11 v2.16.0 MCP tools by default**, including a built-in sandboxed browser smart layer (`social_browser`) that unlocks **zero-code onboarding for any additional platform** and resilient fallback when pages change. All browser profiles, SQLite idempotency ledgers, and media stay strictly local on your machine, running read-only by default.
+Instead of juggling fragile per-platform scripts or heavy Python/Node browser runtimes, AI Social MCP packages **Xiaohongshu (RedNote), Douyin, WeChat Channels, Bilibili, X, and YouTube** into a single ~18 MB Go binary exposing the **11 v2.17.0 MCP tools by default**, including a built-in sandboxed browser smart layer (`social_browser`) that unlocks **zero-code onboarding for any additional platform** and resilient fallback when pages change. All browser profiles, SQLite idempotency ledgers, and media stay strictly local on your machine, running read-only by default.
 
 ---
 
@@ -51,9 +51,9 @@ When a suggestion is due, MCP returns `data.evolution.suggest=true` and the roll
 
 Use `social_inspect` with `platform="youtube"` to identify the active channel. Pass its account ID to `social_posts(action="list")` for a read-only summary and per-video views, likes and comments across uploads, Shorts and live streams. The optional `limit` caps returned rows. The summary covers the last 28 days and separately totals views for videos currently listed in Studio. Missing counters are omitted. Use `social_analytics` with `creator` or `note` for the summary or an individual video. Existing browser profiles are reused. Remove `youtube` from `AI_SOCIAL_EXTRA_PLATFORMS` if configured manually and restart the server.
 
-### Connect a platform in v2.16.0
+### Connect a platform in v2.17.0
 
-Version 2.16.0 includes six built-in platforms. Use `social_connect` for additional platforms. The server sends tool selection and setup guidance during MCP initialization. Clients that skip server instructions can still use the `social_connect` description and input schema. Errors include guidance for invalid parameters and conflicting homepage bindings.
+Version 2.17.0 includes six built-in platforms. Use `social_connect` for additional platforms. The server sends tool selection and setup guidance during MCP initialization. Clients that skip server instructions can still use the `social_connect` description and input schema. Errors include guidance for invalid parameters and conflicting homepage bindings.
 
 For routine setup, follow the tool description directly. Skip the playbook and terminal, and skip search when the homepage is known. Use `social_connect` for setup and `social_browser` for subsequent work on additional platforms with the default tool set.
 
@@ -71,7 +71,7 @@ Closing the window early also completes setup. To abort, cancel the call in the 
 
 Requires local Chrome/Chromium (auto-detected on macOS / Linux / Windows, or override via `AI_SOCIAL_CHROME`).
 
-The current release is **v2.16.0**.
+The current release is **v2.17.0**.
 
 ### 1. Install Binary
 
@@ -84,7 +84,7 @@ The current release is **v2.16.0**.
   ```sh
   git clone https://github.com/cht123456abc/ai-social-mcp.git
   cd ai-social-mcp
-  git checkout v2.16.0
+  git checkout v2.17.0
   go build -trimpath -ldflags='-s -w' -o bin/ai-social-mcp .
   ```
 
@@ -117,7 +117,7 @@ Ask your agent to call `social_inspect`, then `social_account(platform, action="
 
 | Variable | Description | Default |
 |---|---|---|
-| `AI_SOCIAL_TOOLS` | Set to `5` on the candidate binary to try the five-tool interface. Unset it to restore the compatibility tools. | 11 compatibility tools |
+| `AI_SOCIAL_TOOLS` | Set to `5` to try the five-tool interface. Unset it to restore the compatibility tools. | 11 compatibility tools |
 | `AI_SOCIAL_DATA_DIR` | Data directory for isolated Chrome profiles, `tasks.sqlite`, and `media/` (supports `~/`) | `.local/data` inside repo `bin/`; `~/.ai-social-mcp` for standalone binaries |
 | `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE}_MODE` | Built-in platform toggle: `rod` (enabled, read-only) or `off` | `rod` |
 | `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | Set `1` to unlock deterministic write operations (still requires `confirm=true` and unique `key`) | Disabled |
@@ -128,13 +128,13 @@ Ask your agent to call `social_inspect`, then `social_account(platform, action="
 | `AI_SOCIAL_TZ` | Default timezone for naive timestamps (IANA name, `Local`, or `+08:00`) | `CST (+08:00)` |
 | `AI_SOCIAL_CHROME` | Custom Chrome/Chromium executable path | Auto-detected |
 
-### Five-tool candidate
+### Optional five-tool mode
 
-The capability refactor candidate retains all 11 v2.16.0 MCP tools and all legacy operations by default. The current release remains v2.16.0. The candidate is for isolated testing and has yet to ship.
+Version 2.17.0 introduces per-platform capability registration, stronger pre-submission checks and improved duplicate detection for existing tasks. It retains all 11 v2.16.0 MCP tools and all legacy operations by default.
 
-Point an MCP client at the absolute path to `.local/ai-social-mcp-candidate` with `AI_SOCIAL_TOOLS=5` and a separate `AI_SOCIAL_DATA_DIR`. It exposes `social_connect`, `social_inspect`, `social_browser`, `social_run`, and `social_task`. Call `social_inspect` to list platforms, add `platform` to list capabilities, and add `action` to see arguments. Static discovery leaves Chrome stopped. When the arguments are known, call `social_run(platform="xiaohongshu", action="account.profile", args={})` directly. Put capability-specific parameters in `args`.
+Set `AI_SOCIAL_TOOLS=5` in the MCP server environment and restart the server with the same data directory. This mode exposes `social_connect`, `social_inspect`, `social_browser`, `social_run`, and `social_task`. Call `social_inspect` to list platforms, add `platform` to list capabilities, and add `action` to see arguments. Static discovery leaves Chrome stopped. When the arguments are known, call `social_run(platform="xiaohongshu", action="account.profile", args={})` directly. Put capability-specific parameters in `args`.
 
-The candidate registers 43 platform and action pairs across eight sites. Use `post.own.list` and `post.own.search` for your own posts, or `post.list` and `post.search` for Xiaohongshu recommendations and site-wide search. Use `social_inspect(platform, live=true)` to check the current login and write settings on built-in platforms. Deletion, interactions, and notification lists that clear unread status remain on the compatibility interface. Never bypass write safeguards through the browser. See the [migration and live test matrix](docs/capability-audit.md).
+Five-tool mode registers 43 platform and action pairs across eight sites. Use `post.own.list` and `post.own.search` for your own posts, or `post.list` and `post.search` for Xiaohongshu recommendations and site-wide search. Use `social_inspect(platform, live=true)` to check the current login and write settings on built-in platforms. Deletion, interactions, and notification lists that clear unread status remain on the compatibility interface. Never bypass write safeguards through the browser. See the [migration and live test matrix](docs/capability-audit.md).
 
 `social_run` executes registered capabilities. Use the default compatibility tools for older operations without a corresponding capability. Publishing safeguards were tested with simulated submissions. Obtain explicit authorization for each live write and confirm the account, target, media, and visibility. Writes through built-in capabilities also require the platform write toggle, `confirm=true`, and a unique intent `key`. When an outcome is unknown, check `social_task` and verify using read-only checks. Never resubmit with a different key, account, tool, or channel.
 

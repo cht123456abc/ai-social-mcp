@@ -9,9 +9,9 @@ description: 通过 ai-social-mcp 查询、编辑、互动、处理通知或发�
 
 默认模式用 `social_account` 的 `qr`，直接在当前会话展示返回的二维码图片。若 `qr` 返回 `unsupported`，按 `inspect` 的引导用 `social_browser` 传 `headed=true` 在独立窗口登录。用户确认后用当前模式的账号工具核验。二维码过期时重取。
 
-默认保留 v2.16.0 的 11 个工具与旧操作。仅在已选用五工具候选时，用 `social_inspect` 按 `platform` 列能力，加 `action` 查参数，已知参数直接 `social_run(platform, action, args)`。核验账号用 `social_inspect(platform, live=true)`，释放会话用 `social_inspect(platform, session="release")`，扫码改传 `session="qr"`。掉线先释放，再用 `social_connect(platform, relogin=true)`。缺少旧操作时，可移除 `AI_SOCIAL_TOOLS` 并重启，恢复默认工具集。
+默认保留 v2.16.0 的 11 个工具与旧操作。仅在已选用五工具模式时，用 `social_inspect` 按 `platform` 列能力，加 `action` 查参数，已知参数直接 `social_run(platform, action, args)`。核验账号用 `social_inspect(platform, live=true)`，释放会话用 `social_inspect(platform, session="release")`，扫码改传 `session="qr"`。掉线先释放，再用 `social_connect(platform, relogin=true)`。缺少旧操作时，可移除 `AI_SOCIAL_TOOLS` 并重启，恢复默认工具集。
 
-五工具候选用 `post.own.list` 和 `post.own.search` 读取本人作品页。小红书用 `post.list` 读推荐，用 `post.search` 搜全站，`post.detail` 需要当前会话的笔记引用。删除、互动和会清未读的通知列表仍用兼容入口。缺少这些操作时只允许浏览器补充只读信息，禁止绕过写入保护。
+五工具模式用 `post.own.list` 和 `post.own.search` 读取本人作品页。小红书用 `post.list` 读推荐，用 `post.search` 搜全站，`post.detail` 需要当前会话的笔记引用。删除、互动和会清未读的通知列表仍用兼容入口。缺少这些操作时只允许浏览器补充只读信息，禁止绕过写入保护。
 
 变更须当次明确授权，核对目标、素材和可见范围，传 confirm=true 和唯一意图 key。通知 list 清未读。禁止用发布代替草稿。
 

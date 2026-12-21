@@ -8,7 +8,7 @@
 
 单一 Go 二进制支持 **小红书 · 抖音 · 微信视频号 · B站 · X · YouTube**，用 `social_connect` 零代码接入新平台，再用 `social_browser` 操作。
 
-![Version](https://img.shields.io/badge/version-v2.16.0-0f172a)
+![Version](https://img.shields.io/badge/version-v2.17.0-0f172a)
 ![License](https://img.shields.io/badge/license-Apache--2.0-0284c7)
 ![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)
 ![Binary](https://img.shields.io/badge/binary-~18%20MB-16a34a)
@@ -61,7 +61,7 @@ AI 按用户目标归类，未内置任务完整成功后仅在最后一次 `soc
 
 #### 接入一个新平台
 
-v2.16.0 内置六个平台，其余平台可通过 `social_connect` 接入。服务在 MCP 初始化时提供工具选择和接入指引。即使客户端忽略服务级指令，Agent 也可从 `social_connect` 的工具说明和参数定义获取接入规则。参数错误或官网冲突时，返回结果会提示如何处理。
+v2.17.0 内置六个平台，其余平台可通过 `social_connect` 接入。服务在 MCP 初始化时提供工具选择和接入指引。即使客户端忽略服务级指令，Agent 也可从 `social_connect` 的工具说明和参数定义获取接入规则。参数错误或官网冲突时，返回结果会提示如何处理。
 
 常规接入直接按工具说明操作，已知官网无需搜索，无需读卡或调用终端。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。默认工具集对额外平台使用 `social_browser`。
 
@@ -110,7 +110,7 @@ flowchart LR
 
 ## 快速开始与配置
 
-当前正式版 **v2.16.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
+当前正式版 **v2.17.0**。支持 macOS / Linux / Windows 跨平台自动探测 Chrome/Chromium 与隔离进程环境，仅需本机已安装 Chrome/Chromium。
 
 ### 1. 获取二进制（三选一）
 
@@ -123,7 +123,7 @@ flowchart LR
   ```sh
   git clone https://github.com/cht123456abc/ai-social-mcp.git
   cd ai-social-mcp
-  git checkout v2.16.0
+  git checkout v2.17.0
   go build -trimpath -ldflags='-s -w' -o bin/ai-social-mcp .
   ```
 
@@ -156,7 +156,7 @@ flowchart LR
 
 | 环境变量 | 说明 | 默认值 |
 |---|---|---|
-| `AI_SOCIAL_TOOLS` | 候选程序设为 `5` 启用五工具，移除后恢复默认兼容入口 | 11 个兼容工具 |
+| `AI_SOCIAL_TOOLS` | 设为 `5` 启用五工具，移除后恢复默认兼容入口 | 11 个兼容工具 |
 | `AI_SOCIAL_DATA_DIR` | 指定运行数据目录（存放隔离 Chrome Profile、SQLite 账本与 `media/` 素材目录，支持 `~/`） | 仓库内 `bin/` 为 `.local/data`，独立二进制为 `~/.ai-social-mcp` |
 | `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE}_MODE` | 内置平台开关：未设或 `rod` 开启只读，`off` 禁用并返回 `offline`，其他值启动报错 | `rod`（只读） |
 | `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | 设为 `1` 开启对应平台确定层写入；仍须当次授权、`confirm=true` 与唯一 `key`（B站/X/YouTube 写入走 `social_browser`） | 禁用 |
@@ -169,13 +169,13 @@ flowchart LR
 | `AI_SOCIAL_FULL_TEXT` | 设为 `1` 时在文本内容中输出完整 JSON 并保留 `image` Data URI，兼容仅读文本或依赖完整输出模式的客户端 | 关闭（仅摘要，图片仅附带 `ImageContent`） |
 | `AI_SOCIAL_CHROME` | 指定本机 Chrome 可执行文件路径 | 自动探测（macOS / Linux / Windows） |
 
-### 五工具候选
+### 可选五工具模式
 
-能力重构候选默认保留 v2.16.0 的 11 个 MCP 工具及全部旧操作。当前正式入口仍为 v2.16.0。候选用于独立验收，尚未发版。
+v2.17.0 引入按平台注册的能力架构，加强发布前检查和历史任务防重。默认保留 v2.16.0 的 11 个 MCP 工具及全部旧操作。
 
-构建后，将客户端指向 `.local/ai-social-mcp-candidate` 的绝对路径，设置 `AI_SOCIAL_TOOLS=5` 和独立的 `AI_SOCIAL_DATA_DIR`。候选提供 `social_connect`、`social_inspect`、`social_browser`、`social_run` 和 `social_task`。用 `social_inspect` 静态发现平台，加 `platform` 列能力，再加 `action` 查参数。静态发现无需启动 Chrome。已知参数时直接调用 `social_run(platform="xiaohongshu", action="account.profile", args={})`，业务参数放入 `args`。
+在 MCP 客户端的服务环境中设置 `AI_SOCIAL_TOOLS=5` 并重启服务，沿用原数据目录。此模式提供 `social_connect`、`social_inspect`、`social_browser`、`social_run` 和 `social_task`。用 `social_inspect` 静态发现平台，加 `platform` 列能力，再加 `action` 查参数。静态发现无需启动 Chrome。已知参数时直接调用 `social_run(platform="xiaohongshu", action="account.profile", args={})`，业务参数放入 `args`。
 
-候选覆盖 8 站的 43 项平台能力。本人作品页用 `post.own.list` 和 `post.own.search`，小红书首页推荐与全站搜索用 `post.list` 和 `post.search`。用 `social_inspect(platform, live=true)` 核对内置平台当前登录和写入开关。删除、互动及会清除未读的通知列表保留在兼容入口，禁止用浏览器绕过写入保护。详见[迁移清单和实站范围](docs/capability-audit.md)。
+五工具模式覆盖 8 站的 43 项平台能力。本人作品页用 `post.own.list` 和 `post.own.search`，小红书首页推荐与全站搜索用 `post.list` 和 `post.search`。用 `social_inspect(platform, live=true)` 核对内置平台当前登录和写入开关。删除、互动及会清除未读的通知列表保留在兼容入口，禁止用浏览器绕过写入保护。详见[迁移清单和实站范围](docs/capability-audit.md)。
 
 `social_run` 仅执行已注册能力。旧业务缺少对应能力时，用默认兼容入口。发布保护使用模拟提交验收。真实写入须当次授权并核对账号、目标、素材和可见范围，确定层写入还须开启对应写入开关并传 `confirm=true` 与唯一意图 `key`。提交结果不明时用 `social_task` 查询并只读核实，禁止换键、账号、工具或渠道重发。
 
