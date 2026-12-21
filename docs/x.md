@@ -1,8 +1,20 @@
 # X (Twitter)
 
+## 五工具模式
+
+用 `social_inspect(platform="x", live=true)` 核对本人账号。按需用 `social_inspect(platform="x", action="post.own.list")` 查看参数。
+
+查询本人作品示例为 `social_run(platform="x", action="post.own.list", args={"limit": 3})`。
+
+本平台支持 `account.profile`、`post.own.list`、`post.own.search`、`post.detail`、`post.stats`、`notification.unread`。
+
+[登录与会话管理](configuration.md) · [模式切换](../README.md#五个工具如何分工)
+
+> 下文中的 `social_account`、`social_posts` 等专用工具属于默认兼容模式。五工具模式遇到未迁移的写入时，请停止操作，勿改用浏览器提交。
+
 ## 运行
 
-网页端：[x.com](https://x.com/home)（兼容 `twitter.com` 跳转）。使用独立 Rod 会话（`<data_dir>/x-profile`），底层复用 `internal/creator` 通用驱动引擎（动态 `/{handle}` 主页路由 + 无二维码登录能力声明）。
+网页端：[x.com](https://x.com/home)（兼容 `twitter.com` 跳转）。使用独立 Rod 会话（`<data_dir>/x-profile`），底层复用 `internal/creator` 共享辅助函数（动态 `/{handle}` 主页路由 + 无二维码登录能力声明）。
 
 `AI_SOCIAL_X_MODE` 未设置或设为 `rod` 时默认开启只读，设为 `off` 禁用，其他值启动报错；修改后重启 MCP。未登录时闲置 20 分钟、其他情况闲置 5 分钟关闭浏览器并保留会话。支持通过 `AI_SOCIAL_X_PROFILES` 挂载多账号（如 `x:work`），也支持 `AI_SOCIAL_X_CDP_URL` 附着本地回环 Chrome。
 

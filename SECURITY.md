@@ -4,10 +4,10 @@
 
 `ai-social-mcp` is designed around local-first execution and strict safety boundaries:
 
-- **Read-only by default**: Write operations require explicit opt-in environment variables (`AI_SOCIAL_*_WRITES=1`), per-action `confirm=true`, and unique idempotency keys.
+- **Built-in writes** require an explicit platform or profile opt-in, per-action `confirm=true` and a unique idempotency key. Browser interactions can change account state and require explicit authorization for any write.
 - **Sandboxed built-in browser (`social_browser`)**: No arbitrary JS `eval`; built-in platforms enforce official domain allowlists; extra platforms block `file://`, embedded credentials, and loopback/private-network SSRF (re-checked after redirects); uploads require `confirm=true` and are restricted to regular non-symlink files inside `<data_dir>/media`.
-- **External CDP off by default**: `social_account(action=cdp)` is disabled unless `AI_SOCIAL_CDP=1` is explicitly set, and only listens on `127.0.0.1` with a bounded lease.
-- **Isolated local profiles**: Browser sessions, SQLite ledger, and media files stay strictly local under the configured data directory (`0700` permissions) and are never sent to third-party servers.
+- **External CDP** via `social_inspect(session="cdp")` or the compatibility tool `social_account(action="cdp")` is disabled unless `AI_SOCIAL_CDP=1` is explicitly set, and only listens on `127.0.0.1` with a bounded lease.
+- **Local storage** keeps browser profiles, the SQLite ledger and local media under the configured data directory. Tool results, including requested screenshots, are returned to your MCP client. Authorized uploads send selected files to the target site.
 
 ## Reporting a Vulnerability
 

@@ -9,7 +9,7 @@
 
 ## 开发与提交流程
 
-1. **Fork 并克隆仓库**（需要 Go 1.27+ 与本机 Chrome/Chromium）：
+1. **Fork 并克隆仓库**（需要 Go 1.27.5 或更高版本 与本机 Chrome/Chromium）：
    ```sh
    go vet ./...
    go test -race -count=1 ./...

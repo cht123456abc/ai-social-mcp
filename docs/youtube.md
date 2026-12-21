@@ -1,6 +1,18 @@
 # YouTube Studio 只读查询
 
-首次调用 `social_inspect(platform="youtube")`，核对频道名和频道 ID，后续复用返回的 `account`。切换频道后重新核验。副账号可用 `youtube:work` 等独立配置。原先通过 `social_connect` 接入的默认浏览器配置可直接复用。
+## 五工具模式
+
+用 `social_inspect(platform="youtube", live=true)` 核对本人账号。按需用 `social_inspect(platform="youtube", action="post.own.list")` 查看参数。
+
+查询本人作品示例为 `social_run(platform="youtube", action="post.own.list", args={"limit": 3})`。
+
+本平台支持 `account.profile`、`post.own.list`、`post.own.search`、`post.detail`、`post.stats`、`account.stats`。
+
+[登录与会话管理](configuration.md) · [模式切换](../README.md#五个工具如何分工)
+
+> 下文中的 `social_account`、`social_posts` 等专用工具属于默认兼容模式。五工具模式遇到未迁移的写入时，请停止操作，勿改用浏览器提交。
+
+兼容模式首次调用 `social_inspect(platform="youtube")`，核对频道名和频道 ID，后续复用返回的 `account`。切换频道后重新核验。副账号可用 `youtube:work` 等独立配置。首次使用时核对原登记首页是否与 `https://studio.youtube.com/` 一致。若返回 `platform_conflict`，先核实网址，保留原登记。
 
 ## 常用查询
 
@@ -25,4 +37,4 @@
 
 遇到登录失效或本人验证，先用 `social_account(platform="youtube", action="release")` 释放会话，再用 `social_browser(platform="youtube", action="open", url="https://studio.youtube.com/", headed=true)` 打开独立窗口，由本人完成验证后重新核验频道。若查询中途遇到验证，结果为 `verification`，已读到的信息中心数据可能保留在 `data.dashboard`。此时不能据此判断频道没有视频。
 
-驱动仅提供只读查询。环境变量 `AI_SOCIAL_YOUTUBE_MODE=off` 可禁用。已手工配置 `AI_SOCIAL_EXTRA_PLATFORMS` 的用户需移除其中的 `youtube`，避免与内置平台重名。
+本平台仅提供只读查询。环境变量 `AI_SOCIAL_YOUTUBE_MODE=off` 可禁用。已手工配置 `AI_SOCIAL_EXTRA_PLATFORMS` 的用户需移除其中的 `youtube`，避免与内置平台重名。

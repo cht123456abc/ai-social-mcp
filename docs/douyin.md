@@ -1,8 +1,20 @@
 # 抖音
 
+## 五工具模式
+
+用 `social_inspect(platform="douyin", live=true)` 核对本人账号。按需用 `social_inspect(platform="douyin", action="post.own.list")` 查看参数。
+
+查询本人作品示例为 `social_run(platform="douyin", action="post.own.list", args={"limit": 3})`。
+
+本平台支持 `account.profile`、`post.own.list`、`post.own.search`、`post.detail`、`post.stats`、`notification.unread`、`post.publish`。
+
+[登录与会话管理](configuration.md) · [模式切换](../README.md#五个工具如何分工)
+
+> 下文中的 `social_account`、`social_posts` 等专用工具属于默认兼容模式。五工具模式遇到未迁移的写入时，请停止操作，勿改用浏览器提交。
+
 ## 运行
 
-创作者中心：[creator.douyin.com](https://creator.douyin.com/creator-micro/home)。使用独立 Rod 会话（`.local/data/douyin-profile`），底层复用 `internal/creator` 创作者后台驱动。
+创作者中心：[creator.douyin.com](https://creator.douyin.com/creator-micro/home)。使用独立 Rod 会话（`<data_dir>/douyin-profile`），底层复用 `internal/creator` 创作者后台辅助函数。
 
 `AI_SOCIAL_DOUYIN_MODE` 未设置或设为 `rod` 时默认开启只读，设为 `off` 禁用，其他值启动报错；写入还需 `AI_SOCIAL_DOUYIN_WRITES=1` 和当次授权，修改后重启 MCP。未登录时闲置 20 分钟、其他情况闲置 5 分钟关闭浏览器并保留会话。
 
@@ -23,11 +35,11 @@
 
 ## 删除本人作品
 
-[删除参数与回执](../README.md#删除本人作品)。删除时重新匹配账号、完整标题与发布时间；无标签图标、遮挡或无法确认唯一目标时在 `delete_preflight` 停止。确认删除后经管理页重载复核无残留才返回 `verified`。
+[删除参数与回执](configuration.md#删除本人作品)。删除时重新匹配账号、完整标题与发布时间；无标签图标、遮挡或无法确认唯一目标时在 `delete_preflight` 停止。确认删除后经管理页重载复核无残留才返回 `verified`。
 
 ## 发布与复核
 
-发布默认禁用，开启 `AI_SOCIAL_DOUYIN_WRITES=1` 后仍须单次明确授权。用 `social_publish` 传 `platform=douyin`、`account`、`title`、可选 `content`、项目 `.local/data/media` 下普通 MP4 绝对路径 `video`、`visibility`（支持「公开可见」或「仅自己可见」）、唯一 `key` 和 `confirm=true`。不支持话题参数、声明、定时或其他选项。
+发布默认禁用，开启 `AI_SOCIAL_DOUYIN_WRITES=1` 后仍须单次明确授权。用 `social_publish` 传 `platform=douyin`、`account`、`title`、可选 `content`、`<data_dir>/media` 下普通 MP4 绝对路径 `video`、`visibility`（支持「公开可见」或「仅自己可见」）、唯一 `key` 和 `confirm=true`。不支持话题参数、声明、定时或其他选项。
 
 提交前复查互斥可见选项和立即发布；遇到发布验证时在当前会话返回可用验证二维码，由本人完成。
 
