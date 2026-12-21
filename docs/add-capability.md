@@ -9,6 +9,8 @@
 3. v.Page 是已独占的 Rod 页。使用固定来源、受限参数与受审脚本。核对最终路由、页面归属、字段唯一性和加载状态。返回 social.DataResult(v.Account, 数据) 或 social.Fail(错误码, 阶段, 建议)。不返回原始页面、凭证或推测值。不得借只读能力执行写入。
 4. 补合成页面和反例，运行站点测试、编译候选。设置 AI_SOCIAL_TOOLS=5，用 social_inspect(platform,action) 查参数，social_run(platform,action,args) 执行。重启后复读并核对。已有 11 工具为默认，禁止替换正式入口。
 
+新平台由已有接入记录建立会话。`Platform.Open` 仅用于历史内置平台。迁移 v2 读取时在同一个 `social.Read` 上声明 `LegacyRead`，由兼容层转换旧参数、保留节流策略，并移除旧读取回调。新增能力无需旧别名。
+
 ## 涉及写入时
 
 - 新的按内容防重业务用 `social.Write(action, summary, validate, prepare)`，参见 [TestConnectedWrite](../internal/app/write_test.go)。必须提供 `Identify`。平台负责核实目标、范围和素材。`prepare` 只读，不得提前提交。返回 `social.Intent`，其中 `Target` 是稳定目标，`Parameters` 是完整规范化参数，包含实际素材摘要。失败返回明确错误。

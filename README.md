@@ -175,6 +175,8 @@ flowchart LR
 
 构建后，将客户端指向 `.local/ai-social-mcp-candidate` 的绝对路径，设置 `AI_SOCIAL_TOOLS=5` 和独立的 `AI_SOCIAL_DATA_DIR`。候选提供 `social_connect`、`social_inspect`、`social_browser`、`social_run` 和 `social_task`。用 `social_inspect` 静态发现平台，加 `platform` 列能力，再加 `action` 查参数。静态发现无需启动 Chrome。已知参数时直接调用 `social_run(platform="xiaohongshu", action="account.profile", args={})`，业务参数放入 `args`。
 
+候选覆盖 8 站的 43 项平台能力。本人作品页用 `post.own.list` 和 `post.own.search`，小红书首页推荐与全站搜索用 `post.list` 和 `post.search`。用 `social_inspect(platform, live=true)` 核对内置平台当前登录和写入开关。删除、互动及会清除未读的通知列表保留在兼容入口，禁止用浏览器绕过写入保护。详见[迁移清单和实站范围](docs/capability-audit.md)。
+
 `social_run` 仅执行已注册能力。旧业务缺少对应能力时，用默认兼容入口。发布保护使用模拟提交验收。真实写入须当次授权并核对账号、目标、素材和可见范围，确定层写入还须开启对应写入开关并传 `confirm=true` 与唯一意图 `key`。提交结果不明时用 `social_task` 查询并只读核实，禁止换键、账号、工具或渠道重发。
 
 移除 `AI_SOCIAL_TOOLS` 并重启 MCP 会恢复 11 个兼容工具。回退二进制时先核对兼容性，并沿用所在环境的最新账本。详见[验收记录](docs/capability-refactor.md)。
