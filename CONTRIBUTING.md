@@ -4,7 +4,7 @@
 
 ## 两条扩展路径（先判断需不需要写代码）
 
-- **只需日常使用 / 低频拓展新平台**：无需修改源码，直接配置 `AI_SOCIAL_EXTRA_PLATFORMS=<slug>` 使用内置 `social_browser` 即可。
+- **只需日常使用 / 低频拓展新平台**：调用一次 `social_connect`，成功即停。后续业务用 `social_browser`，无需修改源码。
 - **修复内置平台改版或将高频新平台固化进确定层**：请走下面的开发与 PR 流程。
 
 ## 开发与提交流程
@@ -16,22 +16,23 @@
    ```
 2. **定位页面改版 / 采集新平台脱敏线索**：
    - 使用 Coding Agent 协作时，可直接遵循仓库内置的 [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)。
-   - 固化新平台驱动时，先用标准化探路 CLI 采集脱敏 DOM 与接口结构：
+   - 用户同意固化后，可按需采集脱敏页面线索：
      ```sh
      go run ./cmd/platform-probe probe -platform <slug> -home <url> [-list <url> | -list-selector <css>] [-upload <url>] [-headed]
      ```
-   - 创作者后台与内容主页类平台优先复用 `internal/creator` 通用引擎，并在 `internal/social/types.go`（`BuiltinPlatforms`）与 `internal/app/app.go`（`platformOpeners`）统一登记，自动联动域名白名单、验收脚本与模式测试，避免新增不必要的 MCP 工具或第三方依赖。
+   - 按[能力开发卡](docs/add-capability.md)在 `internal/platforms/<slug>` 定义普通 Go 函数。首次固化在 `internal/platforms/registry.go` 组装一次。后续普通能力只改站点包。可复用 `internal/creator` 的创作者后台辅助函数。
 3. **补齐离线回归测试与边界校验**：
    - 任何选择器或页面逻辑改动，须在本地离线 fixture 单测中覆盖。
    - 涉及写入能力时，必须遵守默认只读开关（`*_WRITES=1`）、`confirm=true`、唯一幂等 `key`、`unknown` 冻结与只读回读核实。
-   - 变更功能或修复 bug 时，按语义化版本同步更新 `internal/social/actions.go` 的 `Version` 与 `README.md` 版本说明。
+   - 重编正式入口时，按语义化版本同步更新 `internal/social/actions.go` 的 `Version` 及中英文 README 版本说明。独立验收构建不替换正式程序。
 4. **验收**：
    ```sh
-   go build -trimpath -ldflags='-s -w' -o bin/ai-social-mcp .
+   mkdir -p .local
+   go build -trimpath -ldflags='-s -w' -o .local/ai-social-mcp-candidate .
    go vet ./...
    go test -race -count=1 ./...
    # 涉及具体内置平台改动时可跑只读实机复验：
-   # go run ./cmd/platform-probe verify -platform <slug>
+   # go run ./cmd/platform-probe verify -bin .local/ai-social-mcp-candidate -platform <slug>
    ```
 
 ## 隐私与安全红线
