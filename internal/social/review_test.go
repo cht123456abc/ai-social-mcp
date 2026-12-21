@@ -9,7 +9,7 @@ import (
 )
 
 type reviewOnly struct {
-	Driver
+	Session
 	reads int
 }
 
@@ -25,7 +25,7 @@ func (d *reviewOnly) Review(_ context.Context, _ string, q PublicationReview) st
 
 func TestReviewPreservesReservation(t *testing.T) {
 	d := &reviewOnly{}
-	s, e := New(filepath.Join(t.TempDir(), "tasks.sqlite"), map[string]Driver{"douyin": d})
+	s, e := New(filepath.Join(t.TempDir(), "tasks.sqlite"), map[string]Session{"douyin": d})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -89,7 +89,7 @@ func TestParsePublishedTimeAndTZ(t *testing.T) {
 
 	// Verify CheckTask accepts ISO/RFC3339 timestamps inside the verification window.
 	d := &reviewOnly{}
-	s, err := New(filepath.Join(t.TempDir(), "tasks.sqlite"), map[string]Driver{"douyin": d})
+	s, err := New(filepath.Join(t.TempDir(), "tasks.sqlite"), map[string]Session{"douyin": d})
 	if err != nil {
 		t.Fatal(err)
 	}

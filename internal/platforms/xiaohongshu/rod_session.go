@@ -12,14 +12,15 @@ import (
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/media"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/legacyconfig"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
-func New(root, chrome string, writes bool) social.Driver { return newRodDriver(root, chrome, writes) }
+func New(root, chrome string, writes bool) social.Session { return newRodSession(root, chrome, writes) }
 
 // A project-owned browser profile. Neither the user's daily Chrome nor any external
 // cookie file is attached. The page lease spans identity check and action.
-type rodDriver struct {
+type rodSession struct {
 	*browser.Session
 	profile   string
 	owner     string
@@ -29,15 +30,15 @@ type rodDriver struct {
 	uploads   []string
 }
 
-func newRodDriver(root, chrome string, writes bool) *rodDriver {
-	s := browser.New(root, "xhs-profile", chrome)
+func newRodSession(root, chrome string, writes bool) *rodSession {
+	s := browser.New(root, legacyconfig.XHSProfile, chrome)
 	s.PlatformName = "xiaohongshu"
-	d := &rodDriver{Session: s, tokens: map[string]string{}, writes: writes}
+	d := &rodSession{Session: s, tokens: map[string]string{}, writes: writes}
 	d.OnStop = func() { clear(d.tokens) }
 	return d
 }
 
-func (d *rodDriver) SetProfile(alias string) {
+func (d *rodSession) SetProfile(alias string) {
 	if alias == "" {
 		return
 	}
@@ -45,10 +46,7 @@ func (d *rodDriver) SetProfile(alias string) {
 	d.SetProfileSuffix(alias)
 }
 
-func (d *rodDriver) Source() string { return "xhs-rod" }
-func (d *rodDriver) Supports(op string) bool {
-	return op == social.Inspect || slices.Contains(social.Capabilities(), op)
-}
+func (d *rodSession) Source() string { return "xhs-rod" }
 
 func browserFailure(e error) social.Result {
 	switch {
@@ -65,7 +63,7 @@ func browserFailure(e error) social.Result {
 	}
 }
 
-func (d *rodDriver) Prepare(ctx context.Context, c social.Command) social.Result {
+func (d *rodSession) Prepare(ctx context.Context, c social.Command) social.Result {
 	d.Acquire(30 * time.Second)
 	if c.Mutation() && !d.writes {
 		return social.Fail("permission", "preflight", "独立浏览器当前禁止写入。")
@@ -128,9 +126,9 @@ func (d *rodDriver) Prepare(ctx context.Context, c social.Command) social.Result
 	return r
 }
 
-func (d *rodDriver) asset(path string) bool { return media.Valid(d.Root, path) }
+func (d *rodSession) asset(path string) bool { return media.Valid(d.Root, path) }
 
-func (d *rodDriver) remember(kind, id, token string) {
+func (d *rodSession) remember(kind, id, token string) {
 	if id == "" || token == "" {
 		return
 	}
@@ -140,7 +138,7 @@ func (d *rodDriver) remember(kind, id, token string) {
 	d.tokens[kind+id] = token
 }
 
-func (d *rodDriver) feeds(feeds []feed) social.Result {
+func (d *rodSession) feeds(feeds []feed) social.Result {
 	return feedResult(d.owner, feeds, d.remember)
 }
 
@@ -169,177 +167,7 @@ func shorten(s string, n int) string {
 	return s
 }
 
-func (d *rodDriver) Perform(ctx context.Context, c social.Command) social.Result {
-	page := d.Page.Context(ctx)
-	result := func(data map[string]any) social.Result { return social.DataResult(d.owner, data) }
-	token := d.tokens["n:"+c.Feed]
-	switch c.Op {
-	case "delete_post":
-		return browser.DeletePost(page, c, "https://creator.xiaohongshu.com", "/new/note-manager", ownNotes)
-	case "check_login_status":
-		return result(map[string]any{"logged_in": d.owner != ""})
-	case "get_login_qrcode":
-		if d.owner != "" {
-			return result(map[string]any{"logged_in": true})
-		}
-		img, ok, e := fetchQRCode(ctx, page)
-		if e != nil {
-			return browserFailure(e)
-		}
-		if ok {
-			return result(map[string]any{"logged_in": true})
-		}
-		if !strings.HasPrefix(img, "data:image/") || len(img) > 512*1024 {
-			return social.PageError()
-		}
-		d.TTL = 2 * time.Minute
-		return result(map[string]any{"image": img, "expires_in": 120})
-	case "list_feeds":
-		feeds, err := listFeeds(ctx, page, true)
-		if err != nil {
-			return browserFailure(err)
-		}
-		return d.feeds(feeds)
-	case "search_feeds":
-		feeds, err := searchFeeds(ctx, page, c.Keyword, c.Filters)
-		if err != nil {
-			return browserFailure(err)
-		}
-		return d.feeds(feeds)
-	case "get_my_profile":
-		tab, e := parseProfileTab(c.Tab)
-		if e != nil {
-			return social.Unsupported()
-		}
-		v, e := myProfile(ctx, page, tab, true)
-		if e != nil {
-			return browserFailure(e)
-		}
-		r := d.feeds(v.Feeds)
-		r.Data = map[string]any{"user_id": d.owner, "profile": v.UserBasicInfo, "interactions": v.Interactions}
-		return r
-	case "get_feed_detail":
-		v, e := getFeedDetail(ctx, page, c.Feed, token)
-		if e != nil {
-			return browserFailure(e)
-		}
-		n := v.Note
-		if n.NoteID != c.Feed {
-			return social.PageError()
-		}
-		if c.Brief {
-			return result(map[string]any{"id": n.NoteID, "title": n.Title, "content": n.Desc, "user_id": n.User.UserID})
-		}
-		limit := c.Limit
-		if limit == 0 {
-			limit = 10
-		}
-		list := v.Comments.List[:min(limit, len(v.Comments.List))]
-		data := map[string]any{
-			"id": n.NoteID, "title": n.Title, "content": n.Desc, "user_id": n.User.UserID,
-			"author": n.User, "interaction": n.InteractInfo, "liked": n.InteractInfo.Liked,
-			"collected": n.InteractInfo.Collected,
-			"comments":  list, "has_more": v.Comments.HasMore || len(list) < len(v.Comments.List),
-		}
-		if len(n.ImageList) > 0 {
-			data["images"] = n.ImageList
-		}
-		if n.Video != nil {
-			data["video"] = n.Video
-		}
-		return result(data)
-	case "get_unread_count":
-		v, e := getUnreadCount(ctx, page, true)
-		if e != nil {
-			return browserFailure(e)
-		}
-		return result(map[string]any{"mentions": v.Mentions, "likes": v.Likes, "connections": v.Connections, "unread": v.Unread})
-	case "list_notifications":
-		tab, e := parseNotificationTab(c.Tab)
-		if e != nil {
-			return social.Unsupported()
-		}
-		v, e := listNotifications(ctx, page, tab, c.Limit)
-		if e != nil || v.Tab != tab {
-			return social.Uncertain("")
-		}
-		for i := range v.Items {
-			item := &v.Items[i]
-			d.remember("n:", item.FeedID, item.FeedXsecToken)
-			item.FeedXsecToken = ""
-			item.From.XsecToken = ""
-		}
-		r := social.Receipt(c, "list-"+social.Digest(v)[:20], "verified")
-		r.Data = map[string]any{"items": v.Items, "filtered": v.Filtered, "tab": v.Tab}
-		return r
-	case "like_feed":
-		if e := toggleFeedInteract(ctx, page, c.Feed, token, selectorLikeButton, !c.Undo, func(liked, _ bool) bool { return liked }); e != nil {
-			return social.Uncertain("")
-		}
-		return social.Receipt(c, c.Feed, "verified")
-	case "favorite_feed":
-		if e := toggleFeedInteract(ctx, page, c.Feed, token, selectorCollectButton, !c.Undo, func(_, collected bool) bool { return collected }); e != nil {
-			return social.Uncertain("")
-		}
-		return social.Receipt(c, c.Feed, "verified")
-	case "get_creator_stats":
-		v, e := getCreatorStats(ctx, page, c.Days)
-		if e != nil {
-			return browserFailure(e)
-		}
-		return result(map[string]any{
-			"days": c.Days, "overview": v.Overview, "change": v.Change, "daily": v.Daily,
-			"sources": v.Sources, "notes": v.Notes, "notes_total": v.NotesTotal,
-			"fans": v.Fans, "fans_daily": v.FansDaily, "active_fans": v.ActiveFans,
-		})
-	case "get_note_stats":
-		v, e := getNoteStats(ctx, page, c.Feed)
-		if e != nil {
-			return browserFailure(e)
-		}
-		if v.NoteID != c.Feed {
-			return social.PageError()
-		}
-		return result(map[string]any{"note_id": v.NoteID, "stats": v})
-	case "post_comment_to_feed", "reply_comment_in_feed":
-		return d.comment(ctx, c, token)
-	case "publish_content", "publish_with_video":
-		return d.publish(ctx, c)
-	}
-	return social.Unsupported()
-}
-
-func (d *rodDriver) comment(ctx context.Context, c social.Command, token string) social.Result {
-	page := d.Page.Context(ctx)
-	var e error
-	if c.Op == "post_comment_to_feed" {
-		e = postComment(ctx, page, c.Feed, token, c.Text)
-	} else {
-		e = replyComment(ctx, page, c.Feed, token, c.Comment, c.User, c.Text)
-	}
-	if e != nil {
-		return social.Uncertain("")
-	}
-	comments, err := getFeedDetail(ctx, page, c.Feed, token)
-	if err != nil || comments.Note.NoteID != c.Feed {
-		return social.Uncertain("")
-	}
-	for _, m := range comments.Comments.List {
-		if c.Op == "post_comment_to_feed" && m.UserInfo.UserID == c.Account && m.Content == c.Text && m.ID != "" {
-			return social.Receipt(c, m.ID, "verified")
-		}
-		if c.Op == "reply_comment_in_feed" && ((c.Comment != "" && m.ID == c.Comment) || (c.Comment == "" && m.UserInfo.UserID == c.User)) {
-			for _, reply := range m.SubComments {
-				if reply.UserInfo.UserID == c.Account && reply.Content == c.Text && reply.ID != "" {
-					return social.Receipt(c, reply.ID, "verified")
-				}
-			}
-		}
-	}
-	return social.Uncertain("")
-}
-
-func (d *rodDriver) publish(ctx context.Context, c social.Command) social.Result {
+func (d *rodSession) Publish(ctx context.Context, c social.Command) social.Result {
 	if !d.writes || !c.Confirm || c.Account == "" || c.Account != d.owner {
 		return social.Fail("permission", "publish_preflight", "核对写入开关、登录账号和授权。")
 	}
@@ -424,7 +252,7 @@ func newPostID(before, after []feed, c social.Command) string {
 
 // Hash and snapshot the same stream under the session lease. Keep filenames
 // intact for the web upload control, including duplicate names in an album.
-func (d *rodDriver) Fingerprint(ctx context.Context, c *social.Command) error {
+func (d *rodSession) Fingerprint(ctx context.Context, c *social.Command) error {
 	d.clearUploads()
 	if c.Op != "publish_content" && c.Op != "publish_with_video" {
 		return nil
@@ -463,14 +291,16 @@ func (d *rodDriver) Fingerprint(ctx context.Context, c *social.Command) error {
 	return nil
 }
 
-func (d *rodDriver) clearUploads() {
+func (d *rodSession) clearUploads() {
 	if d.uploadDir != "" {
 		_ = os.RemoveAll(d.uploadDir)
 		d.uploadDir, d.uploads = "", nil
 	}
 }
 
-func (d *rodDriver) Release() {
+func (d *rodSession) Release() {
 	d.clearUploads()
 	d.Session.Release()
 }
+
+func (d *rodSession) WritesEnabled() bool { return d.writes }

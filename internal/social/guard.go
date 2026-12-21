@@ -119,7 +119,7 @@ func opPaceClass(op string) paceClass {
 		return paceSearch
 	}
 	switch op {
-	case "publish_content", "publish_with_video", "delete_post":
+	case "capability_write", "publish_content", "publish_with_video", "delete_post":
 		return paceWrite
 	case "like_feed", "favorite_feed", "post_comment_to_feed", "reply_comment_in_feed":
 		return paceInteract

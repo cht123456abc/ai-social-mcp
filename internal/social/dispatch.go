@@ -8,14 +8,40 @@ import (
 	"time"
 )
 
-// Each backend holds a session lock from preflight through verification.
-type Driver interface {
+// Session owns account-scoped resources. New read capabilities only require
+// the browser lease. No business dispatch is part of the session contract.
+type Session interface {
 	Source() string
-	Supports(string) bool
-	Prepare(context.Context, Command) Result
-	Perform(context.Context, Command) Result
 	Release()
 	Close()
+}
+
+// Operation and Legacy adapt the remaining v2 commands. New capabilities
+// register on Platform and do not need entries in this map.
+type Operation func(context.Context, Command) Result
+type Legacy map[string]Operation
+
+type Preparer interface {
+	Prepare(context.Context, Command) Result
+}
+
+func LegacyOperations(d Session) Legacy {
+	if provider, ok := d.(interface{ Legacy() Legacy }); ok {
+		return provider.Legacy()
+	}
+	return nil
+}
+
+func (s *Service) covers(d Session, slot, op string) bool {
+	if LegacyOperations(d)[op] != nil {
+		return true
+	}
+	for _, def := range s.platform(slot).Capabilities {
+		if def.handles(op) {
+			return true
+		}
+	}
+	return false
 }
 
 type cdpOpener interface {
@@ -27,7 +53,7 @@ type smartBrowser interface {
 }
 
 func (s *Service) platformKnown(p string) bool {
-	return platformOK(p) || s.driver(p) != nil
+	return s.preconfigured(p) || s.session(p) != nil
 }
 
 func guidance(r Result) Result {
@@ -53,11 +79,20 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 	if v := c.validate(s.platformKnown); v.Code != "" {
 		return v
 	}
-	for _, capability := range s.platform(c.Platform).Capabilities {
+	p := s.platform(c.Platform)
+	if p.Name != "" && c.Op != "release_session" && c.Op != "browser_close" {
+		if r := s.checkHome(ctx, p); r.Code != "" {
+			return r
+		}
+	}
+	for _, capability := range p.Capabilities {
 		if capability.legacyOp == "" || capability.legacyOp != c.Op {
 			continue
 		}
-		args := map[string]any{"tab": c.Tab}
+		args := map[string]any{}
+		if c.Tab != "" {
+			args["tab"] = c.Tab
+		}
 		if c.Op == "list_feeds" {
 			args = map[string]any{"limit": min(c.Limit, 5)}
 		}
@@ -65,23 +100,18 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	d := s.driver(c.Platform)
+	d := s.session(c.Platform)
 	if d == nil {
 		return Fail("offline", "connect", "该平台未启用。")
 	}
-	if !d.Supports(c.Op) {
-		return Unsupported()
-	}
+
 	start := time.Now()
 	if c.Mutation() {
-		slot, _ := s.writes.LoadOrStore(c.Platform, make(chan struct{}, 1))
-		lock := slot.(chan struct{})
-		select {
-		case lock <- struct{}{}:
-			defer func() { <-lock }()
-		case <-ctx.Done():
+		unlock := s.lockWrite(ctx, c.Platform)
+		if unlock == nil {
 			return Fail("cancelled", "preflight", "已取消等待独占写入。")
 		}
+		defer unlock()
 	}
 	r := s.guard.Before(ctx, c.Platform, c.Op)
 	if r.Code == "" {
@@ -94,7 +124,7 @@ func (s *Service) Invoke(ctx context.Context, c Command) (out Result) {
 	}
 	return r
 }
-func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result) {
+func (s *Service) attempt(ctx context.Context, d Session, c Command) (out Result) {
 	source := d.Source()
 	var pending Result
 	defer func() {
@@ -130,10 +160,13 @@ func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result)
 			return sb.RunBrowser(ctx, c)
 		}
 	}
-	perform := d.Perform
+	perform := LegacyOperations(d)[c.Op]
 	registered := false
 	if c.Op == "publish_content" || c.Op == "publish_with_video" {
 		if def, ok := s.platform(c.Platform).find("post.publish"); ok && def.publication != nil {
+			if !def.handles(c.Op) {
+				return Unsupported()
+			}
 			publisher, ok := d.(Publisher)
 			if !ok {
 				return Fail("permission", "preflight", "发布缺少必要的素材和提交保护。")
@@ -142,8 +175,20 @@ func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result)
 			registered = true
 		}
 	}
+	if perform == nil && c.Op != Inspect {
+		return Unsupported()
+	}
+	if check, ok := d.(interface{ ValidateLegacy(*Command) Result }); ok && !registered {
+		if r := check.ValidateLegacy(&c); r.Code != "" {
+			return r
+		}
+	}
+	prep, ok := d.(Preparer)
+	if !ok {
+		return Unsupported()
+	}
 	defer d.Release()
-	r := d.Prepare(ctx, c)
+	r := prep.Prepare(ctx, c)
 	if r.Code != "" {
 		return r
 	}
@@ -156,7 +201,7 @@ func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result)
 		if !strings.Contains(c.Platform, ":") {
 			prefix := c.Platform + ":"
 			var profiles []string
-			for name := range s.drivers {
+			for name := range s.sessions {
 				if strings.HasPrefix(name, prefix) {
 					profiles = append(profiles, name)
 				}
@@ -185,7 +230,7 @@ func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result)
 		return Fail("cancelled", "preflight", "本次操作已取消。")
 	}
 	if !c.Mutation() {
-		return d.Perform(ctx, c)
+		return perform(ctx, c)
 	}
 	// Keep existing task keys stable across upgrades.
 	const scope = "platform"
@@ -232,54 +277,7 @@ func (s *Service) attempt(ctx context.Context, d Driver, c Command) (out Result)
 			}
 		}
 	}
-	if old, won := s.store.reserveIntent(id, key, guard, pending, equivalent); !won {
-		return old
-	}
-	c.grant = &submission{}
-	defer c.grant.close()
-	r = perform(ctx, c)
-	attempted, delivered := c.grant.close()
-	if attempted && (!delivered || r.Submission == "not_sent" || ctx.Err() != nil) || registered && r.Submission == "verified" && !delivered {
-		return pending
-	}
-	if c.Op == "publish_with_video" && r.Code == "verification" && r.Submission == "unknown" {
-		// Only return the ephemeral challenge to the caller, never persist its image.
-		s.guard.TriggerCooldown(c.Platform)
-		pending.Advice = r.Advice
-		pending.Data = r.Data
-		return pending
-	}
-	if r.Submission == "not_sent" && r.Code != "" {
-		if c.Op == "delete_post" && r.Stage == "delete_preflight" {
-			r.ID, r.Action, r.Account, r.Platform, r.Source, r.AdapterVersion = id, c.Op, c.Account, c.Platform, source, Version
-			if !s.store.complete(r) {
-				return pending
-			}
-			return r
-		}
-		if (c.Op == "publish_with_video" || c.Op == "publish_content") && r.Stage == "publish_preflight" {
-			if !s.store.releaseReservation(id) {
-				return pending
-			}
-			r.ID = ""
-			r.Action, r.Account, r.Platform, r.Source, r.AdapterVersion = c.Op, c.Account, c.Platform, source, Version
-			return r
-		}
-	}
-	if r.Code != "" || !Valid(r.Receipt, 128) || r.Account != c.Account || r.Action != c.Op || r.Submission != "verified" {
-		return pending
-	}
-	r.ID = id
-	r.Platform = c.Platform
-	r.Source = source
-	r.AdapterVersion = Version
-	saved := r
-	saved.Data = nil
-	saved.Items = nil
-	if !s.store.complete(saved) {
-		return pending
-	}
-	return r
+	return s.commit(ctx, c, pending, key, guard, equivalent, registered, perform)
 }
 
 // OperationID hashes a normalized command after asset and key normalization.

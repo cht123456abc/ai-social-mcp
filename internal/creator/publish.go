@@ -27,7 +27,7 @@ func validVideo(c social.Command, private bool) bool {
 }
 
 // Upload exactly the bytes bound to the task, even if the caller replaces the file.
-func (d *Driver) Fingerprint(ctx context.Context, c *social.Command) error {
+func (d *VideoSession) Fingerprint(ctx context.Context, c *social.Command) error {
 	if c.Op != "publish_with_video" {
 		return nil
 	}
@@ -96,7 +96,7 @@ const uploadInput = `(originURL,path,frame,owner,expected,name,size)=>{` + publi
  return el.ownerDocument.defaultView.__creatorPublish?.bind(el,name,size,()=>locate()===el,original)===true
 }`
 
-func (d *Driver) input(p *rod.Page, owner publishOwner) *rod.Element {
+func (d *Session) input(p *rod.Page, owner publishOwner) *rod.Element {
 	search := p.Timeout(25 * time.Second)
 	defer search.CancelTimeout()
 	el, err := search.ElementByJS(rod.Eval(uploadInput, d.Origin, d.Upload, d.Frame, owner))
@@ -114,7 +114,7 @@ func (d *Driver) input(p *rod.Page, owner publishOwner) *rod.Element {
 	return el.Context(p.GetContext())
 }
 
-func (d *Driver) openUpload(p *rod.Page) bool {
+func (d *Session) openUpload(p *rod.Page) bool {
 	if p.Navigate(d.Origin+d.Upload) != nil {
 		return false
 	}
@@ -272,7 +272,7 @@ func fillFields(p *rod.Page, field func(string) (*rod.Element, error), title, bo
 	return true
 }
 
-func (d *Driver) waitFormStage(ctx context.Context, p *rod.Page, run func(string) (formState, error), stage string, timeout time.Duration) social.Result {
+func (d *Session) waitFormStage(ctx context.Context, p *rod.Page, run func(string) (formState, error), stage string, timeout time.Duration) social.Result {
 	deadline := time.Now().Add(timeout)
 	lastReason := ""
 	for p.GetContext().Err() == nil && time.Now().Before(deadline) {
@@ -312,7 +312,7 @@ func (d *Driver) waitFormStage(ctx context.Context, p *rod.Page, run func(string
 	return publishFail("timeout", stage, lastReason, "")
 }
 
-func (d *Driver) publish(ctx context.Context, c social.Command) social.Result {
+func (d *VideoSession) Publish(ctx context.Context, c social.Command) social.Result {
 	before, r := d.list(ctx, c.Account)
 	if r.Code != "" {
 		if r.Submission == "not_sent" {
@@ -332,7 +332,7 @@ func (d *Driver) publish(ctx context.Context, c social.Command) social.Result {
 	if !d.openUpload(p) {
 		return publishFail("page_changed", "open_upload", "route_or_button_missing", "打开发布上传页超时或路由异常，尚未点击发布。")
 	}
-	handle, _ := d.status.Data["handle"].(string)
+	handle := d.Handle()
 	if handle == "" || d.status.Account != c.Account {
 		return publishFail("account_mismatch", "upload_input", "account_mismatch", "")
 	}

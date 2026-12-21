@@ -7,6 +7,26 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
+func Platform() social.Platform {
+	site := Site()
+	return social.Platform{Name: site.Platform, Home: site.Origin + "/", Open: New, Identify: site.Identify, Capabilities: []social.Capability{
+		social.Read("account.profile", "本人 X 用户名与可读取的显示名。", social.Self, creator.NoArgs, creator.ReadProfile).LegacyRead("get_my_profile"),
+	}}
+}
+
+func New(root, chrome string, _ bool) social.Session {
+	d := creator.New(Site(), root, chrome, false)
+	d.Operations = social.Legacy{
+		"check_login_status": d.LoginStatus,
+		"list_feeds":         d.ListPosts,
+		"search_feeds":       d.SearchPosts,
+		"get_feed_detail":    d.PostDetail,
+		"get_note_stats":     d.PostStats,
+		"get_unread_count":   d.Unread,
+	}
+	return d
+}
+
 //go:embed posts.js
 var posts string
 
@@ -22,19 +42,21 @@ const identity = `(origin, loginOrigin) => {
     return {state: 'verify'}
   }
   const hasTwid = /(?:^|;\s*)twid=[^;]+/.test(document.cookie || '')
-  const prof = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')
-  const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')
-  const profHref = prof?.getAttribute('href') || ''
-  const hrefMatch = profHref.match(/^\/([A-Za-z0-9_]{1,30})$/)
-  let handle = hrefMatch ? hrefMatch[1] : ''
-  let nickname = ''
-  if (switcher) {
+  const handles = [...document.querySelectorAll('a[data-testid="AppTabBar_Profile_Link"]')]
+    .map(a => a.getAttribute('href')?.match(/^\/([A-Za-z0-9_]{1,30})$/)?.[1]).filter(Boolean)
+  const names = new Set()
+  for (const switcher of document.querySelectorAll('[data-testid="SideNav_AccountSwitcher_Button"]')) {
     const lines = (switcher.innerText || '').split('\n').map(s => s.trim()).filter(Boolean)
-    const atLine = lines.find(s => /^@[A-Za-z0-9_]{1,30}$/.test(s))
-    if (!handle && atLine) handle = atLine.slice(1)
-    nickname = lines.find(s => !s.startsWith('@')) || ''
+    for (const line of lines) {
+      if (/^@[A-Za-z0-9_]{1,30}$/.test(line)) handles.push(line.slice(1))
+    }
+    const name = lines.find(s => !s.startsWith('@'))
+    if (name) names.add(name)
   }
-  if (handle && (hasTwid || origin !== 'https://x.com')) {
+  const handle = handles[0]
+  if (handles.some(h => h.toLowerCase() !== handle.toLowerCase())) return {state:'mismatch'}
+  const nickname = names.size === 1 ? [...names][0] : ''
+  if (handle && hasTwid) {
     return {state: 'ok', id: handle, nickname}
   }
   const hasLoginUI = !!document.querySelector('[data-testid="loginButton"],a[href="/login"],a[href="/i/flow/login"]')
@@ -77,8 +99,4 @@ func Site() creator.Site {
 		Notice:      notice,
 		Read:        posts,
 	}
-}
-
-func New(root, chrome string, writes bool) social.Driver {
-	return creator.New(Site(), root, chrome, writes)
 }

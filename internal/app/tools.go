@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/legacyconfig"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -148,6 +149,9 @@ func server(s *social.Service) *mcp.Server {
 func registerActions(srv *mcp.Server, s *social.Service, candidate bool) {
 	connect := func(ctx context.Context, platform, url string, relogin bool) social.Result {
 		home, ok := browser.ConnectHome(url)
+		if legacyconfig.ReservedProfile(platform) {
+			return social.Fail("invalid_input", "connect", "该标识与历史浏览器目录冲突，请核对平台标识。")
+		}
 		if isBuiltinPlatform(platform) {
 			return social.Fail("invalid_input", "validate", "内置平台请使用 social_account 的账号流程。")
 		}

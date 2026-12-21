@@ -14,6 +14,8 @@ import (
 
 type uncertainPublisher struct{ *baselineDriver }
 
+func (uncertainPublisher) Legacy() social.Legacy { return nil }
+
 func (p uncertainPublisher) Publish(ctx context.Context, c social.Command) social.Result {
 	if c.Submit(ctx, func() error { p.writes++; return nil }) != nil {
 		return social.PageError()
@@ -21,7 +23,7 @@ func (p uncertainPublisher) Publish(ctx context.Context, c social.Command) socia
 	return social.Uncertain("")
 }
 
-func (p uncertainPublisher) Release() { p.normalizer.(social.Driver).Release() }
+func (p uncertainPublisher) Release() { p.normalizer.(social.Session).Release() }
 
 func (p uncertainPublisher) Prepare(ctx context.Context, c social.Command) social.Result {
 	// The normalizer belongs to the actual session, so acquire its lock but
@@ -53,7 +55,7 @@ func TestNewPublicationSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := uncertainPublisher{&baselineDriver{normalizer: douyin.New(root, "unused", false).(normalizer)}}
-	s, err := social.New(db, map[string]social.Driver{"douyin:work": d})
+	s, err := social.New(db, map[string]social.Session{"douyin:work": d})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,13 +74,13 @@ func TestNewPublicationSeed(t *testing.T) {
 func TestNewPublicationReadOnly(t *testing.T) {
 	for _, p := range []struct {
 		def  social.Platform
-		open func(string, string, bool) social.Driver
+		open func(string, string, bool) social.Session
 	}{
 		{douyin.Platform(), douyin.New}, {xiaohongshu.Platform(), xiaohongshu.New},
 	} {
 		root := t.TempDir()
 		name := p.def.Name
-		s, err := social.New(filepath.Join(root, "tasks.sqlite"), map[string]social.Driver{name: p.open(root, "invalid-chrome", false)})
+		s, err := social.New(filepath.Join(root, "tasks.sqlite"), map[string]social.Session{name: p.open(root, "invalid-chrome", false)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +105,7 @@ func TestNewPublicationReadOnly(t *testing.T) {
 
 func TestPublicImageSeed(t *testing.T) {
 	db, d, c := publicImageFixture(t)
-	s, err := social.New(db, map[string]social.Driver{"xiaohongshu": uncertainPublisher{d}})
+	s, err := social.New(db, map[string]social.Session{"xiaohongshu": uncertainPublisher{d}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,7 @@ func TestPublicImageRollback(t *testing.T) {
 	if _, err := os.Stat(db); err != nil {
 		t.Skip("run the candidate seed first")
 	}
-	s, err := social.New(db, map[string]social.Driver{"xiaohongshu": d})
+	s, err := social.New(db, map[string]social.Session{"xiaohongshu": d})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/v2"
 git archive 59ee35a | tar -x -C "$scratch/v2"
-cp internal/social/{baseline_test,publication_rollback_test}.go "$scratch/v2/internal/social/"
+for fixture in baseline_test.go publication_rollback_test.go; do
+    git show "cbc366f:internal/social/$fixture" > "$scratch/v2/internal/social/$fixture"
+done
 (cd "$scratch/v2" && go test -c -o "$scratch/old" ./internal/social)
 go test -c -o "$scratch/new" ./internal/social
 export AI_SOCIAL_TEST_LEDGER_DIR

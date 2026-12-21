@@ -23,6 +23,8 @@ type publicationFixture struct {
 	saved  social.Command
 }
 
+func (*publicationFixture) Legacy() social.Legacy { return nil }
+
 func (f *publicationFixture) Prepare(ctx context.Context, c social.Command) social.Result {
 	if c.Media.Video == "fixture://renamed.mp4" {
 		c.Media.Video = sampleVideo
@@ -73,7 +75,7 @@ func (f *publicationFixture) Publish(ctx context.Context, c social.Command) soci
 
 func publicationService(t *testing.T, path, slot string, f *publicationFixture) *social.Service {
 	t.Helper()
-	s, err := social.New(path, map[string]social.Driver{slot: f})
+	s, err := social.New(path, map[string]social.Session{slot: f})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +254,7 @@ func (f *cooldownFixture) Publish(ctx context.Context, c social.Command) social.
 
 func TestPublicationConcurrentCooldown(t *testing.T) {
 	f := &cooldownFixture{&publicationFixture{fixtureDriver: newFixture()}, make(chan struct{}), make(chan struct{})}
-	s, err := social.New(filepath.Join(t.TempDir(), "tasks.sqlite"), map[string]social.Driver{"xiaohongshu": f})
+	s, err := social.New(filepath.Join(t.TempDir(), "tasks.sqlite"), map[string]social.Session{"xiaohongshu": f})
 	if err != nil {
 		t.Fatal(err)
 	}

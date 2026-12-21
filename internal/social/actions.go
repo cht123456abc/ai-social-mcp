@@ -342,23 +342,8 @@ func (c *Command) validateAction(bad Result) Result {
 		if c.Limit == 0 {
 			c.Limit = 20
 		}
-	case "get_creator_stats":
-		if base, _, _ := strings.Cut(c.Platform, ":"); base == "youtube" {
-			if c.Days != 0 && c.Days != 28 {
-				return bad
-			}
-			c.Days = 28
-			break
-		}
-		if c.Days == 0 {
-			c.Days = 7
-		}
-		if c.Days != 7 && c.Days != 30 {
-			return bad
-		}
 	case "search_feeds":
-		f := c.Filters
-		if !Valid(c.Keyword, 200) || !one(f.SortBy, "综合", "最新", "最多点赞", "最多评论", "最多收藏") || !one(f.NoteType, "不限", "图文", "视频") || !one(f.PublishTime, "不限", "一天内", "一周内", "半年内") || !one(f.SearchScope, "不限", "已看过", "未看过", "已关注") || !one(f.Location, "不限", "同城", "附近") {
+		if !Valid(c.Keyword, 200) {
 			return bad
 		}
 	case "publish_with_video", "publish_content":

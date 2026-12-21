@@ -2,31 +2,14 @@ package youtube
 
 import (
 	"context"
-	_ "embed"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
-	"github.com/cht123456abc/ai-social-mcp/internal/creator"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/go-rod/rod"
 )
-
-//go:embed studio.js
-var studio string
-
-func Site() creator.Site {
-	return creator.Site{
-		Platform: "youtube", Origin: "https://studio.youtube.com", LoginOrigin: "https://accounts.google.com", Home: "/",
-		LoginAdvice: `用 social_browser(platform="youtube",action="open",url="https://studio.youtube.com/",headed=true) 在独立窗口完成登录。`,
-		Identity:    studio, ReadChannel: readChannel,
-	}
-}
-
-func New(root, chrome string, _ bool) social.Driver {
-	return creator.New(Site(), root, chrome, false)
-}
 
 type pageData struct {
 	State   string
@@ -77,79 +60,104 @@ func verification() social.Result {
 	return social.Fail("verification", "account", "请在 YouTube Studio 独立窗口完成本人验证，再核对账号。")
 }
 
-func readChannel(p *rod.Page, origin, handle string, c social.Command) social.Result {
-	var summary map[string]any
-	if c.Op == "list_feeds" || c.Op == "get_creator_stats" {
-		dashboard, r := readPage(p, origin, handle, "", "")
-		if r.Code != "" {
-			return r
-		}
-		summary = map[string]any{
-			"days":            28,
-			"subscribers":     dashboard.Summary["subscribers"],
-			"views_28d":       dashboard.Summary["views"],
-			"watch_hours_28d": dashboard.Summary["hours"],
-		}
-	}
+// Read every tab unless a single requested video has already been found.
+// A failed page invalidates all of the partial rows collected so far.
+func (d *session) videos(ctx context.Context, feed string) ([]social.Item, social.Result) {
+	p, handle := d.Page.Context(ctx), d.Handle()
 	seen := map[string]bool{}
 	var items []social.Item
 	for _, tab := range []string{"upload", "short", "live"} {
-		if p.Navigate(origin+"/channel/"+handle+"/videos/"+tab) != nil {
-			return social.PageError()
+		if p.Navigate(d.Origin+"/channel/"+handle+"/videos/"+tab) != nil {
+			return nil, social.PageError()
 		}
 		previous := ""
 		for {
-			data, result := readPage(p, origin, handle, tab, previous)
+			data, result := readPage(p, d.Origin, handle, tab, previous)
 			if result.Code != "" {
-				if result.Code == "verification" && summary != nil {
-					result.Data = map[string]any{"dashboard": summary, "complete": false}
-				}
-				return result
+				return nil, result
 			}
 			for _, item := range data.Items {
 				if seen[item.ID] {
-					return social.PageError()
+					return nil, social.PageError()
 				}
 				seen[item.ID] = true
-				if c.Feed != "" && c.Feed == item.ID {
-					if c.Op == "get_note_stats" {
-						if len(item.Metrics) == 0 {
-							return social.PageError()
-						}
-						return social.DataResult(c.Account, map[string]any{"metrics": item.Metrics})
-					}
-					return social.DataResult(c.Account, map[string]any{"title": item.Title, "published": item.Published, "visibility": item.Visibility, "kind": item.Kind, "metrics": item.Metrics})
+				if feed == "" {
+					items = append(items, item)
+				} else if item.ID == feed {
+					return []social.Item{item}, social.Success()
 				}
-				items = append(items, item)
 			}
 			if !data.Next {
 				break
 			}
 			if len(data.Items) == 0 {
-				return social.PageError()
+				return nil, social.PageError()
 			}
 			previous = data.Items[0].ID
 		}
 	}
-	if c.Feed != "" {
-		return social.Fail("not_found", "read", "此频道没有该视频。")
+	if feed != "" {
+		return nil, social.Fail("not_found", "read", "此频道没有该视频。")
 	}
-	return summarize(c, summary, items)
+	return items, social.Success()
 }
 
-func summarize(c social.Command, summary map[string]any, items []social.Item) social.Result {
-	if c.Op == "search_feeds" {
-		r := social.DataResult(c.Account, map[string]any{"scope": "own_page"})
-		for _, it := range items {
-			if strings.Contains(strings.ToLower(it.Title), strings.ToLower(c.Keyword)) {
-				r.Items = append(r.Items, it)
-				if len(r.Items) == 5 {
-					break
-				}
+func (d *session) detail(ctx context.Context, c social.Command) social.Result {
+	items, r := d.videos(ctx, c.Feed)
+	if r.Code != "" {
+		return r
+	}
+	item := items[0]
+	return social.DataResult(c.Account, map[string]any{"title": item.Title, "published": item.Published, "visibility": item.Visibility, "kind": item.Kind, "metrics": item.Metrics})
+}
+
+func (d *session) videoStats(ctx context.Context, c social.Command) social.Result {
+	items, r := d.videos(ctx, c.Feed)
+	if r.Code != "" {
+		return r
+	}
+	if len(items[0].Metrics) == 0 {
+		return social.PageError()
+	}
+	return social.DataResult(c.Account, map[string]any{"metrics": items[0].Metrics})
+}
+
+func (d *session) search(ctx context.Context, c social.Command) social.Result {
+	items, r := d.videos(ctx, "")
+	if r.Code != "" {
+		return r
+	}
+	r = social.DataResult(c.Account, map[string]any{"scope": "own_page"})
+	keyword := strings.ToLower(c.Keyword)
+	for _, it := range items {
+		if strings.Contains(strings.ToLower(it.Title), keyword) {
+			r.Items = append(r.Items, it)
+			if len(r.Items) == 5 {
+				break
 			}
 		}
-		r.Data["count"] = len(r.Items)
-		return r
+	}
+	r.Data["count"] = len(r.Items)
+	return r
+}
+
+func (d *session) channel(ctx context.Context) (map[string]any, []social.Item, social.Result) {
+	dashboard, r := readPage(d.Page.Context(ctx), d.Origin, d.Handle(), "", "")
+	if r.Code != "" {
+		return nil, nil, r
+	}
+	summary := map[string]any{
+		"days":            dashboardDays,
+		"subscribers":     dashboard.Summary["subscribers"],
+		"views_28d":       dashboard.Summary["views"],
+		"watch_hours_28d": dashboard.Summary["hours"],
+	}
+	items, r := d.videos(ctx, "")
+	if r.Code != "" {
+		if r.Code == "verification" {
+			r.Data = map[string]any{"dashboard": summary, "complete": false}
+		}
+		return nil, nil, r
 	}
 	// Studio's dashboard window and the sum over existing uploads have different scopes.
 	summary["video_count"] = len(items)
@@ -167,10 +175,23 @@ func summarize(c social.Command, summary map[string]any, items []social.Item) so
 		summary["total_views"] = strconv.FormatUint(total, 10)
 	}
 	summary["observed_at"] = time.Now().UTC().Format(time.RFC3339)
-	if c.Op == "get_creator_stats" {
-		return social.DataResult(c.Account, summary)
+	return summary, items, social.Success()
+}
+
+func (d *session) channelStats(ctx context.Context, c social.Command) social.Result {
+	summary, _, r := d.channel(ctx)
+	if r.Code != "" {
+		return r
 	}
-	r := social.DataResult(c.Account, map[string]any{"channel": summary})
+	return social.DataResult(c.Account, summary)
+}
+
+func (d *session) list(ctx context.Context, c social.Command) social.Result {
+	summary, items, r := d.channel(ctx)
+	if r.Code != "" {
+		return r
+	}
+	r = social.DataResult(c.Account, map[string]any{"channel": summary})
 	r.Items = items
 	if c.Limit > 0 && len(items) > c.Limit {
 		r.Data["truncated"] = true

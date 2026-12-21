@@ -121,7 +121,7 @@ func runCostFixtureMCP(ctx context.Context) error {
 	root := os.Getenv("AI_SOCIAL_DATA_DIR")
 	task := os.Getenv("AI_SOCIAL_COST_TASK")
 	site := &costPublicationFixture{observations: map[string]string{}}
-	drivers := map[string]social.Driver{"douyin": site}
+	drivers := map[string]social.Session{"douyin": site}
 	if task == "profile" || task == "list" {
 		endpoint := os.Getenv("AI_SOCIAL_COST_CDP")
 		parsed, err := url.Parse(endpoint)

@@ -51,7 +51,11 @@ func populated(b []byte) bool {
 	return rows > bounds.Dy()/12
 }
 
-func (d *Driver) qr(ctx context.Context) social.Result {
+func (d *Session) LoginQR(ctx context.Context, _ social.Command) social.Result {
+	if d.status.Account != "" {
+		return d.status
+	}
+	d.waiting = true
 	p := d.Page.Context(ctx).Timeout(15 * time.Second)
 	switched := false
 	for p.GetContext().Err() == nil {
@@ -67,7 +71,7 @@ func (d *Driver) qr(ctx context.Context) social.Result {
 		// Only click the site-configured switch-to-QR toggle, never quick-login itself.
 		if !switched && d.QRSwitchSelector != "" {
 			if fp, err := el.Frame(); err == nil && fp != nil {
-				v, err := fp.Timeout(2 * time.Second).Eval(`sel => {
+				v, err := fp.Timeout(2*time.Second).Eval(`sel => {
 					const btn = [...document.querySelectorAll(sel)].find(e => e.getClientRects().length)
 					if (!btn) return false
 					btn.click()
@@ -84,7 +88,7 @@ func (d *Driver) qr(ctx context.Context) social.Result {
 }
 
 // A publication challenge is never a reason to retry the submission.
-func (d *Driver) challenge(p *rod.Page) social.Result {
+func (d *Session) challenge(p *rod.Page) social.Result {
 	d.TTL = 20 * time.Minute
 	r := social.Uncertain("")
 	r.Code = "verification"

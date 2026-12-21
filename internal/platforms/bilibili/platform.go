@@ -1,10 +1,32 @@
 package bilibili
 
 import (
+	_ "embed"
+
 	"github.com/cht123456abc/ai-social-mcp/internal/creator"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
-	_ "embed"
 )
+
+func Platform() social.Platform {
+	site := Site()
+	return social.Platform{Name: site.Platform, Home: site.Origin + "/", Open: New, Identify: site.Identify, Capabilities: []social.Capability{
+		social.Read("account.profile", "本人哔哩哔哩 UID 与可读取的昵称。", social.Self, creator.NoArgs, creator.ReadProfile).LegacyRead("get_my_profile"),
+	}}
+}
+
+func New(root, chrome string, _ bool) social.Session {
+	d := creator.New(Site(), root, chrome, false)
+	d.Operations = social.Legacy{
+		"check_login_status": d.LoginStatus,
+		"get_login_qrcode":   d.LoginQR,
+		"list_feeds":         d.ListPosts,
+		"search_feeds":       d.SearchPosts,
+		"get_feed_detail":    d.PostDetail,
+		"get_note_stats":     d.PostStats,
+		"get_unread_count":   d.Unread,
+	}
+	return d
+}
 
 //go:embed posts.js
 var posts string
@@ -22,8 +44,9 @@ const identity = `async (origin, loginOrigin) => {
     if (!res.ok) return null
     const body = await res.json()
     if (body.code === -101 || body.data?.isLogin === false) return {state: 'login'}
-    if (body.code === 0 && body.data?.isLogin && body.data?.mid) {
-      return {state: 'ok', id: String(body.data.mid), nickname: String(body.data.uname || '').trim()}
+    const mid = body.data?.mid
+    if (body.code === 0 && body.data?.isLogin === true && (Number.isSafeInteger(mid) || typeof mid === 'string') && /^[1-9]\d*$/.test(mid)) {
+      return {state: 'ok', id: String(mid), nickname: String(body.data.uname || '').trim()}
     }
   } catch {}
   return null
@@ -49,8 +72,4 @@ func Site() creator.Site {
 		Notice:      notice,
 		Read:        posts,
 	}
-}
-
-func New(root, chrome string, writes bool) social.Driver {
-	return creator.New(Site(), root, chrome, writes)
 }

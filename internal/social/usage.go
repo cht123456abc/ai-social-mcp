@@ -24,13 +24,13 @@ func validBusiness(name string) bool {
 }
 
 // Counting is advisory: a storage failure must not turn a successful close into a failure.
-func (s *Service) recordBusiness(d Driver, c Command, result *Result) {
+func (s *Service) recordBusiness(d Session, c Command, result *Result) {
 	name := c.Browser.Business
 	op := name
 	if name == "channel_analytics" {
 		op = "get_creator_stats"
 	}
-	if _, covered := s.platform(c.Platform).find(name); covered || d.Supports(op) {
+	if _, covered := s.platform(c.Platform).find(name); covered || s.covers(d, c.Platform, op) {
 		return
 	}
 	count, err := s.store.completeBusiness(c.Platform, name, c.Key, time.Now())
@@ -88,14 +88,21 @@ func (l *ledger) completeBusiness(platform, name, key string, now time.Time) (in
 
 // Declining is local, even when the browser is already closed.
 func (s *Service) DeclineSuggestion(platform, name string) Result {
-	if !s.platformKnown(platform) || !validBusiness(name) {
+	// The prompt may predate removal or disabling of its platform. Authorize
+	// only the existing local prompt without allocating a browser session.
+	if platform == "" || !validBusiness(name) {
 		return Fail("invalid_input", "validate", "请传原提示的 platform 和 business。")
 	}
 	now := time.Now()
-	_, err := s.store.Exec(`UPDATE browser_usage SET declined=coalesce(declined,?)
+	result, err := s.store.Exec(`UPDATE browser_usage SET declined=coalesce(declined,?)
 		WHERE platform=? AND business=? AND prompted>?`, now.Unix(), platform, name, now.Add(-usageWindow).Unix())
 	if err != nil {
 		return dbFailure()
+	}
+	if affected, err := result.RowsAffected(); err != nil {
+		return dbFailure()
+	} else if affected == 0 {
+		return Fail("invalid_input", "validate", "未找到对应的近期提示。")
 	}
 	return Success()
 }

@@ -5,13 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/creator"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
@@ -115,13 +112,9 @@ func TestDouyinPublishGuards(t *testing.T) {
 			}))
 			defer srv.Close()
 			site.Origin = srv.URL
-			d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-			d.SetTestTiming(3*time.Second, 1200*time.Millisecond, time.Second, time.Second, 100*time.Millisecond, 70*time.Millisecond)
-			s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"douyin": d})
-			if err != nil {
-				t.Fatal(err)
-			}
+			d, s := localService(t, root, site)
 			defer s.Close()
+			d.SetTestTiming(3*time.Second, 1200*time.Millisecond, time.Second, time.Second, 100*time.Millisecond, 70*time.Millisecond)
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "douyin"}, Op: social.Inspect})

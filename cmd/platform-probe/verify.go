@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/legacyconfig"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/go-rod/rod/lib/proto"
 )
@@ -39,7 +40,7 @@ func runVerify(args []string) error {
 	defer cancel()
 
 	// 1. Verify built-in collision guard in AI_SOCIAL_EXTRA_PLATFORMS.
-	if checkCollision && slices.Contains(social.Platforms, platform) {
+	if checkCollision && slices.Contains(legacyconfig.Platforms, platform) {
 		bad := exec.CommandContext(ctx, bin)
 		bad.Env = filteredEnv("AI_SOCIAL_EXTRA_PLATFORMS=" + platform)
 		if err := bad.Run(); err == nil {
@@ -49,8 +50,8 @@ func runVerify(args []string) error {
 	}
 
 	// 2. Start binary in strict read-only mode across all built-in platforms.
-	overrides := make([]string, 0, len(social.BuiltinPlatforms)+1)
-	for _, meta := range social.BuiltinPlatforms {
+	overrides := make([]string, 0, len(legacyconfig.BuiltinPlatforms)+1)
+	for _, meta := range legacyconfig.BuiltinPlatforms {
 		overrides = append(overrides, meta.EnvPrefix+"_WRITES=0")
 	}
 	if extra != "" {
@@ -301,7 +302,7 @@ func runVerify(args []string) error {
 }
 
 func platformVerifyHome(platform string) string {
-	if meta, ok := social.LookupPlatform(platform); ok {
+	if meta, ok := legacyconfig.LookupPlatform(platform); ok {
 		return meta.VerifyHome
 	}
 	return ""

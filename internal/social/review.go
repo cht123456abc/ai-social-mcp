@@ -37,7 +37,7 @@ func (s *Service) CheckTask(ctx context.Context, q Task) (out Result) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 70*time.Second)
 	defer cancel()
-	d := s.drivers[old.Platform]
+	d := s.sessions[old.Platform]
 	reader, ok := d.(publicationReader)
 	if !ok || old.Source != d.Source() {
 		return old

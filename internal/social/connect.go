@@ -7,23 +7,23 @@ import (
 	"time"
 )
 
-// ConnectDriver owns one entire interactive call. Never hold a DB transaction
+// Connector owns one entire interactive call. Never hold a DB transaction
 // while the user is logging in, or block unrelated accounts.
-type ConnectDriver interface {
-	Driver
+type Connector interface {
+	Session
 	Connect(ctx context.Context, home string, allowReuse bool) Result
 }
 
 // SetBrowserFactory is installed once at startup. Built-ins and configured
 // profiles always take precedence over the local registry.
-func (s *Service) SetBrowserFactory(f func(string) ConnectDriver) { s.newBrowser = f }
+func (s *Service) SetBrowserFactory(f func(string) Connector) { s.newBrowser = f }
 
-func (s *Service) driver(name string) Driver {
-	if d := s.drivers[name]; d != nil || s.newBrowser == nil || platformOK(name) {
+func (s *Service) session(name string) Session {
+	if d := s.sessions[name]; d != nil || s.newBrowser == nil || s.preconfigured(name) {
 		return d
 	}
 	if d, ok := s.dynamic.Load(name); ok {
-		return d.(Driver)
+		return d.(Session)
 	}
 	var registered int
 	if s.store.QueryRow("SELECT 1 FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&registered) != nil {
@@ -34,7 +34,7 @@ func (s *Service) driver(name string) Driver {
 		return nil
 	}
 	entry, _ := s.dynamic.LoadOrStore(name, d)
-	return entry.(Driver)
+	return entry.(Session)
 }
 
 // ConnectedPlatforms supplies a bounded hint for tool discovery. Never send
@@ -48,7 +48,7 @@ func (s *Service) ConnectedPlatforms(ctx context.Context) []string {
 	var names []string
 	for rows.Next() {
 		var name string
-		if rows.Scan(&name) == nil && !platformOK(name) {
+		if rows.Scan(&name) == nil && !s.preconfigured(name) {
 			names = append(names, name)
 		}
 	}
@@ -73,7 +73,7 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 		s.store.record(name, "connect", out.Source, out, ms)
 		delete(out.Data, "started_at_ms")
 	}()
-	if s.newBrowser == nil || platformOK(name) {
+	if s.newBrowser == nil || s.preconfigured(name) {
 		return Unsupported()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -96,11 +96,11 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 	if p := s.platform(name); p.Home != "" && home != p.Home {
 		return Fail("platform_conflict", "connect", "官网与编译来源不同，请核对登记。")
 	}
-	d := s.driver(name)
+	d := s.session(name)
 	if d == nil {
 		d = s.newBrowser(name)
 	}
-	driver, ok := d.(ConnectDriver)
+	driver, ok := d.(Connector)
 	if !ok {
 		return Unsupported()
 	}
@@ -166,8 +166,8 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 // registration. Never let an incoming URL change its compiled destination.
 func (s *Service) Reconnect(ctx context.Context, slot string) (out Result) {
 	p := s.platform(slot)
-	d, ok := s.drivers[slot].(ConnectDriver)
-	if !ok || !platformOK(p.Name) {
+	d, ok := s.sessions[slot].(Connector)
+	if !ok || !s.preconfigured(p.Name) {
 		return Unsupported()
 	}
 	if r := s.checkHome(ctx, p); r.Code != "" {

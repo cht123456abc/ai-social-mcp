@@ -46,8 +46,12 @@ func newFixture() *fixtureDriver {
 		}}
 }
 func (f *fixtureDriver) Source() string { return "xhs-fixture" }
-func (f *fixtureDriver) Supports(op string) bool {
-	return op == social.Inspect || slices.Contains(social.Capabilities(), op)
+func (f *fixtureDriver) Legacy() social.Legacy {
+	m := social.Legacy{}
+	for _, op := range social.Capabilities() {
+		m[op] = f.Perform
+	}
+	return m
 }
 func (f *fixtureDriver) Release() { f.Unlock() }
 func (f *fixtureDriver) Close()   {}

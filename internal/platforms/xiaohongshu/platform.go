@@ -13,7 +13,7 @@ import (
 const home = "https://www.xiaohongshu.com/"
 
 func Platform() social.Platform {
-	return social.Platform{Name: "xiaohongshu", Home: home, Identify: identify, Capabilities: []social.Capability{
+	return social.Platform{Name: "xiaohongshu", Home: home, Open: New, Identify: identify, Capabilities: []social.Capability{
 		social.Read("account.profile", "本人昵称与粉丝显示值。指定 tab 时附当前页最多五条笔记。", social.Self, validateProfile, profile).LegacyRead("get_my_profile"),
 		social.Read("post.list", "当前账号的首页推荐，最多五条。", social.Self, validateList, list).LegacyRead("list_feeds"),
 		social.Publication("发布本人图文或视频，保留可见范围、原创与 AI 声明。", validatePost, normalizePost).EquivalentPosts(equivalentPosts),
@@ -47,7 +47,7 @@ func identify(ctx context.Context, page *rod.Page) social.Result {
 	return social.DataResult(me.UserID, nil)
 }
 
-func (d *rodDriver) BindReferences(id string) func(string, string, string) {
+func (d *rodSession) BindReferences(id string) func(string, string, string) {
 	if d.owner != id {
 		clear(d.tokens)
 		d.owner = id
@@ -74,9 +74,6 @@ func validatePost(in post) error {
 }
 func normalizePost(in post) (social.Video, social.Options) {
 	return social.Video{Title: in.Title, Content: in.Content, Video: in.Video, Tags: in.Tags}, social.Options{Images: in.Images, Visibility: in.Visibility, Original: in.Original, AI: in.AI}
-}
-func (d *rodDriver) Publish(ctx context.Context, c social.Command) social.Result {
-	return d.publish(ctx, c)
 }
 
 // The editor removes topic prefixes and normalizes newlines. Keep the

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/legacyconfig"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,7 +25,7 @@ func cleanEnv(overrides ...string) []string {
 			strings.HasPrefix(entry, "AI_SOCIAL_TZ=") ||
 			strings.HasPrefix(entry, "AI_SOCIAL_FULL_TEXT=")
 		if !skip {
-			for _, meta := range social.BuiltinPlatforms {
+			for _, meta := range legacyconfig.BuiltinPlatforms {
 				if strings.HasPrefix(entry, meta.EnvPrefix+"_") {
 					skip = true
 					break
@@ -40,8 +41,8 @@ func cleanEnv(overrides ...string) []string {
 }
 
 func allOffModeOverrides(extra ...string) []string {
-	out := make([]string, 0, len(social.BuiltinPlatforms)+len(extra))
-	for _, meta := range social.BuiltinPlatforms {
+	out := make([]string, 0, len(legacyconfig.BuiltinPlatforms)+len(extra))
+	for _, meta := range legacyconfig.BuiltinPlatforms {
 		out = append(out, meta.EnvPrefix+"_MODE=off")
 	}
 	return append(out, extra...)
@@ -73,8 +74,8 @@ func TestStdio(t *testing.T) {
 		defaultCmd := exec.CommandContext(ctx, bin)
 		defaultCmd.Env = cleanEnv("AI_SOCIAL_DATA_DIR="+dataDir, "AI_SOCIAL_FULL_TEXT=0")
 		defaultCmd.Stderr = os.Stderr
-		wantSources := make(map[string]string, len(social.BuiltinPlatforms))
-		for _, meta := range social.BuiltinPlatforms {
+		wantSources := make(map[string]string, len(legacyconfig.BuiltinPlatforms))
+		for _, meta := range legacyconfig.BuiltinPlatforms {
 			wantSources[meta.Name] = meta.Source
 		}
 		checkDefaultModes(t, ctx, &mcp.CommandTransport{Command: defaultCmd}, wantSources)
@@ -131,7 +132,7 @@ func TestStdio(t *testing.T) {
 	})
 
 	t.Run("invalid_mode_fails", func(t *testing.T) {
-		for _, meta := range social.BuiltinPlatforms {
+		for _, meta := range legacyconfig.BuiltinPlatforms {
 			envKey := meta.EnvPrefix + "_MODE"
 			badCmd := exec.CommandContext(ctx, bin)
 			badCmd.Env = cleanEnv("AI_SOCIAL_DATA_DIR="+dataDir, envKey+"=invalid")
@@ -250,7 +251,7 @@ func checkTools(t *testing.T, ctx context.Context, transport mcp.Transport, fx *
 			t.Fatal("unexpected draft tool")
 		}
 	}
-	for _, platform := range social.Platforms {
+	for _, platform := range legacyconfig.Platforms {
 		if r := call("social_inspect", social.Target{Platform: platform}); r.Code != "offline" || r.Submission != "not_sent" {
 			t.Fatal(r)
 		}
@@ -301,7 +302,7 @@ func checkDefaultModes(t *testing.T, ctx context.Context, transport mcp.Transpor
 			"confirm":  true,
 			"key":      "k-" + platform,
 		})
-		meta, _ := social.LookupPlatform(platform)
+		meta, _ := legacyconfig.LookupPlatform(platform)
 		if !meta.HasWrites {
 			if del.Code != "unsupported" || del.Stage != "capability" || del.Submission != "not_sent" {
 				t.Fatalf("%s expected unsupported delete, got %+v", platform, del)

@@ -75,7 +75,7 @@ func TestYouTubeWorkflow(t *testing.T) {
 				t.Fatalf("bad row metrics %+v", lst)
 			}
 			stats := s.Invoke(ctx, social.Command{Scope: scope, Op: "get_creator_stats"})
-			if stats.Code != "" || stats.Data["subscribers"] != "65" || stats.Data["views_28d"] != "42" || stats.Data["watch_hours_28d"] != "3.2" || stats.Data["video_count"] != 3 || stats.Data["total_views"] != "1251" || stats.Data["observed_at"] == nil {
+			if stats.Code != "" || stats.Data["days"] != 28 || stats.Data["subscribers"] != "65" || stats.Data["views_28d"] != "42" || stats.Data["watch_hours_28d"] != "3.2" || stats.Data["video_count"] != 3 || stats.Data["total_views"] != "1251" || stats.Data["observed_at"] == nil {
 				t.Fatalf("bad totals %+v", stats)
 			}
 			if got := s.Invoke(ctx, social.Command{Scope: scope, Op: "get_creator_stats", Days: 7}); got.Code != "invalid_input" {

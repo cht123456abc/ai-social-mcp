@@ -12,12 +12,13 @@
   const match = path.match(/^\/channel\/(UC[\w-]{22})(?:\/|$)/)
   if (!match) return null
   const id = match[1]
-  const link = document.querySelector('ytcp-navigation-drawer a[href$="/videos/upload"]')
-  if (!link) return null
-  if (link.pathname !== '/channel/'+id+'/videos/upload' || (channel && channel !== id)) return {state:'mismatch'}
+  const links = [...document.querySelectorAll('ytcp-navigation-drawer a[href$="/videos/upload"]')]
+  if (!links.length) return null
+  if (links.some(link => link.origin !== origin || link.pathname !== '/channel/'+id+'/videos/upload') || (channel && channel !== id)) return {state:'mismatch'}
   if (!channel) {
-    const nickname = text(document.querySelector('ytcp-navigation-drawer #entity-name'))
-    return nickname ? {state:'ok', id, nickname} : null
+    const names = new Set([...document.querySelectorAll('ytcp-navigation-drawer #entity-name')].map(text).filter(Boolean))
+    if (names.size > 1) return {state:'mismatch'}
+    return names.size ? {state:'ok', id, nickname:[...names][0]} : null
   }
   if (!tab) {
     const card = document.querySelector('ytcd-channel-facts-item')

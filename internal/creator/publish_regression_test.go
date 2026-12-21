@@ -1,10 +1,6 @@
 package creator_test
 
 import (
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
-	"github.com/cht123456abc/ai-social-mcp/internal/creator"
 	"context"
 	"fmt"
 	"html"
@@ -17,6 +13,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
+	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
 func prepareTestMedia(t *testing.T, root, name string) string {
@@ -195,11 +195,7 @@ func TestDouyinMultilineEmojiHashtagPublish(t *testing.T) {
 	defer srv.Close()
 	site.Origin = srv.URL
 
-	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"douyin": d})
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, s := localService(t, root, site)
 	defer s.Close()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
@@ -283,13 +279,9 @@ func TestPublishConfigureTimeoutReturnsNotSent(t *testing.T) {
 	defer srv.Close()
 	site.Origin = srv.URL
 
-	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-	d.SetTestTiming(5*time.Second, 800*time.Millisecond, 5*time.Second, 4*time.Second, 200*time.Millisecond, 100*time.Millisecond)
-	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"douyin": d})
-	if err != nil {
-		t.Fatal(err)
-	}
+	d, s := localService(t, root, site)
 	defer s.Close()
+	d.SetTestTiming(5*time.Second, 800*time.Millisecond, 5*time.Second, 4*time.Second, 200*time.Millisecond, 100*time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
@@ -437,13 +429,9 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	defer srv.Close()
 	site.Origin = srv.URL
 
-	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-	d.SetTestTiming(5*time.Second, 5*time.Second, 5*time.Second, 8*time.Second, 200*time.Millisecond, 100*time.Millisecond)
-	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"wechat_channels": d})
-	if err != nil {
-		t.Fatal(err)
-	}
+	d, s := localService(t, root, site)
 	defer s.Close()
+	d.SetTestTiming(5*time.Second, 5*time.Second, 5*time.Second, 8*time.Second, 200*time.Millisecond, 100*time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()

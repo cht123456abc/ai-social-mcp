@@ -17,7 +17,7 @@ func TestPublishSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := newRodDriver(root, "unused", true)
+	d := newRodSession(root, "unused", true)
 	d.Acquire(time.Second)
 	defer d.Release()
 	c := social.Command{Op: "publish_content"}

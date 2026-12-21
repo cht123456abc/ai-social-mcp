@@ -36,7 +36,7 @@ func TestConnectBrowser(t *testing.T) {
 	defer site.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	d := NewCDPDriver("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
+	d := NewProfile("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 	home := site.URL + "/"
 	confirm := func(site *rod.Page, events <-chan *rod.Message) bool {
 		if err := site.WaitLoad(); err != nil {
@@ -88,7 +88,7 @@ func TestConnectBrowser(t *testing.T) {
 	if r.Data["reused"] != true || r.Data["connected"] != true || r.Data["wait_ms"] != int64(0) || visits.Load() != 2 {
 		t.Fatal(r)
 	}
-	d = NewCDPDriver("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
+	d = NewProfile("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 	child, stop := context.WithCancel(ctx)
 	defer stop()
 	r = d.connect(child, home, false, true, func(site *rod.Page, events <-chan *rod.Message) bool {

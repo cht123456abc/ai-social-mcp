@@ -223,12 +223,6 @@ type comment struct {
 	SubComments     []comment `json:"subComments,omitempty"`
 }
 
-type userProfileResponse struct {
-	UserBasicInfo userBasicInfo     `json:"userBasicInfo"`
-	Interactions  []userInteraction `json:"interactions"`
-	Feeds         []feed            `json:"feeds"`
-}
-
 type userBasicInfo struct {
 	Gender     int    `json:"gender,omitempty"`
 	IPLocation string `json:"ipLocation,omitempty"`

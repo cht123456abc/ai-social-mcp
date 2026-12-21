@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/legacyconfig"
 )
 
 var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
@@ -75,7 +75,7 @@ func ValidateSmartURL(platform, raw string, allowLoopbackForTest bool) error {
 	if isPrivateOrLocalHost(host) {
 		return fmt.Errorf("host %q is blocked (loopback/private/local addresses are not allowed)", host)
 	}
-	if meta, ok := social.LookupPlatform(basePlatform(platform)); ok && len(meta.AllowedDomains) > 0 {
+	if meta, ok := legacyconfig.LookupPlatform(basePlatform(platform)); ok && len(meta.AllowedDomains) > 0 {
 		for _, domain := range meta.AllowedDomains {
 			if hostMatchesDomain(host, domain) {
 				return nil

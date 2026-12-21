@@ -13,7 +13,7 @@ import (
 )
 
 type probe struct {
-	social.Driver
+	social.Session
 	name          string
 	before, after social.Result
 	calls         atomic.Int32
@@ -22,7 +22,7 @@ type probe struct {
 
 func (p *probe) Source() string { return p.name }
 func (p *probe) Prepare(ctx context.Context, c social.Command) social.Result {
-	r := p.Driver.Prepare(ctx, c)
+	r := p.Session.(social.Preparer).Prepare(ctx, c)
 	if p.panicBefore {
 		panic("page invalid")
 	}
@@ -36,20 +36,27 @@ func (p *probe) Perform(ctx context.Context, c social.Command) social.Result {
 	if p.after.Code != "" {
 		return p.after
 	}
-	return p.Driver.Perform(ctx, c)
+	return social.LegacyOperations(p.Session)[c.Op](ctx, c)
 }
-func backend(name string) *probe { return &probe{Driver: newFixture(), name: name} }
-func newTestService(t *testing.T, d social.Driver) (*social.Service, string) {
+func (p *probe) Legacy() social.Legacy {
+	entries := social.LegacyOperations(p.Session)
+	for op := range entries {
+		entries[op] = p.Perform
+	}
+	return entries
+}
+func backend(name string) *probe { return &probe{Session: newFixture(), name: name} }
+func newTestService(t *testing.T, d social.Session) (*social.Service, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test.sqlite")
-	s, err := social.New(path, map[string]social.Driver{"xiaohongshu": d})
+	s, err := social.New(path, map[string]social.Session{"xiaohongshu": d})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
 	return s, path
 }
-func actionService(t *testing.T, d social.Driver) *social.Service {
+func actionService(t *testing.T, d social.Session) *social.Service {
 	s, _ := newTestService(t, d)
 	return s
 }
@@ -93,7 +100,7 @@ func TestDriverPolicy(t *testing.T) {
 	if r := s.Invoke(t.Context(), c); r.Code != "page_changed" || r.Next != "stop" {
 		t.Fatal(r)
 	}
-	session := rod.Driver.(interface {
+	session := rod.Session.(interface {
 		TryLock() bool
 		Unlock()
 	})

@@ -4,21 +4,21 @@ import "sync"
 
 type Service struct {
 	platforms  map[string]Platform
-	newBrowser func(string) ConnectDriver
+	newBrowser func(string) Connector
 	writes     sync.Map // serialize guard, session and cooldown per slot
 	dynamic    sync.Map // dynamically registered default profiles only
-	drivers    map[string]Driver
+	sessions   map[string]Session
 	store      *ledger
 	guard      *RiskGuard
 	cdpEnabled bool
 }
 
-func New(path string, drivers map[string]Driver) (*Service, error) {
+func New(path string, sessions map[string]Session) (*Service, error) {
 	store, err := openLedger(path)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{drivers: drivers, store: store}, nil
+	return &Service{sessions: sessions, store: store}, nil
 }
 
 // SetRiskGuard attaches a per-platform pacing and verification-cooldown guard
@@ -37,10 +37,10 @@ func (s *Service) SetCDPEnabled(enabled bool) { s.cdpEnabled = enabled }
 func (s *Service) CDPEnabled() bool { return s.cdpEnabled }
 
 func (s *Service) Close() error {
-	for _, d := range s.drivers {
+	for _, d := range s.sessions {
 		d.Close()
 	}
-	s.dynamic.Range(func(_, d any) bool { d.(Driver).Close(); return true })
+	s.dynamic.Range(func(_, d any) bool { d.(Session).Close(); return true })
 	return s.store.Close()
 }
 

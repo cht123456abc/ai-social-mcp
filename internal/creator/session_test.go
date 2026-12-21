@@ -1,12 +1,6 @@
 package creator_test
 
 import (
-	"github.com/cht123456abc/ai-social-mcp/internal/creator"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/bilibili"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -23,9 +17,44 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/creator"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/bilibili"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/youtube"
+	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
 var sites = map[string]creator.Site{"douyin": douyin.Site(), "wechat_channels": wechat_channels.Site()}
+
+var platforms = map[string]social.Platform{
+	"douyin": douyin.Platform(), "wechat_channels": wechat_channels.Platform(),
+	"bilibili": bilibili.Platform(), "x": x.Platform(), "youtube": youtube.Platform(),
+}
+
+func testSession(session social.Session) *creator.Session {
+	return session.(interface{ TestSession() *creator.Session }).TestSession()
+}
+
+func localService(t *testing.T, root string, site creator.Site) (*creator.Session, *social.Service) {
+	t.Helper()
+	p := platforms[site.Platform]
+	opened := p.Open(root, os.Getenv("AI_SOCIAL_CHROME"), true)
+	d := testSession(opened)
+	d.Site = site
+	p.Identify = site.Identify
+	s, err := social.New(filepath.Join(root, "db"), map[string]social.Session{p.Name: opened})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Install([]social.Platform{p}); err != nil {
+		s.Close()
+		t.Fatal(err)
+	}
+	return d, s
+}
 
 func TestLocalWorkflow(t *testing.T) {
 	t.Parallel()
@@ -71,13 +100,9 @@ func TestLocalWorkflow(t *testing.T) {
 			}))
 			defer srv.Close()
 			site.Origin = srv.URL
-			d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-
-			s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{platform: d})
-			if err != nil {
-				t.Fatal(err)
-			}
+			d, s := localService(t, root, site)
 			defer s.Close()
+
 			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 			defer cancel()
 			c := social.Command{Scope: social.Scope{Platform: platform}, Op: social.Inspect}
@@ -102,10 +127,10 @@ func TestLocalWorkflow(t *testing.T) {
 				c.Visibility = "仅自己可见"
 			}
 			path := filepath.Join(root, "media", "sample.mp4")
-			if err = os.Mkdir(filepath.Dir(path), 0700); err != nil {
+			if err := os.Mkdir(filepath.Dir(path), 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err = os.WriteFile(path, []byte("sample"), 0600); err != nil {
+			if err := os.WriteFile(path, []byte("sample"), 0600); err != nil {
 				t.Fatal(err)
 			}
 			c.Media = social.Video{Platform: platform, Account: r.Account, Title: "样片", Content: "模拟", Video: path}
@@ -124,6 +149,25 @@ func TestLocalWorkflow(t *testing.T) {
 				}
 			} else if ref != "123" {
 				t.Fatal(pub)
+			}
+			// Both the typed capability and the v2 publish tool must find the
+			// original action's ledger entry, even when given another key.
+			scope := c.Scope
+			scope.Action, scope.Key = "post.publish", "new-key"
+			args := map[string]any{"title": c.Media.Title, "content": c.Media.Content, "video": path, "visibility": c.Visibility}
+			if dup := s.Run(ctx, social.RunArgs{Scope: scope, Args: args}); !dup.Reused || dup.ID != pub.ID || dup.Receipt != ref {
+				t.Fatal(dup)
+			}
+			old := social.PublishRequest{VideoInput: c.Media, Options: c.Options, Confirm: true}
+			old.Key = "legacy-key"
+			if dup := s.Publish(ctx, old); !dup.Reused || dup.ID != pub.ID || dup.Receipt != ref || dup.Action != c.Op {
+				t.Fatal(dup)
+			}
+			if !site.Private {
+				args["visibility"] = "仅自己可见"
+				if got := s.Run(ctx, social.RunArgs{Scope: scope, Args: args}); got.Code != "invalid_input" || got.Submission != "not_sent" {
+					t.Fatal(got)
+				}
 			}
 			c.Op = "list_feeds"
 			if got := s.Invoke(ctx, c); len(got.Items) != 1 || got.Items[0].ID != ref {
@@ -187,7 +231,7 @@ func fakeQRDataURL(t *testing.T) string {
 	im := image.NewGray(image.Rect(0, 0, 158, 158))
 	for y := 0; y < 158; y++ {
 		for x := 0; x < 158; x++ {
-			if ((x / 6) ^ (y / 6))&1 == 1 {
+			if ((x/6)^(y/6))&1 == 1 {
 				im.SetGray(x, y, color.Gray{Y: 20})
 			} else {
 				im.SetGray(x, y, color.Gray{Y: 245})
@@ -263,13 +307,9 @@ func TestBilibiliWorkflow(t *testing.T) {
 	site := bilibili.Site()
 	site.Origin = memberSrv.URL
 	site.LoginOrigin = passportSrv.URL
-	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-
-	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{"bilibili": d})
-	if err != nil {
-		t.Fatal(err)
-	}
+	d, s := localService(t, root, site)
 	defer s.Close()
+
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 
@@ -281,6 +321,17 @@ func TestBilibiliWorkflow(t *testing.T) {
 	qr := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "bilibili"}, Op: "get_login_qrcode"})
 	if img, _ := qr.Data["image"].(string); qr.Code != "" || !strings.HasPrefix(img, "data:image/png;base64,") {
 		t.Fatalf("unexpected cross-origin qr: %+v", qr)
+	}
+
+	// A read while the user scans must not refresh the login document.
+	if _, err := d.Page.Eval(`()=>window.pendingScan=true`); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Run(ctx, social.RunArgs{Scope: social.Scope{Platform: "bilibili", Action: "account.profile"}}); got.Code != "login_required" {
+		t.Fatal(got)
+	}
+	if v, err := d.Page.Eval(`()=>window.pendingScan===true`); err != nil || !v.Value.Bool() {
+		t.Fatal("profile read replaced pending login")
 	}
 
 	// 2. Simulate user completing QR scan on passport -> browser redirects back to member origin
@@ -388,13 +439,9 @@ func runReadOnlySiteContract(t *testing.T, cfg readOnlyContract) {
 	site := cfg.Site
 	site.Origin = cfg.ServerURL
 	site.LoginOrigin = cfg.ServerURL
-	d := creator.New(site, root, os.Getenv("AI_SOCIAL_CHROME"), true)
-
-	s, err := social.New(filepath.Join(root, "db"), map[string]social.Driver{platform: d})
-	if err != nil {
-		t.Fatal(err)
-	}
+	d, s := localService(t, root, site)
 	defer s.Close()
+
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 

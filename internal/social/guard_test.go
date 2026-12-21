@@ -85,7 +85,7 @@ func TestRiskGuardPersistenceAcrossRestarts(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "tasks.sqlite")
 	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 
-	s1, err := New(dbPath, map[string]Driver{})
+	s1, err := New(dbPath, map[string]Session{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRiskGuardPersistenceAcrossRestarts(t *testing.T) {
 	}
 
 	// Reopen a brand new Service + RiskGuard against the same SQLite ledger.
-	s2, err := New(dbPath, map[string]Driver{})
+	s2, err := New(dbPath, map[string]Session{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestRiskGuardPersistenceAcrossRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s3, err := New(dbPath, map[string]Driver{})
+	s3, err := New(dbPath, map[string]Session{})
 	if err != nil {
 		t.Fatal(err)
 	}

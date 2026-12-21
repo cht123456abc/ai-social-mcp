@@ -183,8 +183,8 @@ func TestCDPHandoffAndExternalAttach(t *testing.T) {
 	host.Release()
 }
 
-func TestCDPDriverLifecycle(t *testing.T) {
-	d := NewCDPDriver("bilibili", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
+func TestProfileSessionLifecycle(t *testing.T) {
+	d := NewProfile("bilibili", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 	defer d.Close()
 
 	// Prepare (inspect) must not launch Chrome.
@@ -271,8 +271,8 @@ func TestResolveChromeCrossPlatform(t *testing.T) {
 		t.Fatalf("windows chrome: got %q", gotWin)
 	}
 
-	// SetProfile isolates CDPDriver profile directory and reports profile metadata.
-	d := NewCDPDriver("weibo", t.TempDir(), "/not-a-browser")
+	// SetProfile isolates ProfileSession profile directory and reports profile metadata.
+	d := NewProfile("weibo", t.TempDir(), "/not-a-browser")
 	d.SetProfile("work")
 	if d.Profile != "weibo-profile-work" {
 		t.Fatalf("unexpected profile dir: %q", d.Profile)

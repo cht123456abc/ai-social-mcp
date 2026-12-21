@@ -17,7 +17,6 @@ import (
 // path to the fixture. Creator upload copies live under t.TempDir.
 type normalizer interface {
 	Source() string
-	Supports(string) bool
 	Fingerprint(context.Context, *social.Command) error
 }
 
@@ -26,6 +25,9 @@ type baselineDriver struct {
 	writes, reads int
 }
 
+func (d *baselineDriver) Legacy() social.Legacy {
+	return social.Legacy{"publish_with_video": d.Perform, "publish_content": d.Perform, "delete_post": d.Perform}
+}
 func (*baselineDriver) Close()   {}
 func (*baselineDriver) Release() {}
 func (*baselineDriver) Prepare(context.Context, social.Command) social.Result {
@@ -118,7 +120,7 @@ func TestLedgerV216(t *testing.T) {
 		t.Helper()
 		dy := &baselineDriver{normalizer: douyin.New(root, "unused", false).(normalizer)}
 		xhs := &baselineDriver{normalizer: xiaohongshu.New(root, "unused", false).(normalizer)}
-		s, err := social.New(dbPath, map[string]social.Driver{"douyin:work": dy, "xiaohongshu": xhs})
+		s, err := social.New(dbPath, map[string]social.Session{"douyin:work": dy, "xiaohongshu": xhs})
 		if err != nil {
 			t.Fatal(err)
 		}

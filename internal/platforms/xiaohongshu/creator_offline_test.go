@@ -133,7 +133,7 @@ func TestRodOfflineCreator(t *testing.T) {
 	defer cancel()
 	root := t.TempDir()
 	site := loadCreatorSite(t)
-	d := newRodDriver(root, os.Getenv("AI_SOCIAL_CHROME"), true)
+	d := newRodSession(root, os.Getenv("AI_SOCIAL_CHROME"), true)
 	profile := filepath.Join(root, "chrome")
 	if err := os.Mkdir(profile, 0700); err != nil {
 		t.Fatal(err)
@@ -226,9 +226,6 @@ func TestRodOfflineCreator(t *testing.T) {
 	d.Page = p
 	d.Chrome = "/invalid/offline-only"
 	s := actionService(t, d)
-	if err := s.Install([]social.Platform{Platform()}); err != nil {
-		t.Fatal(err)
-	}
 	invoke := func(t *testing.T, c social.Command) social.Result {
 		t.Helper()
 		c.Platform = "xiaohongshu"
@@ -298,7 +295,10 @@ func TestRodOfflineCreator(t *testing.T) {
 	wantResponses, wantReceipts := 0, 0
 	t.Run("get_creator_stats", func(t *testing.T) {
 		wantResponses += 5
-		r := invoke(t, social.Command{Op: "get_creator_stats", Days: 7})
+		r := invoke(t, social.Command{Op: "get_creator_stats"})
+		if r.Data["days"] != 7 {
+			t.Fatal("expected default seven-day period", r.Data)
+		}
 		raw, _ := json.Marshal(r.Data)
 		var got struct {
 			Overview map[string]int

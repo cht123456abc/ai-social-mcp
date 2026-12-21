@@ -11,28 +11,24 @@ import (
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/bilibili"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/x"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/xiaohongshu"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/youtube"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/legacyconfig"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var platformOpeners = map[string]func(root, chrome string, writes bool) social.Driver{
-	"xiaohongshu":     xiaohongshu.New,
-	"douyin":          douyin.New,
-	"wechat_channels": wechat_channels.New,
-	"bilibili":        bilibili.New,
-	"x":               x.New,
-	"youtube":         youtube.New,
+func sessionOpeners(compiled []social.Platform) map[string]func(string, string, bool) social.Session {
+	out := map[string]func(string, string, bool) social.Session{}
+	for _, p := range compiled {
+		if p.Open != nil {
+			out[p.Name] = p.Open
+		}
+	}
+	return out
 }
 
 // modeEnabled validates *_MODE uniformly across platforms: "" and "rod" enable
-// the browser driver, "off" disables it, and any other value fails startup.
+// the browser session, "off" disables it, and any other value fails startup.
 func modeEnabled(envName, mode string) (bool, error) {
 	switch mode {
 	case "", "rod":
@@ -65,8 +61,19 @@ func validExtraPlatform(name string) bool {
 }
 
 func isBuiltinPlatform(name string) bool {
-	_, ok := social.LookupPlatform(name)
+	_, ok := legacyconfig.LookupPlatform(name)
 	return ok
+}
+
+// Exact slots avoid aliasing platform "demo_work" with profile "demo:work"
+// or inheriting a historical platform's write switch.
+func connectedWrites(getenv func(string) string, slot string) bool {
+	for _, allowed := range strings.Split(getenv("AI_SOCIAL_CONNECTED_WRITES"), ",") {
+		if strings.TrimSpace(allowed) == slot {
+			return true
+		}
+	}
+	return false
 }
 
 func parseProfiles(envName, raw string) ([]string, error) {
@@ -89,7 +96,7 @@ func parseProfiles(envName, raw string) ([]string, error) {
 	return out, nil
 }
 
-func attachExternalCDP(d social.Driver, cdpURL string) {
+func attachExternalCDP(d social.Session, cdpURL string) {
 	if cdpURL == "" {
 		return
 	}
@@ -98,7 +105,7 @@ func attachExternalCDP(d social.Driver, cdpURL string) {
 	}
 }
 
-func applyProfile(d social.Driver, alias string) {
+func applyProfile(d social.Session, alias string) {
 	if alias == "" {
 		return
 	}
@@ -107,15 +114,19 @@ func applyProfile(d social.Driver, alias string) {
 	}
 }
 
-// loadDrivers builds enabled built-in platform drivers, optional multi-account
+// loadSessions builds enabled built-in platform sessions, optional multi-account
 // profiles (<platform>:<profile>), and optional extra platforms configured via
 // AI_SOCIAL_EXTRA_PLATFORMS.
-func loadDrivers(root, chrome string, getenv func(string) string) (map[string]social.Driver, error) {
-	drivers := make(map[string]social.Driver, len(social.BuiltinPlatforms))
-	for _, meta := range social.BuiltinPlatforms {
+func loadSessions(root, chrome string, getenv func(string) string) (map[string]social.Session, error) {
+	return openSessions(platforms.Registry(), root, chrome, getenv)
+}
+func openSessions(compiled []social.Platform, root, chrome string, getenv func(string) string) (map[string]social.Session, error) {
+	platformOpeners := sessionOpeners(compiled)
+	sessions := make(map[string]social.Session, len(legacyconfig.BuiltinPlatforms))
+	for _, meta := range legacyconfig.BuiltinPlatforms {
 		open := platformOpeners[meta.Name]
 		if open == nil {
-			return nil, fmt.Errorf("built-in platform %q missing driver opener", meta.Name)
+			return nil, fmt.Errorf("built-in platform %q missing session opener", meta.Name)
 		}
 		modeEnv := meta.EnvPrefix + "_MODE"
 		enabled, err := modeEnabled(modeEnv, getenv(modeEnv))
@@ -130,7 +141,7 @@ func loadDrivers(root, chrome string, getenv func(string) string) (map[string]so
 			}
 			d := open(root, chrome, getenv(meta.EnvPrefix+"_WRITES") == "1")
 			attachExternalCDP(d, cdpURL)
-			drivers[meta.Name] = d
+			sessions[meta.Name] = d
 
 			profilesEnv := meta.EnvPrefix + "_PROFILES"
 			profiles, err := parseProfiles(profilesEnv, getenv(profilesEnv))
@@ -149,7 +160,7 @@ func loadDrivers(root, chrome string, getenv func(string) string) (map[string]so
 				pd := open(root, chrome, getenv(profilePrefix+"_WRITES") == "1")
 				applyProfile(pd, alias)
 				attachExternalCDP(pd, pCDPURL)
-				drivers[slot] = pd
+				sessions[slot] = pd
 			}
 		}
 	}
@@ -161,21 +172,32 @@ func loadDrivers(root, chrome string, getenv func(string) string) (map[string]so
 		if !validExtraPlatform(name) {
 			return nil, fmt.Errorf("invalid AI_SOCIAL_EXTRA_PLATFORMS entry %q: use lowercase letters, digits, underscore", name)
 		}
+		if legacyconfig.ReservedProfile(name) {
+			return nil, fmt.Errorf("reserved browser profile %q in AI_SOCIAL_EXTRA_PLATFORMS", name)
+		}
 		if isBuiltinPlatform(name) {
 			return nil, fmt.Errorf("built-in platform %q cannot be listed in AI_SOCIAL_EXTRA_PLATFORMS", name)
 		}
-		if drivers[name] != nil {
+		if sessions[name] != nil {
 			continue
 		}
 		upper := strings.ToUpper(name)
+		enabled, err := modeEnabled("AI_SOCIAL_"+upper+"_MODE", getenv("AI_SOCIAL_"+upper+"_MODE"))
+		if err != nil {
+			return nil, err
+		}
+		if !enabled {
+			continue
+		}
 		cdpEnv := "AI_SOCIAL_" + upper + "_CDP_URL"
 		cdpURL := strings.TrimSpace(getenv(cdpEnv))
 		if err := browser.ValidateLoopbackCDP(cdpURL); err != nil {
 			return nil, fmt.Errorf("invalid %s: %w", cdpEnv, err)
 		}
-		d := browser.NewCDPDriver(name, root, chrome)
+		d := browser.NewProfile(name, root, chrome)
+		d.AllowWrites = connectedWrites(getenv, name)
 		attachExternalCDP(d, cdpURL)
-		drivers[name] = d
+		sessions[name] = d
 
 		profilesEnv := "AI_SOCIAL_" + upper + "_PROFILES"
 		profiles, err := parseProfiles(profilesEnv, getenv(profilesEnv))
@@ -189,13 +211,14 @@ func loadDrivers(root, chrome string, getenv func(string) string) (map[string]so
 			if err := browser.ValidateLoopbackCDP(pCDPURL); err != nil {
 				return nil, fmt.Errorf("invalid %s: %w", pCDPEnv, err)
 			}
-			pd := browser.NewCDPDriver(name, root, chrome)
+			pd := browser.NewProfile(name, root, chrome)
+			pd.AllowWrites = connectedWrites(getenv, slot)
 			pd.SetProfile(alias)
 			attachExternalCDP(pd, pCDPURL)
-			drivers[slot] = pd
+			sessions[slot] = pd
 		}
 	}
-	return drivers, nil
+	return sessions, nil
 }
 
 func pathExists(p string) bool {
@@ -252,27 +275,29 @@ func Run() error {
 	if err = os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	drivers, err := loadDrivers(root, os.Getenv("AI_SOCIAL_CHROME"), os.Getenv)
+	compiled := platforms.Registry()
+	sessions, err := openSessions(compiled, root, os.Getenv("AI_SOCIAL_CHROME"), os.Getenv)
 	if err != nil {
 		return err
 	}
-	s, err := social.New(filepath.Join(root, "tasks.sqlite"), drivers)
+	s, err := social.New(filepath.Join(root, "tasks.sqlite"), sessions)
 	if err != nil {
 		return err
 	}
 	chrome := os.Getenv("AI_SOCIAL_CHROME")
-	s.SetBrowserFactory(func(name string) social.ConnectDriver {
-		if !validExtraPlatform(name) || isBuiltinPlatform(name) || os.Getenv("AI_SOCIAL_"+strings.ToUpper(name)+"_MODE") == "off" {
+	s.SetBrowserFactory(func(name string) social.Connector {
+		if !validExtraPlatform(name) || isBuiltinPlatform(name) || legacyconfig.ReservedProfile(name) || os.Getenv("AI_SOCIAL_"+strings.ToUpper(name)+"_MODE") == "off" {
 			return nil
 		}
-		return browser.NewCDPDriver(name, root, chrome)
+		d := browser.NewProfile(name, root, chrome)
+		d.AllowWrites = connectedWrites(os.Getenv, name)
+		return d
 	})
 	s.SetCDPEnabled(os.Getenv("AI_SOCIAL_CDP") == "1")
 	s.SetRiskGuard(social.NewRiskGuard(social.DefaultRiskPolicy()))
 	defer s.Close()
-	compiled := platforms.Registry()
 	for _, p := range compiled {
-		if home, ok := browser.ConnectHome(p.Home); !ok || home != p.Home || !validExtraPlatform(p.Name) || browser.ValidateSmartURL(p.Name, home, false) != nil {
+		if home, ok := browser.ConnectHome(p.Home); !ok || home != p.Home || !validExtraPlatform(p.Name) || legacyconfig.ReservedProfile(p.Name) || browser.ValidateSmartURL(p.Name, home, false) != nil {
 			return fmt.Errorf("invalid compiled home for %q", p.Name)
 		}
 	}

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-type timedConnect struct{ Driver }
+type timedConnect struct{ Session }
 
 func (timedConnect) Connect(ctx context.Context, _ string, _ bool) Result {
 	<-ctx.Done()
@@ -37,7 +37,7 @@ func TestConnectTimingUpgrade(t *testing.T) {
 	if err := s.store.QueryRow("SELECT count(*) FROM diagnostics WHERE elapsed_ms=80216 AND connect_timing IS NULL").Scan(&n); err != nil || n != 1 {
 		t.Fatal(err, n)
 	}
-	s.SetBrowserFactory(func(string) ConnectDriver { return timedConnect{} })
+	s.SetBrowserFactory(func(string) Connector { return timedConnect{} })
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	before := time.Now().UnixMilli()

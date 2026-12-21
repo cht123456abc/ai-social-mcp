@@ -16,7 +16,7 @@ import (
 )
 
 type connectFixture struct {
-	*browser.CDPDriver
+	*browser.ProfileSession
 	run func(context.Context, string, bool) social.Result
 }
 
@@ -44,8 +44,8 @@ func testConnectMCP(t *testing.T, full bool) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { s.Close() })
-		s.SetBrowserFactory(func(name string) social.ConnectDriver {
-			return &connectFixture{browser.NewCDPDriver(name, root, ""), func(ctx context.Context, home string, allowReuse bool) social.Result {
+		s.SetBrowserFactory(func(name string) social.Connector {
+			return &connectFixture{browser.NewProfile(name, root, ""), func(ctx context.Context, home string, allowReuse bool) social.Result {
 				if home != "https://test.example/" {
 					t.Errorf("wrong home %s", home)
 				}
@@ -193,7 +193,7 @@ func testConnectMCP(t *testing.T, full bool) {
 	inspect := func(s *social.Service, name string) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: name}, Op: social.Inspect})
 	}
-	for _, p := range []string{"bilibili", "demo:work", "../bad", "A"} {
+	for _, p := range []string{"bilibili", "xhs", "demo:work", "../bad", "A"} {
 		if r := call(p, "https://test.example"); r.Code != "invalid_input" {
 			t.Fatal(r)
 		}
@@ -264,14 +264,14 @@ func testConnectMCP(t *testing.T, full bool) {
 func TestCandidateSessionTools(t *testing.T) {
 	root := t.TempDir()
 	var logins int
-	d := &connectFixture{browser.NewCDPDriver("xiaohongshu", root, "unused"), func(_ context.Context, home string, reuse bool) social.Result {
-		if reuse || home != "https://www.xiaohongshu.com/" {
+	d := &connectFixture{browser.NewProfile("x", root, "unused"), func(_ context.Context, home string, reuse bool) social.Result {
+		if reuse || home != "https://x.com/" {
 			t.Error("unexpected login destination")
 		}
 		logins++
 		return social.DataResult("", map[string]any{"connected": true})
 	}}
-	s, err := social.New(filepath.Join(root, "test.sqlite"), map[string]social.Driver{"xiaohongshu:work": d})
+	s, err := social.New(filepath.Join(root, "test.sqlite"), map[string]social.Session{"x:work": d})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestCandidateSessionTools(t *testing.T) {
 		}
 		return out
 	}
-	const slot = "xiaohongshu:work"
+	const slot = "x:work"
 	for _, v := range []struct {
 		tool   string
 		fields map[string]any

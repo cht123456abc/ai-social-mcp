@@ -25,7 +25,7 @@ git archive "$base" | tar -x -C "$scratch/baseline"
 
 # Reuse the identical stdio fixture against the frozen code. Only the candidate
 # registry installation and submit-grant hook depend on newly introduced APIs.
-sed -e '/\/\/ cost: candidate only$/d' \
+sed -e 's/social\.Session/social.Driver/g' -e '/\/\/ cost: candidate only$/d' \
     -e '/\/\/ cost: candidate submit$/s/c\.Submit(ctx, commit)/commit()/' \
     internal/app/cost_test.go > "$scratch/baseline/internal/app/cost_test.go"
 (

@@ -13,7 +13,7 @@ func TestUnlistedBusinessLifecycle(t *testing.T) {
 	const slot = "demo"
 	const action = "community.rules"
 	open := func(installed bool) *social.Service {
-		s, err := social.New(file, map[string]social.Driver{slot: newFixture()})
+		s, err := social.New(file, map[string]social.Session{slot: newFixture()})
 		if err != nil {
 			t.Fatal(err)
 		}
