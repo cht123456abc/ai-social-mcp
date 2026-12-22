@@ -13,7 +13,6 @@ const home = "https://www.xiaohongshu.com/"
 func Platform() social.Platform {
 	return social.Platform{
 		Name: "xiaohongshu", Home: home,
-		Domains:  []string{"www.xiaohongshu.com", creatorHost},
 		Identify: identify, QR: loginQRCode,
 		Capabilities: []social.Capability{
 			social.Write("post.publish", "发布本人图文或视频，保留可见范围、原创与 AI 声明。", validatePost, prepare).

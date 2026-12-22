@@ -50,7 +50,7 @@ func TestConnectedWrite(t *testing.T) {
 		}}, social.Success()
 	})
 	p := social.Platform{Name: "demo", Home: home, Capabilities: []social.Capability{capability}}
-	open := func(writes bool) (*social.Service, *browser.ProfileSession) {
+	open := func(writes bool) (*social.Service, *browser.Session) {
 		d := browser.NewProfile("demo", root, filepath.Join(root, "no-fallback"))
 		d.SetExternalCDP(endpoint)
 		d.AllowWrites = writes

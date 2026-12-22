@@ -8,7 +8,7 @@ import (
 )
 
 func Platform() social.Platform {
-	return Site().Registration("发布本人 MP4 视频。必须指定公开可见或仅自己可见。", []string{"douyin.com", "iesdouyin.com", "bytedance.com", "oceanengine.com"})
+	return Site().Registration("发布本人 MP4 视频。必须指定公开可见或仅自己可见。")
 }
 
 //go:embed posts.js

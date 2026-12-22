@@ -34,7 +34,8 @@ type CDPInfo struct {
 
 type Session struct {
 	Root, Profile, Chrome, ExternalCDP string
-	Domains                            []string
+	Host, SourceName                   string
+	AllowWrites                        bool
 	Browser                            *rod.Browser
 	Page                               *rod.Page
 	SmartPage                          *rod.Page
@@ -200,6 +201,9 @@ func (d *Session) Release() {
 		return
 	}
 	ttl := d.TTL
+	if d.SmartPage != nil && ttl < DefaultCDPLease {
+		ttl = DefaultCDPLease
+	}
 	if !d.leaseUntil.IsZero() {
 		if rem := time.Until(d.leaseUntil); rem > ttl {
 			ttl = rem
@@ -362,3 +366,16 @@ func (d *Session) CapabilityPage() (*rod.Page, error) {
 	}
 	return d.Page, nil
 }
+
+func NewProfile(platform, root, chrome string) *Session {
+	s := New(root, platform+"-profile", chrome)
+
+	s.SourceName = platform + "-browser"
+	return s
+}
+func (d *Session) Source() string      { return d.SourceName }
+func (d *Session) WritesEnabled() bool { return d.AllowWrites }
+func (d *Session) DataRoot() string    { return d.Root }
+
+// Leave the challenge or QR tab intact and use a fresh tab for later operations.
+func (d *Session) PreservePage() { d.TTL = 20 * time.Minute; d.Page = nil }

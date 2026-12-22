@@ -18,7 +18,6 @@ import (
 
 // Platform describes compiled code. It never creates a browser profile.
 type Platform struct {
-	Domains      []string
 	QR           func(context.Context, *rod.Page) Result
 	Review       func(context.Context, View, Result, map[string]any) string
 	Name, Home   string
@@ -153,9 +152,7 @@ func (p Platform) find(action string) (Capability, bool) {
 func (s *Service) Discover(slot, action string) Result {
 	if slot == "" {
 		var names []string
-		for name := range s.sessions {
-			names = append(names, name)
-		}
+		s.sessions.Range(func(k, _ any) bool { names = append(names, k.(string)); return true })
 		names = append(names, s.ConnectedPlatforms(context.Background())...)
 		for name := range s.platforms {
 			names = append(names, name)
@@ -177,7 +174,7 @@ func (s *Service) Discover(slot, action string) Result {
 		if home != "" {
 			r.Data = map[string]any{"home": home}
 		}
-		if p.Name == "" && home == "" && s.sessions[slot] == nil {
+		if _, ok := s.sessions.Load(slot); p.Name == "" && home == "" && !ok {
 			return Unsupported()
 		}
 		for _, c := range p.Capabilities {

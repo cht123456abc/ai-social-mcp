@@ -27,11 +27,11 @@ func (s *Service) HasProfileOrigin(slot, home string) bool {
 }
 
 func (s *Service) session(name string) Session {
-	if d := s.sessions[name]; d != nil || s.newBrowser == nil {
-		return d
-	}
-	if d, ok := s.dynamic.Load(name); ok {
+	if d, ok := s.sessions.Load(name); ok {
 		return d.(Session)
+	}
+	if s.newBrowser == nil {
+		return nil
 	}
 	var home string
 	if s.store.QueryRow("SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&home) != nil {
@@ -41,7 +41,7 @@ func (s *Service) session(name string) Session {
 	if d == nil {
 		return nil
 	}
-	entry, _ := s.dynamic.LoadOrStore(name, d)
+	entry, _ := s.sessions.LoadOrStore(name, d)
 	return entry.(Session)
 }
 
@@ -80,7 +80,7 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 		s.store.record(name, "connect", out.Source, out, ms)
 		delete(out.Data, "started_at_ms")
 	}()
-	if s.newBrowser == nil && s.sessions[name] == nil {
+	if s.newBrowser == nil && s.session(name) == nil {
 		return Unsupported()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)

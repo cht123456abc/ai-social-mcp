@@ -268,7 +268,7 @@ func TestResolveChromeCrossPlatform(t *testing.T) {
 
 	// SetProfile isolates ProfileSession profile directory and reports profile metadata.
 	d := NewProfile("weibo", t.TempDir(), "/not-a-browser")
-	d.SetProfile("work")
+	d.SetProfileSuffix("work")
 	if d.Profile != "weibo-profile-work" {
 		t.Fatalf("unexpected profile dir: %q", d.Profile)
 	}

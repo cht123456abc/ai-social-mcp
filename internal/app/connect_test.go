@@ -16,7 +16,7 @@ import (
 )
 
 type connectFixture struct {
-	*browser.ProfileSession
+	*browser.Session
 	run func(context.Context, string, bool) social.Result
 }
 
@@ -25,15 +25,6 @@ func (f *connectFixture) Connect(ctx context.Context, home string, allowReuse bo
 }
 
 func TestConnectMCP(t *testing.T) {
-	for _, mode := range []string{"0", "1"} {
-		t.Run("full="+mode, func(t *testing.T) {
-			t.Setenv("AI_SOCIAL_FULL_TEXT", mode)
-			testConnectMCP(t, mode == "1")
-		})
-	}
-}
-
-func testConnectMCP(t *testing.T, full bool) {
 	root := t.TempDir()
 	path := filepath.Join(root, "tasks.sqlite")
 	var calls atomic.Int32
@@ -131,7 +122,7 @@ func testConnectMCP(t *testing.T, full bool) {
 			if strings.Contains(tool.Description, "最多列12个") {
 				t.Fatal(tool.Description)
 			}
-			if !full && !want {
+			if !want {
 				raw, _ := json.Marshal(tool)
 				t.Logf("social_connect discovery (no registrations): %d bytes", len(raw))
 				if len(raw) > 600 {
@@ -167,21 +158,15 @@ func testConnectMCP(t *testing.T, full bool) {
 		}
 		text := r.Content[0].(*mcp.TextContent).Text
 		if out.State == "ok" {
-			if full {
-				if !json.Valid([]byte(text)) || out.Data["elapsed_ms"] == nil || out.Data["elapsed_ms"] != out.Data["active_ms"] || out.Platform != name {
-					t.Errorf("missing full receipt: %s", text)
-				}
-			} else {
-				want := "ok connected=true"
-				if out.Data["reused"] == true {
-					want += " reused=true"
-				}
-				// Count the two model-facing fields independently of SDK metadata.
-				raw, _ := json.Marshal(map[string]any{"content": r.Content, "structuredContent": r.StructuredContent})
-				t.Logf("%s: %d bytes", text, len(raw))
-				if text != want || len(raw) > 180 || out.Data["connected"] != true || out.Data["active_ms"] != nil {
-					t.Errorf("unexpected receipt: %s", raw)
-				}
+			want := "ok connected=true"
+			if out.Data["reused"] == true {
+				want += " reused=true"
+			}
+			// Count the two model-facing fields independently of SDK metadata.
+			raw, _ := json.Marshal(map[string]any{"content": r.Content, "structuredContent": r.StructuredContent})
+			t.Logf("%s: %d bytes", text, len(raw))
+			if text != want || len(raw) > 180 || out.Data["connected"] != true || out.Data["active_ms"] != nil {
+				t.Errorf("unexpected receipt: %s", raw)
 			}
 		} else if strings.Contains(text, "connected=true") {
 			t.Errorf("false positive %q", text)

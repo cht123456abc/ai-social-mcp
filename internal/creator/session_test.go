@@ -27,7 +27,7 @@ var platforms = map[string]social.Platform{
 	"douyin": douyin.Platform(), "wechat_channels": wechat_channels.Platform(),
 }
 
-func localService(t *testing.T, root string, site creator.Site) (*browser.ProfileSession, *social.Service) {
+func localService(t *testing.T, root string, site creator.Site) (*browser.Session, *social.Service) {
 	t.Helper()
 	target, err := url.Parse(site.Origin)
 	if err != nil || target.Scheme != "http" || target.Hostname() != "127.0.0.1" {
@@ -38,7 +38,7 @@ func localService(t *testing.T, root string, site creator.Site) (*browser.Profil
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := site.Registration("offline video fixture", []string{origin.Hostname()})
+	p := site.Registration("offline video fixture")
 	d := browser.NewProfile(p.Name, root, os.Getenv("AI_SOCIAL_CHROME"))
 	d.AllowWrites, d.SourceName = true, p.Name+"-rod"
 	var routed *rod.Browser

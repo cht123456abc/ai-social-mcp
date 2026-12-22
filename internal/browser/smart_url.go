@@ -6,8 +6,6 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
-
-	"slices"
 )
 
 var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
@@ -36,7 +34,7 @@ func isPrivateOrLocalHost(host string) bool {
 	return false
 }
 
-func validateSmartURL(domains []string, raw string, allowLoopbackForTest bool) error {
+func validateSmartURL(domain string, raw string, allowLoopbackForTest bool) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return errors.New("empty URL")
@@ -62,7 +60,7 @@ func validateSmartURL(domains []string, raw string, allowLoopbackForTest bool) e
 	if isPrivateOrLocalHost(host) {
 		return fmt.Errorf("host %q is blocked (loopback/private/local addresses are not allowed)", host)
 	}
-	if scheme != "https" || u.Port() != "" || !slices.Contains(domains, host) {
+	if scheme != "https" || u.Port() != "" || domain != host || !strings.EqualFold(host, u.Host) {
 		return errors.New("outside registered HTTPS origins")
 	}
 	return nil

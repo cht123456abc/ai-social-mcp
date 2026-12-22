@@ -5,8 +5,7 @@ import "sync"
 type Service struct {
 	platforms  map[string]Platform
 	newBrowser func(string, string) Connector
-	dynamic    sync.Map // dynamically registered default profiles only
-	sessions   map[string]Session
+	sessions   sync.Map // exact account slot -> Session
 	store      *ledger
 	guard      *RiskGuard
 	cdpEnabled bool
@@ -17,7 +16,11 @@ func New(path string, sessions map[string]Session) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{sessions: sessions, store: store}, nil
+	s := &Service{store: store}
+	for slot, d := range sessions {
+		s.sessions.Store(slot, d)
+	}
+	return s, nil
 }
 
 // SetRiskGuard attaches a per-platform pacing and verification-cooldown guard
@@ -33,10 +36,7 @@ func (s *Service) SetRiskGuard(g *RiskGuard) {
 func (s *Service) SetCDPEnabled(enabled bool) { s.cdpEnabled = enabled }
 
 func (s *Service) Close() error {
-	for _, d := range s.sessions {
-		d.Close()
-	}
-	s.dynamic.Range(func(_, d any) bool { d.(Session).Close(); return true })
+	s.sessions.Range(func(_, d any) bool { d.(Session).Close(); return true })
 	return s.store.Close()
 }
 

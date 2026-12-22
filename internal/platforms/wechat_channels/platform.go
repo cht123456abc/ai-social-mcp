@@ -8,7 +8,7 @@ import (
 )
 
 func Platform() social.Platform {
-	return Site().Registration("发布本人 MP4 视频。必须指定公开可见，设为不显示位置并立即发表。", []string{"channels.weixin.qq.com", "weixin.qq.com", "qq.com"})
+	return Site().Registration("发布本人 MP4 视频。必须指定公开可见，设为不显示位置并立即发表。")
 }
 
 //go:embed posts.js

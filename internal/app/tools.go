@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -19,10 +18,7 @@ import (
 func register[T any](s *mcp.Server, name, desc string, run func(context.Context, T) social.Result) {
 	// All tools share the same envelope. Advertise only the invariant field.
 	tool := &mcp.Tool{Name: name, Description: desc}
-	full := os.Getenv("AI_SOCIAL_FULL_TEXT") == "1"
-	if !full {
-		tool.OutputSchema = map[string]any{"type": "object", "required": []string{"state"}, "properties": map[string]any{"state": map[string]string{"type": "string"}}}
-	}
+	tool.OutputSchema = map[string]any{"type": "object", "required": []string{"state"}, "properties": map[string]any{"state": map[string]string{"type": "string"}}}
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in T) (*mcp.CallToolResult, social.Result, error) {
 		r := run(ctx, in)
 		var imgContent *mcp.ImageContent
@@ -32,14 +28,12 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 				if data, err := base64.StdEncoding.DecodeString(payload); err == nil && len(data) > 0 {
 					mime := strings.TrimPrefix(header, "data:")
 					imgContent = &mcp.ImageContent{MIMEType: mime, Data: data}
-					if !full {
-						cloned := maps.Clone(r.Data)
-						delete(cloned, "image")
-						cloned["image_attached"] = true
-						cloned["image_mime"] = mime
-						cloned["image_bytes"] = len(data)
-						r.Data = cloned
-					}
+					cloned := maps.Clone(r.Data)
+					delete(cloned, "image")
+					cloned["image_attached"] = true
+					cloned["image_mime"] = mime
+					cloned["image_bytes"] = len(data)
+					r.Data = cloned
 				}
 			}
 		}
@@ -54,7 +48,7 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 		if r.Code != "" {
 			text = strings.TrimSpace(r.Code + " " + r.Advice)
 		}
-		if !full && r.Action == "connect" && r.State == "ok" && r.Code == "" && r.Data["connected"] == true {
+		if r.Action == "connect" && r.State == "ok" && r.Code == "" && r.Data["connected"] == true {
 			// Connect has already recorded timings locally. Keep the normal
 			// envelope and expose only the flags needed by the caller.
 			text = "ok connected=true"
@@ -65,10 +59,6 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 				r.Data["reused"] = true
 				text += " reused=true"
 			}
-		}
-		if full {
-			raw, _ := json.Marshal(r)
-			text = string(raw)
 		}
 		result := &mcp.CallToolResult{IsError: r.Code != "", StructuredContent: r, Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 		if imgContent != nil {
@@ -106,10 +96,6 @@ func server(s *social.Service) *mcp.Server {
 		return s.Discover(v.Platform, v.Action)
 	})
 	register(srv, "social_task", "按任务号查询，未知禁重发。支持复核时可传 verify。", s.CheckTask)
-	registerActions(srv, s)
-	return srv
-}
-func registerActions(srv *mcp.Server, s *social.Service) {
 	register(srv, "social_connect", "接入一次，登录后关闭本次全部窗口。重登先 release，再传 relogin=true。", func(ctx context.Context, v social.ConnectArgs) social.Result {
 		home, ok := browser.ConnectHome(v.URL)
 		if !ok || !validSlot(v.Platform) {
@@ -118,4 +104,5 @@ func registerActions(srv *mcp.Server, s *social.Service) {
 		return s.Connect(ctx, v.Platform, home, v.Relogin)
 	})
 	register(srv, "social_browser", "只读 open/snapshot/screenshot/wait/close。成功后最后一次 close 带 business 和 key。提示固化时询问用户，拒绝用 decline。", s.RunBrowser)
+	return srv
 }

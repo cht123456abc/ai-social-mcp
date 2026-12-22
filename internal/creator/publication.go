@@ -33,10 +33,10 @@ func (s Site) prepare(ctx context.Context, v social.View, in VideoPost) (social.
 	return publication.Prepare(ctx, v, post, s.publish)
 }
 
-func (s Site) Registration(summary string, domains []string) social.Platform {
+func (s Site) Registration(summary string) social.Platform {
 	return social.Platform{
 		Name: s.Platform, Home: s.Origin + "/", Identify: s.Identify, QR: s.loginQR,
-		Domains: domains, Review: s.review,
+		Review:       s.review,
 		Capabilities: []social.Capability{social.Write("post.publish", summary, s.ValidatePost, s.prepare)},
 	}
 }

@@ -21,7 +21,7 @@ var smartSnapshotJS string
 // RunBrowser executes built-in smart browser actions on a dedicated tab within
 // the platform's isolated Chrome session without disturbing the deterministic page.
 func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.Result {
-	d.Acquire(DefaultCDPLease)
+	d.Acquire(30 * time.Second)
 	defer d.Release()
 
 	if ctx.Err() != nil {
@@ -33,15 +33,15 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 		return social.DataResult("", map[string]any{"closed": closed})
 
 	case "open":
-		if err := validateSmartURL(d.Domains, c.URL, d.AllowLoopbackSmartURL); err != nil {
+		if err := validateSmartURL(d.Host, c.URL, d.AllowLoopbackSmartURL); err != nil {
 			return social.Fail("invalid_input", "validate", "目标网址超出允许范围："+err.Error())
 		}
-		if err := d.ensureSmartPage(false, true); err != nil {
+		if err := d.ensureSmartPage(); err != nil {
 			return social.Fail("browser_unavailable", "browser", "检查 Chrome、本地会话或端口占用。")
 		}
-		d.leaseUntil = time.Now().Add(DefaultCDPLease)
 		p := d.SmartPage.Context(ctx)
 		if err := p.Timeout(30 * time.Second).Navigate(strings.TrimSpace(c.URL)); err != nil {
+			d.closeSmartPage()
 			return social.Fail("timeout", "browser", "页面打开超时或不可达，请检查网络与链接。")
 		}
 		_ = p.Timeout(10 * time.Second).WaitLoad()
@@ -50,14 +50,15 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 			d.closeSmartPage()
 			return social.PageError()
 		} else {
-			if err := validateSmartURL(d.Domains, landed, d.AllowLoopbackSmartURL); err != nil {
+			if err := validateSmartURL(d.Host, landed, d.AllowLoopbackSmartURL); err != nil {
 				_ = d.closeSmartPage()
 				return social.Fail("permission", "browser", "页面跳转至允许范围之外，已自动关闭临时标签页："+err.Error())
 			}
 		}
 		snap, err := captureSmartSnapshot(ctx, p, c.Limit)
 		if err != nil {
-			return social.Fail("page_changed", "browser", "页面已打开但读取快照失败，请稍后重试 snapshot 或 screenshot。")
+			d.closeSmartPage()
+			return social.Fail("page_changed", "browser", "读取页面失败，已关闭探索页。")
 		}
 		snap["headed"] = d.headed
 		return social.DataResult("", snap)
@@ -67,7 +68,6 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 		if failRes.Code != "" {
 			return failRes
 		}
-		d.leaseUntil = time.Now().Add(DefaultCDPLease)
 		snap, err := captureSmartSnapshot(ctx, p, c.Limit)
 		if err != nil {
 			return social.Fail("page_changed", "browser", "读取页面快照失败，请重试或重新 open。")
@@ -79,7 +79,6 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 		if failRes.Code != "" {
 			return failRes
 		}
-		d.leaseUntil = time.Now().Add(DefaultCDPLease)
 		req := &proto.PageCaptureScreenshot{
 			Format:      proto.PageCaptureScreenshotFormatJpeg,
 			Quality:     gson.Int(75),
@@ -92,25 +91,16 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 		if err != nil || len(raw) == 0 {
 			return social.Fail("browser_unavailable", "browser", "页面截图失败，请重试或重新 open。")
 		}
-		urlNow, _ := MainFrameURL(p)
-		title := ""
-		if info, err := p.Timeout(3 * time.Second).Info(); err == nil && info != nil {
-			title = info.Title
-		}
-		return social.DataResult("", map[string]any{
-			"url":       urlNow,
-			"title":     title,
-			"full_page": c.FullPage,
-			"bytes":     len(raw),
-			"image":     "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(raw),
-		})
+		r := smartPageState(p, false, false)
+		r.Data["full_page"], r.Data["bytes"] = c.FullPage, len(raw)
+		r.Data["image"] = "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(raw)
+		return r
 
 	case "wait":
 		p, failRes := d.requireSmartPage(ctx)
 		if failRes.Code != "" {
 			return failRes
 		}
-		d.leaseUntil = time.Now().Add(DefaultCDPLease)
 		waitDur := time.Duration(c.WaitMS) * time.Millisecond
 		if c.Text == "" {
 			if waitDur <= 0 {
@@ -153,13 +143,13 @@ func (d *Session) closeSmartPage() bool {
 	if d.SmartPage == nil {
 		return false
 	}
-	_ = d.SmartPage.Timeout(2 * time.Second).Close()
+	err := d.SmartPage.Timeout(2 * time.Second).Close()
 	d.SmartPage = nil
-	return true
+	return err == nil
 }
 
-func (d *Session) ensureSmartPage(headed, forceMode bool) error {
-	if err := d.ensureStarted(headed, forceMode); err != nil {
+func (d *Session) ensureSmartPage() error {
+	if err := d.ensureStarted(false, false); err != nil {
 		return err
 	}
 	if d.SmartPage != nil {
@@ -172,6 +162,26 @@ func (d *Session) ensureSmartPage(headed, forceMode bool) error {
 	if err != nil {
 		return err
 	}
+	// Restrict only this target. Never intercept the editor or sign-in tab.
+	if err = (proto.NetworkSetBypassServiceWorker{Bypass: true}).Call(p); err == nil {
+		err = (proto.NetworkSetBlockedURLs{Urls: []string{"ws://*", "wss://*"}}).Call(p)
+	}
+	if err == nil {
+		err = (proto.FetchEnable{}).Call(p)
+	}
+	if err != nil {
+		_ = p.Close()
+		return err
+	}
+	host, local := d.Host, d.AllowLoopbackSmartURL
+	go p.EachEvent(func(e *proto.FetchRequestPaused) {
+		req := e.Request
+		if (req.Method != "GET" && req.Method != "HEAD") || e.ResourceType == proto.NetworkResourceTypeDocument && validateSmartURL(host, req.URL, local) != nil {
+			_ = (proto.FetchFailRequest{RequestID: e.RequestID, ErrorReason: proto.NetworkErrorReasonBlockedByClient}).Call(p)
+			return
+		}
+		_ = (proto.FetchContinueRequest{RequestID: e.RequestID}).Call(p)
+	})()
 	d.SmartPage = p
 	return nil
 }
@@ -185,7 +195,7 @@ func (d *Session) requireSmartPage(ctx context.Context) (*rod.Page, social.Resul
 		return nil, social.Fail("browser_unavailable", "browser", "智能层标签页已关闭，请重新调用 social_browser(action=open, url=...)。")
 	}
 	p := d.SmartPage.Context(ctx)
-	if landed, err := MainFrameURL(p); err != nil || validateSmartURL(d.Domains, landed, d.AllowLoopbackSmartURL) != nil {
+	if landed, err := MainFrameURL(p); err != nil || validateSmartURL(d.Host, landed, d.AllowLoopbackSmartURL) != nil {
 		d.closeSmartPage()
 		return nil, social.Fail("permission", "browser", "页面已离开允许来源。")
 	}
@@ -223,6 +233,9 @@ func pageContainsText(page *rod.Page, target string) (bool, error) {
 
 func smartPageState(page *rod.Page, hasMatcher, matched bool) social.Result {
 	urlNow, _ := MainFrameURL(page)
+	if at := strings.IndexAny(urlNow, "?#"); at >= 0 {
+		urlNow = urlNow[:at]
+	}
 	title := ""
 	if info, err := page.Timeout(3 * time.Second).Info(); err == nil && info != nil {
 		title = info.Title

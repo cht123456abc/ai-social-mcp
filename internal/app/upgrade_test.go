@@ -141,10 +141,54 @@ func TestProfileUpgrade(t *testing.T) {
 				slot += ":" + alias
 				want += "-" + alias
 			}
-			d, ok := ds[slot].(*browser.ProfileSession)
+			d, ok := ds[slot].(*browser.Session)
 			if !ok || d.Profile != want || d.WritesEnabled() != (slot == "xiaohongshu" || slot == "wechat_channels:work") {
 				t.Errorf("profile %s want %s, got %T", slot, want, ds[slot])
 			}
 		}
+	}
+}
+
+func TestUniformFirstConnection(t *testing.T) {
+	compiled := append(platforms.Registry(), social.Platform{Name: "demo", Home: "https://demo.example/"})
+	s, err := newService(t.TempDir(), "unused", compiled, mapEnv(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, p := range compiled {
+		if r := s.RunBrowser(t.Context(), social.BrowserArgs{Action: "close", Platform: p.Name}); r.Code != "unsupported" {
+			t.Errorf("profile before connection %s %+v", p.Name, r)
+		}
+		if got := s.Discover(p.Name, ""); got.Data["home"] != p.Home {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestProfileOriginBeforeSessionUse(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "xhs-profile-work")
+	if os.Mkdir(dir, 0700) != nil || os.WriteFile(filepath.Join(dir, "Local State"), nil, 0600) != nil {
+		t.Fatal("profile")
+	}
+	s, err := newService(root, "unused", platforms.Registry(), mapEnv(map[string]string{"AI_SOCIAL_XHS_PROFILES": "work"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	db, err := sql.Open("sqlite", filepath.Join(root, "tasks.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("INSERT INTO connected_platforms VALUES ('xiaohongshu:work','https://other.example/',0,0)"); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.InspectAccount(t.Context(), "xiaohongshu:work"); r.Code != "platform_conflict" {
+		t.Fatal(r)
+	}
+	if r := s.Connect(t.Context(), "xiaohongshu:work", "", false); r.Code != "platform_conflict" {
+		t.Fatal(r)
 	}
 }

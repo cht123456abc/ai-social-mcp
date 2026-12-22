@@ -97,7 +97,15 @@ func (s *Service) RunBrowser(ctx context.Context, in BrowserArgs) (out Result) {
 			out = PageError()
 		}
 	}()
+	if in.Action == "open" {
+		if r := s.guard.Before(ctx, in.Platform, "browser.open"); r.Code != "" {
+			return r
+		}
+	}
 	r := b.RunBrowser(ctx, in)
+	if in.Action == "open" {
+		s.guard.After(in.Platform, "browser.open", r)
+	}
 	if in.Action == "close" && in.Business != "" && r.State == "ok" && r.Code == "" && r.Data["closed"] == true {
 		s.recordBusiness(in, &r)
 	}

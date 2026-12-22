@@ -78,7 +78,7 @@ func fixtureService(t *testing.T, db, root string, specs ...fixturePlatform) *so
 	for _, spec := range specs {
 		name, profile, _ := strings.Cut(spec.slot, ":")
 		session := browser.NewProfile(name, root, "unused")
-		session.SetProfile(profile)
+		session.SetProfileSuffix(profile)
 		session.SourceName = name + "-rod"
 		if name == "xiaohongshu" {
 			session.SourceName = "xhs-rod"

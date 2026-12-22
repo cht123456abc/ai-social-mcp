@@ -67,7 +67,7 @@ func parseProfiles(envName, raw string) ([]string, error) {
 }
 
 // All compiled and newly connected sites use the same profile constructor.
-func profile(root, chrome string, p social.Platform, alias string, getenv func(string) string) (*browser.ProfileSession, error) {
+func profile(root, chrome string, p social.Platform, alias string, getenv func(string) string) (*browser.Session, error) {
 	home, ok := browser.ConnectHome(p.Home)
 	if !ok || home == "" || home != p.Home || !social.ValidName(p.Name) {
 		return nil, fmt.Errorf("invalid platform %q", p.Name)
@@ -95,7 +95,7 @@ func profile(root, chrome string, p social.Platform, alias string, getenv func(s
 	if alias != "" {
 		slot += ":" + alias
 		prefix += "_" + strings.ToUpper(alias)
-		d.SetProfile(alias)
+		d.SetProfileSuffix(alias)
 	}
 	d.AllowWrites = connectedWrites(getenv, slot)
 	if mapped && legacy.Writes {
@@ -113,7 +113,7 @@ func profile(root, chrome string, p social.Platform, alias string, getenv func(s
 		d.SetExternalCDP(endpoint)
 	}
 	u, _ := url.Parse(home)
-	d.Domains = append([]string{u.Hostname()}, p.Domains...)
+	d.Host = u.Hostname()
 	return d, nil
 }
 
@@ -149,20 +149,18 @@ func openSessions(compiled []social.Platform, root, chrome string, getenv func(s
 }
 
 func newService(root, chrome string, compiled []social.Platform, getenv func(string) string) (*social.Service, error) {
-	// Only pre-v3 profiles could use a capability without a saved connection.
-	// New capability packages must leave the connected account as the owner of
-	// its origin and browser directory across installation and removal.
-	byName := make(map[string]social.Platform, len(compiled))
-	var legacy []social.Platform
-	for _, p := range compiled {
-		byName[p.Name] = p
-		if _, ok := platforms.V2Profiles[p.Name]; ok {
-			legacy = append(legacy, p)
-		}
-	}
-	sessions, err := openSessions(legacy, root, chrome, getenv)
+	// Existing v2 accounts may predate registration. A fresh installation
+	// requires connect for every site, regardless of installed capabilities.
+	sessions, err := openSessions(compiled, root, chrome, getenv)
 	if err != nil {
 		return nil, err
+	}
+	for slot, session := range sessions {
+		name, _, _ := strings.Cut(slot, ":")
+		d := session.(*browser.Session)
+		if _, mapped := platforms.V2Profiles[name]; !mapped || (d.ExternalCDP == "" && !pathExists(filepath.Join(root, d.Profile, "Local State"))) {
+			delete(sessions, slot)
+		}
 	}
 	s, err := social.New(filepath.Join(root, "tasks.sqlite"), sessions)
 	if err != nil {
@@ -173,13 +171,7 @@ func newService(root, chrome string, compiled []social.Platform, getenv func(str
 			return nil
 		}
 		name, alias, _ := strings.Cut(slot, ":")
-		p, registered := byName[name]
-		if !registered {
-			p = social.Platform{Name: name, Home: home}
-		}
-		if p.Home != home {
-			return nil
-		}
+		p := social.Platform{Name: name, Home: home}
 		d, err := profile(root, chrome, p, alias, getenv)
 		if err != nil || d == nil {
 			return nil
