@@ -1,43 +1,19 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
-<div id="app">
-<div class="main-container"><li class="user side-bar-component"><a class="link-wrapper" href="/user/profile/test-xhs" onclick="event.preventDefault();if(location.protocol==='https:')history.pushState(null,'',this.href)"><span class="channel">我</span></a></li></div>
-<div class="interact-container"><div class="left">
-<button class="like-lottie" onclick="flags.liked=!flags.liked">赞</button>
-<button class="reds-icon collect-icon" onclick="flags.collected=!flags.collected">收藏</button>
-</div></div>
+<div class="main-container">
+  <li class="user side-bar-component">
+    <a class="link-wrapper" href="/user/profile/test-xhs" onclick="event.preventDefault();history.pushState(null,'',this.href)"><span class="channel">我</span></a>
+  </li>
 </div>
-<div class="comments-container">
- <div class="comment-item" id="comment-c1"><div class="right"><div class="interactions">
- <button class="reply" onclick="window.replyTo='c1'">回复笔记</button>
- </div></div></div>
- <span id="rendered"></span>
-</div>
-<div class="input-box"><div class="content-edit">
- <span onclick="window.replyTo=''">发表评论</span>
- <p contenteditable="true" class="content-input"></p>
-</div></div>
-<div class="bottom"><button class="submit" onclick="submitComment()">提交评论</button></div>
-<div class="tabs-content-container"><div class="container">
-<div class="action-like"><button class="like-wrapper" onclick="notice.commentInfo.liked=!notice.commentInfo.liked">赞评论</button></div>
-<button class="action-reply" onclick="document.querySelector('textarea').hidden=false">回复</button>
-<textarea hidden class="comment-input" placeholder="回复 测试用户"></textarea>
-<button class="submit" onclick="if(document.querySelector('textarea').value==='收到')document.querySelector('textarea').remove()">确认</button>
-</div></div>
 <script>
-const notice={id:"msg",userInfo:{userid:"u2",nickname:"测试用户",xsecToken:"fixture-reference-only"},commentInfo:{id:"c1",content:"你好",liked:false},itemInfo:{id:"n1",type:"note_info",xsecToken:"fixture-reference-only"}};
-function submitComment() {
- const content=document.querySelector('p.content-input').innerText.trim()
- document.getElementById('rendered').textContent=content
- window.saved={id:window.replyTo?'reply-id':'comment-id',userInfo:{userId:'test-xhs'},content,parent:window.replyTo}
-}
-const flags={liked:false,collected:false};
-const feed={id:"n1",xsecToken:"fixture-reference-only",modelType:"note",noteCard:{type:"video",displayTitle:"样例视频",user:{userId:"test-xhs"}}};
-window.__INITIAL_STATE__={
- user:{userInfo:{value:{userId:"test-xhs",redId:"fixture-red",nickname:"离线账号"}},userPageData:{value:{basicInfo:{userId:"test-xhs",redId:"fixture-red",nickname:"离线账号"},interactions:[{type:"fans",name:"粉丝",count:"0"}]}},activeTab:{value:{query:"note",index:0}},isFetchingNotes:{value:[false]},notes:{value:[[feed]]}},
- notification:{notificationMap:{mentions:{hasMore:false,messageList:[notice]}},notificationCount:{mentions:1,likes:2,connections:3,unreadCount:6}},
- feed:{feeds:{value:[feed,{modelType:"live_v2",id:"ignore-me"}]}},
- note:{noteDetailMap:{n1:{note:{noteId:"n1",title:"样例视频",type:"video",interactInfo:flags,user:{userId:"test-xhs"}},comments:{list:[{id:"c1",content:"样例评论"}]}}}}
-};
+const feed={id:"n1",modelType:"note",noteCard:{type:"video",displayTitle:"样例视频",user:{userId:"test-xhs"}}};
+const account={userId:"test-xhs",redId:"fixture-red",nickname:"离线账号"};
+window.__INITIAL_STATE__={user:{
+  userInfo:{value:account},
+  userPageData:{value:{basicInfo:{...account}}},
+  activeTab:{value:{query:"note",index:0}},
+  isFetchingNotes:{value:[false]},
+  notes:{value:[[feed]]}
+}};
 </script>

@@ -2,9 +2,7 @@ package xiaohongshu
 
 import (
 	"context"
-	"encoding/json"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,25 +30,6 @@ func TestRodOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Reserve the editor and rendered message space before the first keystroke.
-	// Otherwise the empty editable paragraph can shift the submit button.
-	const layout = `<style>
-		.comment-item button, .bottom button { min-height: 36px; min-width: 112px }
-		p.content-input, #rendered { display:block; min-height:32px; line-height:32px; margin:0 }
-    </style>
-    <script>
-    const submit = submitComment;
-    submitComment = () => {
-        submit();
-        sessionStorage.setItem("fixture-comment", JSON.stringify(window.saved));
-    };
-    const posted = JSON.parse(sessionStorage.getItem("fixture-comment"));
-    if (posted) {
-        const list = window.__INITIAL_STATE__.note.noteDetailMap.n1.comments.list;
-        if (posted.parent) list[0].subComments = [posted];
-        else list.push(posted);
-    }
-    </script>`
 	b := rod.New().ControlURL(endpoint).Context(ctx)
 	if err = b.Connect(); err != nil {
 		l.Kill()
@@ -69,7 +48,7 @@ func TestRodOffline(t *testing.T) {
 	// Fulfill the real HTTPS origins before network access. The Chrome launch
 	// also disables network access independently of this fixture.
 	var mu sync.Mutex
-	document := string(doc) + layout
+	document := string(doc)
 	navigates := 0
 	var blocked []string
 	router := p.HijackRequests()
@@ -79,7 +58,7 @@ func TestRodOffline(t *testing.T) {
 		u := h.Request.URL()
 		if u.Scheme == "https" && u.Host == "www.xiaohongshu.com" && h.Request.Method() == "GET" {
 			switch u.Path {
-			case "/explore", "/explore/n1", "/notification":
+			case "/explore":
 				navigates++
 				h.Response.SetHeader("Content-Type", "text/html; charset=utf-8", "Cache-Control", "no-store").SetBody(document)
 				return
@@ -120,70 +99,18 @@ func TestRodOffline(t *testing.T) {
 		c.Key = c.Op
 		r := s.Invoke(ctx, c)
 		if r.Code != "" || r.Source != "xhs-rod" || r.Action != c.Op {
-			if c.Op == "reply_comment_in_feed" || c.Op == "post_comment_to_feed" {
-				state, err := p.Timeout(time.Second).Eval(`() => ({
-					target: !!window.replyTo, typed: !!document.querySelector('p.content-input')?.innerText.trim(),
-					submitted: !!window.saved, nested: !!window.__INITIAL_STATE__?.note?.noteDetailMap?.n1?.comments?.list?.[0]?.subComments?.length
-				})`)
-				if err == nil {
-					t.Log("offline form state", state.Value.String())
-				}
-			}
 			t.Fatalf("%s: %+v", c.Op, r)
 		}
-		raw, _ := json.Marshal(r)
-		if strings.Contains(string(raw), "fixture-reference-only") {
-			t.Fatal("token leaked")
-		}
-		t.Log(c.Op, r.State)
 		return r
 	}
 	if r := invoke(social.Command{Op: "check_login_status"}); r.Account != fixtureAccount {
-		t.Fatal(r)
-	}
-	beforeNav := navCount()
-	if r := invoke(social.Command{Op: "list_feeds"}); len(r.Items) != 1 || r.Items[0].ID != "n1" {
-		t.Fatal(r)
-	}
-	if got := navCount() - beforeNav; got != 1 {
-		t.Fatalf("list_feeds navigated %d times, want 1", got)
-	}
-	if r := invoke(social.Command{Op: "get_feed_detail", Feed: "n1"}); r.Data["title"] != "样例视频" {
-		t.Fatal(r)
-	}
-	beforeNav = navCount()
-	if r := invoke(social.Command{Op: "get_unread_count"}); r.Data["unread"] != 6 {
-		t.Fatal(r)
-	}
-	if got := navCount() - beforeNav; got != 1 {
-		t.Fatalf("get_unread_count navigated %d times, want 1", got)
-	}
-	beforeNav = navCount()
-	if r := invoke(social.Command{Op: "get_my_profile"}); len(r.Items) != 1 {
-		t.Fatal(r)
-	}
-	if got := navCount() - beforeNav; got != 1 {
-		t.Fatalf("get_my_profile navigated %d times, want 1", got)
-	}
-	for _, op := range []string{"like_feed", "favorite_feed"} {
-		if r := invoke(social.Command{Op: op, Feed: "n1"}); r.Submission != "verified" {
-			t.Fatal(r)
-		}
-	}
-	if r := invoke(social.Command{Op: "list_notifications"}); r.Data["tab"] == nil {
-		t.Fatal(r)
-	}
-	if r := invoke(social.Command{Op: "post_comment_to_feed", Feed: "n1", Interaction: social.Interaction{Text: "评论一"}}); r.Receipt != "comment-id" {
-		t.Fatal(r)
-	}
-	if r := invoke(social.Command{Op: "reply_comment_in_feed", Feed: "n1", Interaction: social.Interaction{Comment: "c1", Text: "回复一"}}); r.Receipt != "reply-id" {
 		t.Fatal(r)
 	}
 	mu.Lock()
 	document = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:">
     <div class="login-container"><img class="qrcode-img" src="data:image/png;base64,AA=="></div>`
 	mu.Unlock()
-	beforeNav = navCount()
+	beforeNav := navCount()
 	if r := invoke(social.Command{Op: "get_login_qrcode"}); r.Data["image"] == nil {
 		t.Fatal(r)
 	}
@@ -197,7 +124,7 @@ func TestReadOnlyLogin(t *testing.T) {
 	if d.writes {
 		t.Fatal("QR login must retain read-only mode")
 	}
-	for _, op := range []string{"list_notifications", "like_feed", "favorite_feed", "post_comment_to_feed", "reply_comment_in_feed", "publish_content", "publish_with_video"} {
+	for _, op := range []string{"publish_content", "publish_with_video"} {
 		r := d.Prepare(t.Context(), social.Command{Op: op})
 		d.Release()
 		if r.Code != "permission" || r.Stage != "preflight" || r.Submission != "not_sent" {

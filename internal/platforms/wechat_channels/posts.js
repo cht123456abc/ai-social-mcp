@@ -1,11 +1,11 @@
-(origin, path, elements = false, handle = '', receiptOnly = false) => {
+(origin, path, handle) => {
   if (location.origin !== origin || location.pathname !== path) return null
   const visible = el => el.getClientRects().length && el.checkVisibility({visibilityProperty:true,opacityProperty:true})
   // A parent empty state can appear before the management frame loads.
   if (document.readyState !== 'complete') return null
   const frames = [...document.querySelectorAll('iframe')]
   const docs = [document, ...frames.map(f => f.contentDocument).filter(d => d?.location.origin === origin)]
-  const invalid = () => elements ? null : [null]
+  const invalid = () => [null]
   if (handle) {
     for (const d of docs) {
       for (const el of d.querySelectorAll('.finder-card.finder-info,.account-info,header')) {
@@ -39,7 +39,6 @@
   if (!rows.length && (!emptyState || d === document && visibleFrames.length ||
       [...root.querySelectorAll('div,p,span')].some(el =>
         visible(el) && /^(正在加载|加载中)[.。…]*$/.test(el.innerText.trim())))) return null
-  if (elements) return rows
   const statusRe = /处理中|正在处理|转码中|发表中|发布中|审核中|未通过|已下架|发表失败|草稿/
   return rows.map(row => {
     const statusText = [...row.querySelectorAll('.post-status,.post-time')].map(e => e.innerText || '').join('\n')
@@ -51,11 +50,6 @@
       e.innerText.trim()).filter(Boolean).map(t => t === '公开' ? '公开可见' : t === '私密' ? '仅自己可见' : t))
     if (scopes.size > 1) return null
     return {
-      metrics: receiptOnly ? undefined : Object.fromEntries([
-        ['播放', '.weui-icon-outlined-eyes-on'], ['喜欢', '.weui-icon-outlined-like'],
-        ['评论', '.weui-icon-outlined-comment'], ['分享', 'use[*|href="#icon-share"]'],
-        ['点赞', 'use[*|href="#icon-thumb"]']
-      ].map(([k, selector]) => [k, row.querySelector('.data-item ' + selector)?.closest('.data-item').querySelector('.count')?.innerText.trim()]).filter(([,v]) => v)),
       id: row.dataset.objectId || row.dataset.feedId || '',
       title: row.querySelector('.post-title')?.innerText.trim() || '',
       published: row.querySelector('.post-time .time-label,.time-label')?.innerText.trim() || '',

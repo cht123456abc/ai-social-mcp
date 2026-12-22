@@ -482,7 +482,7 @@ func receiptState(c social.Command, before, after []post) string {
 		if seen[row.ID] || !titleMatches(row.Title, c.Media.Title, c.Media.Content) {
 			continue
 		}
-		if browser.IsPendingStatus(row.Status) || row.Published == "" {
+		if pendingStatus(row.Status) || row.Published == "" {
 			return "pending"
 		}
 		if row.Status != "" {

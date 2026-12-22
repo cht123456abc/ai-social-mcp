@@ -114,23 +114,3 @@ func (s Site) Identify(ctx context.Context, p *rod.Page) social.Result {
 	}
 	return r
 }
-
-func NoArgs(struct{}) error { return nil }
-
-// ReadProfile returns the atomic owner observation already checked by the
-// service. It never reuses the session's last login status.
-func ReadProfile(_ context.Context, v social.View, _ struct{}) social.Result {
-	r := v.Identity
-	handle, _ := r.Data["handle"].(string)
-	if v.Account == "" || r.Account != v.Account || handle == "" || r.Data["logged_in"] != true {
-		return social.Fail("identity_unknown", "account", "本人资料缺少已核验的账号标识。")
-	}
-	if v.Legacy {
-		return r
-	}
-	data := map[string]any{"handle": handle}
-	if nickname, ok := r.Data["nickname"].(string); ok {
-		data["nickname"] = nickname
-	}
-	return social.DataResult(v.Account, data)
-}

@@ -24,13 +24,10 @@ const creatorHomeHTML = `<!doctype html><meta charset=utf-8><div class="user-inf
 // fulfills every document and XHR before DNS. An unreachable proxy and failed
 // host resolution keep Chrome offline independently of the interception layer.
 type creatorSite struct {
-	mu                   sync.Mutex
-	home, editor, search string
-	stats                map[string]map[string]json.RawMessage
-	replies              map[string]json.RawMessage
-	hits                 map[string]int
-	posts                []map[string]any
-	blocked              []string
+	mu           sync.Mutex
+	home, editor string
+	posts        []map[string]any
+	blocked      []string
 }
 
 func loadCreatorSite(t *testing.T) *creatorSite {
@@ -46,16 +43,8 @@ func loadCreatorSite(t *testing.T) *creatorSite {
 	if e != nil {
 		t.Fatal(e)
 	}
-	f := &creatorSite{home: string(home), editor: read("creator.html"), search: read("search.html"), replies: map[string]json.RawMessage{}, hits: map[string]int{}}
-	if err := json.Unmarshal([]byte(read("analytics.json")), &f.stats); err != nil {
-		t.Fatal(err)
-	}
-	for _, group := range f.stats {
-		for path, data := range group {
-			f.replies[path] = data
-		}
-	}
-	return f
+
+	return &creatorSite{home: string(home), editor: read("creator.html")}
 }
 func (f *creatorSite) serve(h *rod.Hijack) {
 	f.mu.Lock()
@@ -82,8 +71,6 @@ func (f *creatorSite) serve(h *rod.Hijack) {
 				doc += "<script>window.__INITIAL_STATE__.user.notes.value[0].unshift(..." + string(posts) + ")</script>"
 			}
 			html(doc)
-		case "/search_result":
-			html(f.search)
 		default:
 			reject()
 		}
@@ -91,24 +78,6 @@ func (f *creatorSite) serve(h *rod.Hijack) {
 	}
 	if u.Hostname() != "creator.xiaohongshu.com" {
 		reject()
-		return
-	}
-	if group, ok := f.stats[path]; ok {
-		if path == "/statistics/note-detail" && u.Query().Get("noteId") != "n1" {
-			reject()
-			return
-		}
-		var paths []string
-		for p := range group {
-			paths = append(paths, p)
-		}
-		encoded, _ := json.Marshal(paths)
-		html("<!doctype html><body>本地数据页<script>Promise.all(" + string(encoded) + ".map(p=>fetch(p).then(r=>r.json())))</script>")
-		return
-	}
-	if body, ok := f.replies[path]; ok {
-		f.hits[path]++
-		h.Response.SetHeader("Content-Type", "application/json").SetBody(`{"success":true,"data":` + string(body) + "}")
 		return
 	}
 	switch path {
@@ -257,34 +226,24 @@ func TestRodOfflineCreator(t *testing.T) {
 		if r.Code != "" || r.Source != "xhs-rod" || r.Action != c.Op {
 			t.Fatalf("%s state=%s code=%s stage=%s", c.Op, r.State, r.Code, r.Stage)
 		}
-		raw, _ := json.Marshal(r)
-		if strings.Contains(string(raw), "fixture-reference-only") {
-			t.Fatal("page reference escaped")
-		}
 		return r
 	}
-	t.Run("search_feeds", func(t *testing.T) {
-		r := invoke(t, social.Command{Op: "search_feeds", Keyword: "离线检索", Filters: social.Filters{NoteType: "视频"}})
-		if len(r.Items) != 1 || r.Items[0].ID != "search-video" || r.Items[0].Title != "离线检索视频" {
-			t.Fatal(r.Items)
-		}
-	})
 	t.Run("fresh_identity", func(t *testing.T) {
 		site.mu.Lock()
 		home := site.home
 		site.home = strings.ReplaceAll(home, fixtureAccount, "other-user")
 		site.mu.Unlock()
 		defer func() { site.mu.Lock(); site.home = home; site.mu.Unlock() }()
-		d.remember("n:", "previous", "fixture-reference-only")
-		c := social.Command{Scope: social.Scope{Platform: "xiaohongshu", Account: fixtureAccount}, Op: "get_creator_stats", Days: 7}
+
+		c := social.Command{Scope: social.Scope{Platform: "xiaohongshu", Account: fixtureAccount, Key: "wrong-account", Confirm: true}, Op: "publish_content", Options: social.Options{Images: []string{"fixture.png"}}, Media: social.Video{Title: "错号"}}
 		r := s.Invoke(ctx, c)
-		if r.Code != "account_mismatch" || r.Submission != "not_sent" || len(d.tokens) != 0 {
-			t.Fatalf("account change not handled: %s", r.Code)
+		if r.Code != "account_mismatch" || r.Submission != "not_sent" || d.owner != "other-user" || r.ID != "" {
+			t.Fatalf("account change not handled: %+v", r)
 		}
 		site.mu.Lock()
 		defer site.mu.Unlock()
-		if len(site.hits) != 0 {
-			t.Fatal("analytics opened for a different account")
+		if len(site.posts) != 0 {
+			t.Fatal("submission reached the editor for a different account")
 		}
 	})
 	t.Run("guest_after_login", func(t *testing.T) {
@@ -313,47 +272,12 @@ func TestRodOfflineCreator(t *testing.T) {
 			t.Fatal("delayed login was missed")
 		}
 	})
-	wantResponses, wantReceipts := 0, 0
-	t.Run("get_creator_stats", func(t *testing.T) {
-		wantResponses += 5
-		r := invoke(t, social.Command{Op: "get_creator_stats"})
-		if r.Data["days"] != 7 {
-			t.Fatal("expected default seven-day period", r.Data)
-		}
-		raw, _ := json.Marshal(r.Data)
-		var got struct {
-			Overview map[string]int
-			Sources  map[string]int
-			Notes    []struct {
-				ID string `json:"note_id"`
-			}
-			Fans map[string]int
-		}
-		if json.Unmarshal(raw, &got) != nil || got.Overview["曝光"] != 934 || got.Sources["搜索"] != 12 || len(got.Notes) != 1 || got.Notes[0].ID != "n1" || got.Fans["总粉丝数"] != 31 {
-			t.Fatal(string(raw))
-		}
-	})
-	t.Run("get_note_stats", func(t *testing.T) {
-		wantResponses += 3
-		r := invoke(t, social.Command{Op: "get_note_stats", Feed: "n1"})
-		raw, _ := json.Marshal(r.Data["stats"])
-		var got struct {
-			Core     map[string]float64
-			Audience struct {
-				Empty bool `json:"no_data"`
-			}
-		}
-		if json.Unmarshal(raw, &got) != nil || r.Data["note_id"] != "n1" || got.Core["曝光"] != -1 || got.Core["观看"] != 37 || !got.Audience.Empty {
-			t.Fatal(string(raw))
-		}
-	})
 	dir := filepath.Join(root, "media")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	for _, spec := range []struct{ op, kind, file string }{{"publish_content", "normal", "sample.png"}, {"publish_with_video", "video", "sample.mp4"}} {
 		t.Run(spec.op, func(t *testing.T) {
-			wantReceipts++
 			path := filepath.Join(dir, spec.file)
 			if err := os.WriteFile(path, []byte("offline-only:"+spec.kind), 0600); err != nil {
 				t.Fatal(err)
@@ -389,8 +313,7 @@ func TestRodOfflineCreator(t *testing.T) {
 	if len(site.blocked) > 0 {
 		t.Errorf("unexpected requests blocked: %v", site.blocked)
 	}
-	if len(site.hits) != wantResponses || len(site.posts) != wantReceipts {
-		t.Fatalf("incomplete browser coverage: %d responses and %d receipts", len(site.hits), len(site.posts))
+	if len(site.posts) != 2 {
+		t.Fatalf("simulated submits=%d, want 2", len(site.posts))
 	}
-	t.Logf("local stats responses=%d, local form receipts=%d", len(site.hits), len(site.posts))
 }

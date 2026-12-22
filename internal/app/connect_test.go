@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -117,13 +117,13 @@ func testConnectMCP(t *testing.T, full bool) {
 				Required   []string                                 `json:"required"`
 			}
 			rawSchema, _ := json.Marshal(tool.InputSchema)
-			if json.Unmarshal(rawSchema, &schema) != nil || len(schema.Properties) != 2 || schema.Properties["url"] == nil || schema.Properties["platform"] == nil || len(schema.Required) != 1 || schema.Required[0] != "platform" {
+			if json.Unmarshal(rawSchema, &schema) != nil || len(schema.Properties) != 3 || schema.Properties["url"] == nil || schema.Properties["platform"] == nil || len(schema.Required) != 1 || schema.Required[0] != "platform" {
 				t.Fatalf("unexpected connect input: %s", rawSchema)
 			}
 			if !strings.Contains(schema.Properties["platform"].Description, "小写") || !strings.Contains(schema.Properties["url"].Description, "官方 HTTPS 首页") {
 				t.Fatal(string(rawSchema))
 			}
-			for _, rule := range []string{"适配", "添加", "接入", "已登记只传 platform", "已知官网免搜索", "connected=true", "不验登"} {
+			for _, rule := range []string{"接入", "relogin"} {
 				if !strings.Contains(tool.Description, rule) {
 					t.Fatalf("missing %q in %s", rule, tool.Description)
 				}
@@ -146,12 +146,11 @@ func testConnectMCP(t *testing.T, full bool) {
 		t.Fatal("social_connect missing")
 	}
 	checkHint(false)
-	request := func(name, url, action string, relogin bool) social.Result {
+	request := func(name, url string, relogin bool) social.Result {
 		tool := "social_connect"
 		args := map[string]any{"platform": name}
-		if action != "" {
-			tool = "social_account"
-			args["action"], args["relogin"] = action, relogin
+		if relogin {
+			args["relogin"] = true
 		}
 		if url != "" {
 			args["url"] = url
@@ -189,11 +188,11 @@ func testConnectMCP(t *testing.T, full bool) {
 		}
 		return out
 	}
-	call := func(name, url string) social.Result { return request(name, url, "", false) }
+	call := func(name, url string) social.Result { return request(name, url, false) }
 	inspect := func(s *social.Service, name string) social.Result {
 		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: name}, Op: social.Inspect})
 	}
-	for _, p := range []string{"bilibili", "xhs", "demo:work", "../bad", "A"} {
+	for _, p := range []string{"douyin", "xhs", "demo:work", "../bad", "A"} {
 		if r := call(p, "https://test.example"); r.Code != "invalid_input" {
 			t.Fatal(r)
 		}
@@ -230,21 +229,21 @@ func testConnectMCP(t *testing.T, full bool) {
 	if r := call("demo", "https://different.example"); r.Code != "platform_conflict" || !strings.Contains(r.Advice, "停止并核对") {
 		t.Fatal(r)
 	}
-	if r := request("demo", "", "connect", false); r.State != "ok" || r.Data["reused"] != true {
+	if r := request("demo", "", false); r.State != "ok" || r.Data["reused"] != true {
 		t.Fatal(r)
 	}
-	for _, bad := range []social.Result{request("demo", "", "status", true), request("demo", "https://test.example", "connect", true), request("fresh", "", "connect", true)} {
+	for _, bad := range []social.Result{request("demo", "https://test.example", true), request("fresh", "", true)} {
 		if bad.Code != "invalid_input" {
 			t.Fatal(bad)
 		}
 	}
-	if r := request("demo", "", "connect", true); r.Code != "cancelled" || r.Data["connected"] != nil {
+	if r := request("demo", "", true); r.Code != "cancelled" || r.Data["connected"] != nil {
 		t.Fatal(r)
 	}
 	if r := call("demo", ""); r.State != "ok" || r.Data["reused"] != true {
 		t.Fatal(r)
 	}
-	if r := request("demo", "", "connect", true); r.State != "ok" || r.Data["reused"] != nil || calls.Load() != 5 {
+	if r := request("demo", "", true); r.State != "ok" || r.Data["reused"] != nil || calls.Load() != 5 {
 		t.Fatal(r)
 	}
 	if r := call("cancelled", "https://test.example"); r.Code != "cancelled" || inspect(s, "cancelled").Code == "" {
@@ -264,25 +263,27 @@ func testConnectMCP(t *testing.T, full bool) {
 func TestCandidateSessionTools(t *testing.T) {
 	root := t.TempDir()
 	var logins int
-	d := &connectFixture{browser.NewProfile("x", root, "unused"), func(_ context.Context, home string, reuse bool) social.Result {
-		if reuse || home != "https://x.com/" {
+	d := &connectFixture{browser.NewProfile("douyin", root, "unused"), func(_ context.Context, home string, reuse bool) social.Result {
+		if reuse || home != "https://creator.douyin.com/" {
 			t.Error("unexpected login destination")
 		}
 		logins++
 		return social.DataResult("", map[string]any{"connected": true})
 	}}
-	s, err := social.New(filepath.Join(root, "test.sqlite"), map[string]social.Session{"x:work": d})
+	s, err := social.New(filepath.Join(root, "test.sqlite"), map[string]social.Session{"douyin:work": d})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	if err := s.Install(platforms.Registry()); err != nil {
+	p := douyin.Platform()
+	p.Capabilities = nil
+	if err := s.Install([]social.Platform{p}); err != nil {
 		t.Fatal(err)
 	}
 	client := publicationClient(t, s, "5")
 	instructions := client.InitializeResult().Instructions
 	if strings.Contains(instructions, "未覆盖操作用 social_browser") || !strings.Contains(instructions, "只读查询") ||
-		!strings.Contains(instructions, "清未读") || !strings.Contains(instructions, "禁止用浏览器替代") {
+		!strings.Contains(instructions, "禁止用浏览器替代") {
 		t.Fatal(instructions)
 	}
 	call := func(tool string, args map[string]any) social.Result {
@@ -298,7 +299,7 @@ func TestCandidateSessionTools(t *testing.T) {
 		}
 		return out
 	}
-	const slot = "x:work"
+	const slot = "douyin:work"
 	for _, v := range []struct {
 		tool   string
 		fields map[string]any
@@ -318,58 +319,5 @@ func TestCandidateSessionTools(t *testing.T) {
 	}
 	if logins != 1 {
 		t.Fatal(logins)
-	}
-}
-
-type loginAdviceFixture struct {
-	*browser.ProfileSession
-	status social.Result
-}
-
-func (f *loginAdviceFixture) Prepare(context.Context, social.Command) social.Result {
-	f.Acquire(0)
-	return f.status
-}
-
-func TestLoginAdviceMatchesToolset(t *testing.T) {
-	const qr = "使用 social_account 的 qr 动作在当前会话扫码。"
-	const other = "使用 social_browser 打开登录页。"
-	loggedOut := social.DataResult("", map[string]any{"logged_in": false})
-	loggedOut.Advice = qr
-	for _, tc := range []struct {
-		mode, platform string
-		status         social.Result
-		want           string
-	}{
-		{"11", "bilibili", loggedOut, qr},
-		{"5", "bilibili", loggedOut, "social_inspect(session=\"qr\")"},
-		{"5", "bilibili", social.Fail("login_required", "account", qr), "social_inspect(session=\"qr\")"},
-		{"5", "x", social.Fail("login_required", "account", other), other},
-	} {
-		root := t.TempDir()
-		d := &loginAdviceFixture{browser.NewProfile(tc.platform, root, "unused"), tc.status}
-		s, err := social.New(filepath.Join(root, "test.sqlite"), map[string]social.Session{tc.platform: d})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { s.Close() })
-		if err := s.Install(platforms.Registry()); err != nil {
-			t.Fatal(err)
-		}
-		client := publicationClient(t, s, tc.mode)
-		args := map[string]any{"platform": tc.platform}
-		if tc.mode == "5" {
-			args["live"] = true
-		}
-		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "social_inspect", Arguments: args})
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, _ := json.Marshal(res.StructuredContent)
-		var out social.Result
-		if json.Unmarshal(raw, &out) != nil || out.Code != tc.status.Code || !strings.Contains(out.Advice, tc.want) ||
-			tc.mode == "5" && strings.Contains(out.Advice, "social_account") {
-			t.Errorf("%s %s: %s", tc.mode, tc.platform, raw)
-		}
 	}
 }

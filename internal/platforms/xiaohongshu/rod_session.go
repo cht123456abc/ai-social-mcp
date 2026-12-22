@@ -25,7 +25,6 @@ type rodSession struct {
 	profile   string
 	owner     string
 	writes    bool
-	tokens    map[string]string
 	uploadDir string
 	uploads   []string
 }
@@ -33,9 +32,7 @@ type rodSession struct {
 func newRodSession(root, chrome string, writes bool) *rodSession {
 	s := browser.New(root, legacyconfig.XHSProfile, chrome)
 	s.PlatformName = "xiaohongshu"
-	d := &rodSession{Session: s, tokens: map[string]string{}, writes: writes}
-	d.OnStop = func() { clear(d.tokens) }
-	return d
+	return &rodSession{Session: s, writes: writes}
 }
 
 func (d *rodSession) SetProfile(alias string) {
@@ -54,8 +51,6 @@ func browserFailure(e error) social.Result {
 		return social.Fail("verification", "account", "需用户完成平台验证。")
 	case errors.Is(e, errLoginRequired):
 		return social.Fail("login_required", "account", "需用户重新登录。")
-	case errors.Is(e, errStatsPermRequired), errors.Is(e, errStatsPermPending):
-		return social.Fail("permission", "account", "请由用户核对创作者权限。")
 	case errors.Is(e, context.Canceled), errors.Is(e, context.DeadlineExceeded):
 		return social.Fail("timeout", "read", "核对页面状态。")
 	default:
@@ -91,10 +86,7 @@ func (d *rodSession) Prepare(ctx context.Context, c social.Command) social.Resul
 		id = me.UserID
 		name = strings.TrimSpace(me.Nickname)
 	}
-	if d.owner != id {
-		clear(d.tokens)
-		d.owner = id
-	}
+	d.owner = id
 	data := map[string]any{"logged_in": ok, "writes_enabled": d.writes}
 	if d.profile != "" {
 		data["profile"] = d.profile
@@ -103,15 +95,8 @@ func (d *rodSession) Prepare(ctx context.Context, c social.Command) social.Resul
 		data["nickname"] = name
 	}
 	r := social.DataResult(id, data)
-	if c.Op == social.Inspect {
-
-		return r
-	}
 	if c.Anonymous() || c.Account != id {
 		return r
-	}
-	if c.Feed != "" && c.Op != "get_note_stats" && c.Op != "delete_post" && d.tokens["n:"+c.Feed] == "" {
-		return social.Fail("reference_required", "preflight", "先在本会话通过首页、主页、搜索或通知获取该笔记。")
 	}
 	if c.Op == "publish_content" || c.Op == "publish_with_video" {
 		for _, path := range append(slices.Clone(c.Images), c.Media.Video) {
@@ -127,45 +112,6 @@ func (d *rodSession) Prepare(ctx context.Context, c social.Command) social.Resul
 }
 
 func (d *rodSession) asset(path string) bool { return media.Valid(d.Root, path) }
-
-func (d *rodSession) remember(kind, id, token string) {
-	if id == "" || token == "" {
-		return
-	}
-	if len(d.tokens) >= 512 {
-		clear(d.tokens)
-	}
-	d.tokens[kind+id] = token
-}
-
-func (d *rodSession) feeds(feeds []feed) social.Result {
-	return feedResult(d.owner, feeds, d.remember)
-}
-
-func feedResult(owner string, feeds []feed, remember func(string, string, string)) social.Result {
-	r := social.DataResult(owner, nil)
-	for _, f := range feeds {
-		if len(r.Items) >= 5 {
-			break
-		}
-		if f.ID == "" {
-			continue
-		}
-		if remember != nil {
-			remember("n:", f.ID, f.XsecToken)
-		}
-		r.Items = append(r.Items, social.Item{ID: f.ID, Title: shorten(f.NoteCard.DisplayTitle, 80)})
-	}
-	return r
-}
-
-func shorten(s string, n int) string {
-	r := []rune(s)
-	if len(r) > n {
-		return string(r[:n]) + "…"
-	}
-	return s
-}
 
 func (d *rodSession) Publish(ctx context.Context, c social.Command) social.Result {
 	if !d.writes || !c.Confirm || c.Account == "" || c.Account != d.owner {
@@ -183,7 +129,7 @@ func (d *rodSession) Publish(ctx context.Context, c social.Command) social.Resul
 	if check.Code != "" {
 		return social.Fail(check.Code, "publish_preflight", check.Advice)
 	}
-	badge, err := creatorIdentity(page, prior.Basic.RedID)
+	badge, err := creatorIdentity(page, prior.ProfileRedID)
 	if err != nil {
 		return social.Fail("identity_unknown", "publish_preflight", "未核实创作者首页的小红书账号。")
 	}
@@ -203,7 +149,7 @@ func (d *rodSession) Publish(ctx context.Context, c social.Command) social.Resul
 	if err != nil {
 		return social.Fail("page_changed", "publish_preflight", "未能核实创作账号、素材或发布表单，请核对页面。")
 	}
-	if current, err := creatorIdentity(page, prior.Basic.RedID); err != nil || current != badge {
+	if current, err := creatorIdentity(page, prior.ProfileRedID); err != nil || current != badge {
 		return social.Fail("account_mismatch", "publish_preflight", "提交前创作者身份变化。")
 	}
 	if err := c.Submit(ctx, func() error {
@@ -220,10 +166,9 @@ func (d *rodSession) Publish(ctx context.Context, c social.Command) social.Resul
 		return social.Uncertain("")
 	}
 	after, check := publishProfile(ctx, page, c.Account)
-	if check.Code != "" || after.Basic.RedID != prior.Basic.RedID || newPostID(prior.Notes, after.Notes, c) != id {
+	if check.Code != "" || after.ProfileRedID != prior.ProfileRedID || newPostID(prior.Notes, after.Notes, c) != id {
 		return social.Uncertain("")
 	}
-	d.feeds(after.Notes)
 	return social.Receipt(c, id, "verified")
 }
 

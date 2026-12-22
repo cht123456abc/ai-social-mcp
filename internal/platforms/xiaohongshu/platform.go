@@ -14,27 +14,8 @@ const home = "https://www.xiaohongshu.com/"
 
 func Platform() social.Platform {
 	return social.Platform{Name: "xiaohongshu", Home: home, Open: New, Identify: identify, Capabilities: []social.Capability{
-		social.Read("account.profile", "本人昵称与粉丝显示值。指定 tab 时附当前页最多五条笔记。", social.Self, validateProfile, profile).LegacyRead("get_my_profile"),
-		social.Read("post.list", "当前账号的首页推荐，最多五条。", social.Self, validateList, list).LegacyRead("list_feeds"),
-		social.Read("post.search", "全站笔记关键词和筛选条件，最多五条。", social.Self, validateSearch, search).LegacyRead("search_feeds"),
-		social.Read("post.detail", "使用当前会话的笔记引用读取详情。", social.Self, validateDetail, readDetail).LegacyRead("get_feed_detail"),
-		social.Read("post.stats", "本人单条笔记的创作数据。", social.Self, validateStats, postStats).LegacyRead("get_note_stats"),
-		social.Read("account.stats", "本人创作数据，7 或 30 天。", social.Self, validateDays, accountStats).LegacyRead("get_creator_stats"),
-		social.Read("notification.unread", "本人未读总数和分类计数，不进入通知页。", social.Self, func(struct{}) error { return nil }, unreadCount).LegacyRead("get_unread_count"),
 		social.Publication("发布本人图文或视频，保留可见范围、原创与 AI 声明。", validatePost, normalizePost).EquivalentPosts(equivalentPosts),
 	}}
-}
-
-type profileInput struct {
-	Tab string `json:"tab,omitempty" jsonschema:"note、fav 或 liked"`
-}
-
-func validateProfile(in profileInput) error {
-	switch in.Tab {
-	case "", "note", "fav", "liked":
-		return nil
-	}
-	return errors.New("invalid tab")
 }
 
 func identify(ctx context.Context, page *rod.Page) social.Result {
@@ -50,14 +31,6 @@ func identify(ctx context.Context, page *rod.Page) social.Result {
 		return social.Fail("identity_unknown", "account", "未取得稳定登录 ID。")
 	}
 	return social.DataResult(me.UserID, nil)
-}
-
-func (d *rodSession) BindReferences(id string) (func(string, string, string), func(string, string) string) {
-	if d.owner != id {
-		clear(d.tokens)
-		d.owner = id
-	}
-	return d.remember, func(kind, key string) string { return d.tokens[kind+key] }
 }
 
 type post struct {

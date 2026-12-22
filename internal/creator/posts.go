@@ -3,7 +3,6 @@ package creator
 import (
 	"context"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
@@ -13,37 +12,25 @@ import (
 
 type post struct {
 	ID, Title, Published, Visibility, Status string
-	Metrics                                  map[string]string
 }
 
-func (d Site) resolveListPath(handle string) string {
-	if !strings.Contains(d.List, "{handle}") {
-		return d.List
+func pendingStatus(status string) bool {
+	switch status {
+	case "处理中", "正在处理", "转码中", "发表中", "发布中":
+		return true
+	default:
+		return false
 	}
-	handle = strings.TrimPrefix(strings.TrimSpace(handle), "@")
-	if handle == "" {
-		return ""
-	}
-	return strings.ReplaceAll(d.List, "{handle}", handle)
 }
 
 func (d *Session) list(ctx context.Context, account string) ([]post, social.Result) {
-	return d.Site.rows(ctx, social.View{Page: d.Page, Account: account, Identity: d.status}, true)
-}
-
-func (d Site) rows(ctx context.Context, v social.View, receiptOnly bool) ([]post, social.Result) {
-	handle, _ := v.Identity.Data["handle"].(string)
-	account := v.Account
-	if handle == "" || v.Identity.Account != account {
+	handle := d.Handle()
+	if handle == "" || d.status.Account != account {
 		return nil, social.Fail("identity_unknown", "account", "缺少本人标识。")
 	}
-	listPath := d.resolveListPath(handle)
-	if listPath == "" {
-		return nil, social.Fail("identity_unknown", "account", "未读取到账号句柄，无法定位作品页。")
-	}
-	p := v.Page.Context(ctx).Timeout(18 * time.Second)
+	p := d.Page.Context(ctx).Timeout(18 * time.Second)
 	defer p.CancelTimeout()
-	if p.Navigate(d.Origin+listPath) != nil {
+	if p.Navigate(d.Origin+d.List) != nil {
 		return nil, social.PageError()
 	}
 	for p.GetContext().Err() == nil {
@@ -53,7 +40,7 @@ func (d Site) rows(ctx context.Context, v social.View, receiptOnly bool) ([]post
 		case browser.RouteLogin:
 			return nil, social.Fail("login_required", "account", "登录已失效，请重新登录。")
 		}
-		value, err := p.Eval(d.Read, d.Origin, listPath, false, handle, receiptOnly)
+		value, err := p.Eval(d.Read, d.Origin, d.List, handle)
 		var rows []post
 		if err != nil || value.Value.Unmarshal(&rows) != nil || rows == nil {
 			time.Sleep(350 * time.Millisecond)
@@ -62,7 +49,7 @@ func (d Site) rows(ctx context.Context, v social.View, receiptOnly bool) ([]post
 		seen := map[string]bool{}
 		for i := range rows {
 			r := &rows[i]
-			if r.Title == "" || (r.ID == "" && r.Published == "" && !browser.IsPendingStatus(r.Status)) {
+			if r.Title == "" || (r.ID == "" && r.Published == "" && !pendingStatus(r.Status)) {
 				return nil, social.PageError()
 			}
 			if r.ID == "" {
@@ -83,7 +70,7 @@ func (d Site) rows(ctx context.Context, v social.View, receiptOnly bool) ([]post
 				r.Visibility = "公开可见"
 			}
 		}
-		if current := d.Identify(ctx, v.Page); current.Code != "" {
+		if current := d.Identify(ctx, d.Page); current.Code != "" {
 			return nil, current
 		} else if current.Account != account {
 			return nil, social.Fail("account_mismatch", "account", "重新核对账号。")
@@ -91,89 +78,6 @@ func (d Site) rows(ctx context.Context, v social.View, receiptOnly bool) ([]post
 		return rows, social.Success()
 	}
 	return nil, social.PageError()
-}
-
-func (d Site) findPost(ctx context.Context, v social.View, feed string) (post, social.Result) {
-	rows, r := d.rows(ctx, v, false)
-	if r.Code != "" {
-		return post{}, r
-	}
-	for _, row := range rows {
-		if row.ID == feed {
-			return row, r
-		}
-	}
-	return post{}, social.Fail("not_found", "read", "当前作品页没有这条记录。")
-}
-
-func (d Site) PostStats(ctx context.Context, v social.View, in StatsInput) social.Result {
-	row, r := d.findPost(ctx, v, in.Note)
-	if r.Code != "" {
-		return r
-	}
-	if len(row.Metrics) == 0 {
-		return social.PageError()
-	}
-	return social.DataResult(v.Account, map[string]any{"metrics": row.Metrics})
-}
-
-func (d Site) PostDetail(ctx context.Context, v social.View, in DetailInput) social.Result {
-	row, r := d.findPost(ctx, v, in.Feed)
-	if r.Code != "" {
-		return r
-	}
-	if in.Brief && !v.Legacy {
-		return social.DataResult(v.Account, map[string]any{"title": row.Title})
-	}
-	data := map[string]any{"title": row.Title, "published": row.Published}
-	if row.Visibility != "" {
-		data["visibility"] = row.Visibility
-	}
-	if row.Status != "" {
-		data["status"] = row.Status
-	}
-	return social.DataResult(v.Account, data)
-}
-
-func (d Site) ListPosts(ctx context.Context, v social.View, in ListInput) social.Result {
-	return d.posts(ctx, v, in.Limit, "")
-}
-
-func (d Site) SearchPosts(ctx context.Context, v social.View, in SearchInput) social.Result {
-	return d.posts(ctx, v, 5, strings.ToLower(in.Keyword))
-}
-
-func (d Site) posts(ctx context.Context, v social.View, limit int, keyword string) social.Result {
-	rows, r := d.rows(ctx, v, false)
-	if r.Code != "" {
-		return r
-	}
-	if limit == 0 {
-		limit = 5
-	}
-	r.Account = v.Account
-	for _, row := range rows {
-		if keyword != "" && !strings.Contains(strings.ToLower(row.Title), keyword) {
-			continue
-		}
-		if len(r.Items) == limit {
-			break
-		}
-		r.Items = append(r.Items, social.Item{ID: row.ID, Title: strings.TrimSpace(row.Title)})
-	}
-	r.Data = map[string]any{"count": len(r.Items)}
-	if keyword != "" {
-		r.Data["scope"] = "own_page"
-	}
-	return r
-}
-
-func (d *Session) DeletePost(ctx context.Context, c social.Command) social.Result {
-	listPath := d.Site.resolveListPath(d.Handle())
-	if listPath == "" {
-		return social.Fail("identity_unknown", "account", "未读取到账号句柄，无法定位作品页。")
-	}
-	return browser.DeletePost(d.Page.Context(ctx), c, d.Origin, listPath, d.Read)
 }
 
 // Review only reads the original file and the authenticated management list.

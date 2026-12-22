@@ -212,6 +212,16 @@ func (s *Service) Discover(slot, action string) Result {
 	if action == "" {
 		r := Success()
 		r.Platform = slot
+		home := p.Home
+		if home == "" {
+			err := s.store.QueryRow("SELECT home FROM connected_platforms WHERE platform=? AND ready=1", slot).Scan(&home)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return dbFailure()
+			}
+		}
+		if home != "" {
+			r.Data = map[string]any{"home": home}
+		}
 		if p.Name == "" && !s.platformKnown(slot) {
 			return Unsupported()
 		}

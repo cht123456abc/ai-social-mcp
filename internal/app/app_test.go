@@ -18,28 +18,8 @@ func mapEnv(values map[string]string) func(string) string {
 
 func checkWriteGate(t *testing.T, d social.Session, platform string, wantWrites bool) {
 	t.Helper()
-	if social.LegacyOperations(d)["delete_post"] == nil {
-		if _, ok := d.(social.Publisher); ok {
-			t.Fatalf("%s unexpectedly supports publish_with_video without delete_post", platform)
-		}
-		return
-	}
-	cmd := social.Command{
-		Scope: social.Scope{Platform: platform, Account: "test_acc", Confirm: true, Key: "k"},
-		Op:    "delete_post",
-		Feed:  "1",
-		Patch: &social.Edit{Title: "t"},
-	}
-	r := d.(social.Preparer).Prepare(t.Context(), cmd)
-	d.Release()
-	if !wantWrites {
-		if r.Code != "permission" || r.Stage != "preflight" || r.Submission != "not_sent" {
-			t.Fatalf("%s expected read-only permission denial, got %+v", platform, r)
-		}
-		return
-	}
-	if r.Code != "browser_unavailable" {
-		t.Fatalf("%s expected writes enabled (failing only on browser_unavailable), got %+v", platform, r)
+	if d.(interface{ WritesEnabled() bool }).WritesEnabled() != wantWrites {
+		t.Fatal(platform, wantWrites)
 	}
 }
 
@@ -63,10 +43,6 @@ func TestLoadSessionsModesAndWrites(t *testing.T) {
 			d := drivers[platform]
 			if d == nil || d.Source() != wantSource {
 				t.Fatalf("%s: got driver=%v", platform, d)
-			}
-			meta, _ := legacyconfig.LookupPlatform(platform)
-			if (social.LegacyOperations(d)["delete_post"] != nil) != meta.HasWrites {
-				t.Fatalf("%s: Supports(delete_post)=%v != meta.HasWrites=%v", platform, (social.LegacyOperations(d)["delete_post"] != nil), meta.HasWrites)
 			}
 			checkWriteGate(t, d, platform, false)
 		}

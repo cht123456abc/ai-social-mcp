@@ -1,11 +1,10 @@
-// Command platform-probe standardizes two-stage platform onboarding and read-only verification:
-//   - probe:  Stage-1 CDP exploration and PII-sanitized DOM/API clue extraction
-//   - verify: Stage-2 built-in driver read-only smoke verification (plus Stage-1 guard checks)
+// Command platform-probe samples redacted page structure and checks the MCP surface.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -42,8 +41,8 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `Usage:
-  go run ./cmd/platform-probe probe  -platform <slug> -home <url> [-list <url>] [-upload <url>] [-api <urls>] [-cookie <name>] [-headed] [-builtin]
-  go run ./cmd/platform-probe verify -platform <slug> [-bin ./bin/ai-social-mcp] [-extra <slug>] [-version <ver>]`)
+  go run ./cmd/platform-probe probe  -platform <platform[:profile]> [-bin ./bin/ai-social-mcp] [-home <same-origin-url>]
+  go run ./cmd/platform-probe verify -platform <platform[:profile]> [-bin ./bin/ai-social-mcp] [-version <ver>]`)
 }
 
 func filteredEnv(overrides ...string) []string {
@@ -67,20 +66,49 @@ func connectMCP(ctx context.Context, bin string, env []string) (*mcp.ClientSessi
 	return client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 }
 
-func callTool(ctx context.Context, sess *mcp.ClientSession, name string, args map[string]any) (map[string]any, time.Duration, error) {
-	t0 := time.Now()
-	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
-	dur := time.Since(t0).Round(10 * time.Millisecond)
+type inspectResult struct {
+	State        string
+	Code         string
+	Account      string
+	Capabilities []string
+	Data         map[string]any
+}
+
+func (r inspectResult) check(operation string) error {
+	if r.State != "ok" || r.Code != "" {
+		if r.Code == "" {
+			return fmt.Errorf("%s failed", operation)
+		}
+		return fmt.Errorf("%s failed (%s)", operation, r.Code)
+	}
+	return nil
+}
+
+func inspect(ctx context.Context, sess *mcp.ClientSession, args map[string]any) (inspectResult, error) {
+	var out inspectResult
+	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "social_inspect", Arguments: args})
 	if err != nil {
-		return nil, dur, fmt.Errorf("%s: %w", name, err)
+		return out, errors.New("social_inspect call failed")
 	}
 	b, err := json.Marshal(res.StructuredContent)
-	if err != nil {
-		return nil, dur, fmt.Errorf("%s marshal: %w", name, err)
+	if err != nil || json.Unmarshal(b, &out) != nil {
+		return out, errors.New("invalid social_inspect response")
 	}
-	var out map[string]any
-	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, dur, fmt.Errorf("%s unmarshal: %w", name, err)
+	if res.IsError && out.Code == "" {
+		return out, errors.New("social_inspect returned an unspecified error")
 	}
-	return out, dur, nil
+	return out, nil
+}
+
+func releaseSession(sess *mcp.ClientSession, platform string, result *error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	released, err := inspect(ctx, sess, map[string]any{"platform": platform, "session": "release"})
+	if err == nil {
+		err = released.check("release session")
+	}
+	if err == nil && released.Data["released"] != true {
+		err = errors.New("session release was not confirmed")
+	}
+	*result = errors.Join(*result, err)
 }

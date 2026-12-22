@@ -14,8 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// All uploads and clicks are simulated. The service, registry, both MCP wire
-// formats, SQLite transactions and submit grants are real.
+// All uploads and clicks are simulated. The service, registry, MCP, SQLite transactions and submit grants are real.
 type publicationFixture struct {
 	*fixtureDriver
 	clicks atomic.Int32
@@ -103,18 +102,18 @@ func publicationClient(t *testing.T, s *social.Service, mode string) *mcp.Client
 	return cs
 }
 
-func TestPublicationCrossToolRace(t *testing.T) {
+func TestPublicationConcurrentReplay(t *testing.T) {
 	for _, slot := range []string{"douyin:work", "xiaohongshu"} {
 		t.Run(slot, func(t *testing.T) {
 			f := &publicationFixture{fixtureDriver: newFixture()}
 			s := publicationService(t, filepath.Join(t.TempDir(), "tasks.sqlite"), slot, f)
 			t.Cleanup(func() { s.Close() })
-			old, five := publicationClient(t, s, "11"), publicationClient(t, s, "5")
+			client := publicationClient(t, s, "5")
 			var group sync.WaitGroup
 			results := make(chan social.Result, 8)
 			for i := range cap(results) {
 				group.Go(func() {
-					client, tool := old, "social_publish"
+					tool := "social_run"
 					fields := map[string]any{"title": "demo", "visibility": "仅自己可见", "content": "test"}
 					if slot == "xiaohongshu" {
 						fields["images"] = []string{"fixture://cover.png"}
@@ -124,15 +123,8 @@ func TestPublicationCrossToolRace(t *testing.T) {
 						fields["video"] = sampleVideo
 					}
 					args := map[string]any{"platform": slot, "account": fixtureAccount, "confirm": true, "key": string(rune('a' + i))}
-					if i%2 == 0 {
-						client, tool = five, "social_run"
-						args["action"] = "post.publish"
-						args["args"] = fields
-					} else {
-						for k, v := range fields {
-							args[k] = v
-						}
-					}
+					args["action"] = "post.publish"
+					args["args"] = fields
 					res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
 					if err != nil {
 						t.Error(err)
@@ -144,7 +136,7 @@ func TestPublicationCrossToolRace(t *testing.T) {
 						t.Error(err)
 						return
 					}
-					if res.IsError || r.Submission != "verified" || r.ID == "" || r.Platform != slot || r.Account != fixtureAccount || i%2 == 0 && r.Action != "post.publish" {
+					if res.IsError || r.Submission != "verified" || r.ID == "" || r.Platform != slot || r.Account != fixtureAccount || r.Action != "post.publish" {
 						t.Errorf("%s: %+v", tool, r)
 					}
 					results <- r
@@ -191,7 +183,9 @@ func TestPublicationBoundary(t *testing.T) {
 			f.mode = ""
 			s = publicationService(t, path, "xiaohongshu", f)
 			defer s.Close()
-			old := s.Publish(t.Context(), social.PublishRequest{Confirm: true, VideoInput: social.Video{Platform: "xiaohongshu", Account: fixtureAccount, Key: "another", Title: "demo", Video: "fixture://renamed.mp4"}})
+			in.Key = "another"
+			in.Args["video"] = "fixture://renamed.mp4"
+			old := s.Run(t.Context(), in)
 			if mode == "preflight" {
 				if r.Submission != "not_sent" || r.ID != "" || old.Submission != "verified" || old.Reused || f.clicks.Load() != 1 {
 					t.Fatal(r, old)

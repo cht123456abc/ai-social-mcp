@@ -337,17 +337,13 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	var submitCount atomic.Int32
 	var pubTime string
 	var transcodeReadsRemaining int
-	var brokenRow bool
 	var conflict string
-	var oldDeleted bool
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		mu.Lock()
 		curBody, curTime := submittedBody, pubTime
-		broken := brokenRow
 		mismatch := conflict
-		deletedOld := oldDeleted
 		rem := transcodeReadsRemaining
 		if r.URL.Path == "/list-frame" && curBody != "" && rem > 0 {
 			transcodeReadsRemaining--
@@ -372,7 +368,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 			if mismatch == "frame" {
 				fmt.Fprint(w, `<div class="account-info">视频号ID：other</div>`)
 			}
-			if broken {
+			if mismatch == "broken" {
 				fmt.Fprint(w, `<div class="post-feed-item"><div class="post-title">坏结构行</div></div>`)
 				return
 			}
@@ -386,33 +382,8 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 					items = append(items, fmt.Sprintf(`<div class="post-feed-item" style="padding:16px"><div class="post-title">%s</div><div class="post-time"><span class="time-label">%s</span></div></div>`, html.EscapeString(collapsed), curTime))
 				}
 			}
-			if !deletedOld {
-				items = append(items, `<div class="post-feed-item" style="padding:16px"><div class="post-title">旧作品</div><div class="post-time"><span class="time-label">2026年12月17日 10:00</span></div><div class="opr"><div class="opr-item-wrap"><div class="opr-item" onclick="openDel()">删除</div></div></div></div>`)
-			}
-			if len(items) == 0 {
-				fmt.Fprint(w, `<div>暂无作品</div>`)
-				return
-			}
-			fmt.Fprintf(w, `<style>.post-feed-item .opr{opacity:0}.post-feed-item:hover .opr{opacity:1}</style>%s
-			<script>
-			function openDel(){
-				const d=document.createElement('dialog')
-				d.innerHTML='确认删除作品？<button onclick="doDel()">确认删除</button>'
-				document.body.appendChild(d)
-				d.showModal()
-			}
-			function doDel(){
-				fetch('/wx-del-old',{method:'POST'}).then(()=>{
-					document.querySelector('dialog')?.close()
-					document.body.innerHTML='<div>暂无作品</div>'
-				})
-			}
-			</script>`, strings.Join(items, ""))
-		case "/wx-del-old":
-			mu.Lock()
-			oldDeleted = true
-			mu.Unlock()
-			w.WriteHeader(200)
+			items = append(items, `<div class="post-feed-item"><div class="post-title">旧作品</div><div class="post-time"><span class="time-label">2026年12月17日 10:00</span></div></div>`)
+			fmt.Fprint(w, strings.Join(items, ""))
 		case site.Upload:
 			fmt.Fprint(w, `<iframe src="/edit-frame" style="width:900px;height:600px;border:0"></iframe>`)
 		case "/edit-frame":
@@ -476,44 +447,8 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 		t.Fatalf("expected verified after transcoding polls, got %+v", pub)
 	}
 
-	// 2. While another post is actively in "处理中" transcoding state:
-	// list_feeds, get_feed_detail, and deleting sibling post all succeed without page_changed!
+	// A transcode that outlasts receipt polling stays unknown until read-only review.
 	mu.Lock()
-	transcodeReadsRemaining = 99
-	mu.Unlock()
-
-	lst := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "wechat_channels", Account: ins.Account}, Op: "list_feeds"})
-	if lst.Code != "" || len(lst.Items) != 2 || !strings.HasPrefix(lst.Items[0].ID, "pending_") {
-		t.Fatalf("expected transcoding row with pending_ ID, got %+v", lst)
-	}
-	det := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "wechat_channels", Account: ins.Account}, Op: "get_feed_detail", Feed: lst.Items[0].ID})
-	if det.Code != "" || det.Data["status"] != "处理中" {
-		t.Fatalf("expected status=处理中 on pending detail, got %+v", det)
-	}
-	// Deleting the already-published sibling post succeeds even while the new post is transcoding.
-	delOld := s.Invoke(ctx, social.Command{
-		Scope: social.Scope{Platform: "wechat_channels", Account: ins.Account, Confirm: true, Key: "wx-del-old"},
-		Op:    "delete_post",
-		Feed:  lst.Items[1].ID,
-		Patch: &social.Edit{Title: "旧作品"},
-	})
-	if delOld.Submission != "verified" {
-		t.Fatalf("expected sibling delete to succeed during transcoding, got %+v", delOld)
-	}
-
-	// 3. Genuine broken page (missing both .time-label and processing status) still reports page_changed.
-	mu.Lock()
-	brokenRow = true
-	mu.Unlock()
-	brokenRes := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "wechat_channels", Account: ins.Account}, Op: "list_feeds"})
-	if brokenRes.Code != "page_changed" {
-		t.Fatalf("expected genuine broken row to return page_changed, got %+v", brokenRes)
-	}
-
-	// 4. If transcoding exceeds the receipt window, publish returns unknown/verify_first,
-	// and once transcoding finishes, social_task(verify=...) verifies the collapsed multiline post.
-	mu.Lock()
-	brokenRow = false
 	transcodeReadsRemaining = 0
 	submittedBody = ""
 	mu.Unlock()
@@ -553,15 +488,12 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 			Published:  curPubTime,
 		},
 	}
-	for _, wrong := range []string{"outer", "frame", "ambiguous"} {
+	for _, wrong := range []string{"outer", "frame", "ambiguous", "broken"} {
 		mu.Lock()
 		conflict = wrong
 		mu.Unlock()
 		if r := s.CheckTask(ctx, q); r.Submission != "unknown" || r.Receipt != "" {
 			t.Fatal("false receipt", wrong, r)
-		}
-		if r := s.Run(ctx, social.RunArgs{Scope: social.Scope{Platform: "wechat_channels", Action: "post.own.list", Account: ins.Account}}); r.Code == "" || len(r.Items) > 0 {
-			t.Fatal("wrong list", wrong, r)
 		}
 	}
 	mu.Lock()

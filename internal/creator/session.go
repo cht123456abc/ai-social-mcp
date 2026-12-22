@@ -17,7 +17,6 @@ type Site struct {
 	ProfileSelector, HandlePattern, NameSelector, QRSelector, QRText string
 	QRSwitchSelector, UploadEntryButton, LoginAdvice                 string
 	Identity, Read, Editor, Button, EditPath, Verification           string
-	Notice                                                           string
 	Private                                                          bool
 	Frame                                                            bool
 }
@@ -142,13 +141,7 @@ func (d *Session) Handle() string {
 }
 
 func unsupportedArgs(c social.Command) bool {
-	if c.User != "" || c.Tab != "" || (c.Days != 0 && c.Op != "get_creator_stats") || c.Filters != (social.Filters{}) {
-		return true
-	}
-	if c.Feed != "" && c.Op != "get_feed_detail" && c.Op != "get_note_stats" && c.Op != "delete_post" {
-		return true
-	}
-	return c.Op == "get_feed_detail" && c.Limit != 0
+	return c.User != "" || c.Tab != "" || c.Days != 0 || c.Filters != (social.Filters{}) || c.Feed != "" || c.Limit != 0
 }
 
 func (d *Session) Prepare(ctx context.Context, c social.Command) social.Result {
@@ -157,7 +150,7 @@ func (d *Session) Prepare(ctx context.Context, c social.Command) social.Result {
 		if !d.writes {
 			return social.Fail("permission", "preflight", "未开启本平台写入。")
 		}
-		if c.Op != "delete_post" && !validVideo(c, d.Private) {
+		if !validVideo(c, d.Private) {
 			return social.Unsupported()
 		}
 	}

@@ -39,29 +39,6 @@ var BuiltinPlatforms = []PlatformMeta{
 		AllowedDomains: []string{"channels.weixin.qq.com", "weixin.qq.com", "qq.com"},
 		HasWrites:      true,
 	},
-	{
-		Name:           "bilibili",
-		EnvPrefix:      "AI_SOCIAL_BILIBILI",
-		Source:         "bilibili-rod",
-		VerifyHome:     "https://member.bilibili.com/platform/home",
-		AllowedDomains: []string{"bilibili.com", "biligame.com", "hdslb.com"},
-		HasWrites:      false,
-	},
-	{
-		Name:           "x",
-		EnvPrefix:      "AI_SOCIAL_X",
-		Source:         "x-rod",
-		VerifyHome:     "https://x.com/home",
-		AllowedDomains: []string{"x.com", "twitter.com", "twimg.com", "t.co"},
-		HasWrites:      false,
-	},
-	{
-		Name:           "youtube",
-		EnvPrefix:      "AI_SOCIAL_YOUTUBE",
-		Source:         "youtube-rod",
-		VerifyHome:     "https://studio.youtube.com/",
-		AllowedDomains: []string{"youtube.com", "accounts.google.com"},
-	},
 }
 
 // Platforms lists the built-in platform identifiers derived from BuiltinPlatforms.

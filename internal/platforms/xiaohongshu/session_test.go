@@ -1,10 +1,8 @@
 package xiaohongshu
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
@@ -48,44 +46,6 @@ func TestRodRestrictions(t *testing.T) {
 	}
 	if d.asset(shortcut) || d.asset(file) {
 		t.Fatal("allowed outside root")
-	}
-}
-
-func TestCompactFeedDetailTypes(t *testing.T) {
-	raw := `{
-		"noteId":"n1","title":"视频","desc":"正文","type":"video",
-		"user":{"userId":"u1","nickName":"作者","avatar":"https://example.invalid/avatar.png"},
-		"imageList":[{"urlDefault":"https://example.invalid/a.jpg","urlPre":"https://example.invalid/a_pre.jpg","width":800,"height":600}],
-		"video":{
-			"capa":{"duration":15},
-			"media":{"video":{"duration":15000},"stream":{
-				"h264":[
-					{"masterUrl":"https://example.invalid/low.mp4","format":"mp4","width":720,"height":1280,"vmaf":88.5,"psnr":40.1,"backupUrls":["https://b1"]},
-					{"masterUrl":"https://example.invalid/best.mp4","format":"mp4","width":1080,"height":1920,"defaultStream":1,"ssim":0.99}
-				]
-			}},
-			"mediaV2":"{\"video\":{\"subtitles\":{\"zh\":[{\"url\":\"https://example.invalid/zh.vtt\",\"language\":\"zh\",\"format\":1}]}}}"
-		}
-	}`
-	var d feedDetail
-	if err := json.Unmarshal([]byte(raw), &d); err != nil {
-		t.Fatal(err)
-	}
-	if d.User.Nickname != "作者" || len(d.ImageList) != 1 || d.ImageList[0].URL != "https://example.invalid/a.jpg" {
-		t.Fatalf("unexpected decoded user/images: %+v", d)
-	}
-	if d.Video == nil || d.Video.URL != "https://example.invalid/best.mp4" || d.Video.Duration != 15 || len(d.Video.Subtitles["zh"]) != 1 {
-		t.Fatalf("unexpected decoded video: %+v", d.Video)
-	}
-	out, err := json.Marshal(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(out)
-	for _, noise := range []string{"vmaf", "psnr", "ssim", "backupUrls", "avatar", "urlPre", "nickName"} {
-		if strings.Contains(s, noise) {
-			t.Fatalf("compact detail leaked %q: %s", noise, s)
-		}
 	}
 }
 
