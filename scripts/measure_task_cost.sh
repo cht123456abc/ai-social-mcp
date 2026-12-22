@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproduce the stage 5 test over the baseline and working tree.
+# Compare v2.17.0 five-tool publishing to the current working tree.
 # Usage: scripts/measure_task_cost.sh [rounds, minimum 3]
 set -euo pipefail
 
@@ -12,10 +12,11 @@ fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-mkdir "$scratch/baseline"
+scratch=$(cd "$scratch" && pwd -P)
+mkdir -p "$scratch/baseline" "$scratch/fixture/media"
 
 cd "$root"
-base=$(git rev-parse 59ee35a)
+base=$(git rev-parse 'v2.17.0^{commit}')
 candidate=$(git rev-parse HEAD)
 dirty=false
 if [ -n "$(git status --porcelain)" ]; then
@@ -23,32 +24,61 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 git archive "$base" | tar -x -C "$scratch/baseline"
 
-# Reuse the identical stdio fixture against the frozen code. Only the candidate
-# registry installation and submit-grant hook depend on newly introduced APIs.
-sed -e 's/social\.Session/social.Driver/g' -e '/\/\/ cost: candidate only$/d' \
-    -e '/\/\/ cost: candidate submit$/s/c\.Submit(ctx, commit)/commit()/' \
-    internal/app/cost_test.go > "$scratch/baseline/internal/app/cost_test.go"
+# Keep the stdio workload identical. These test-only files replace the
+# historical cost test, which measured reads and an eleven-tool baseline.
+rm -f "$scratch/baseline/internal/app/cost_test.go"
+cp internal/app/cost_test.go internal/app/cost_fixture_test.go internal/app/offline_chrome_test.go "$scratch/baseline/internal/app/"
 (
     cd "$scratch/baseline"
     go test -c -trimpath -o "$scratch/baseline.test" ./internal/app
+    go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$scratch/baseline-mcp" .
 )
 go test -c -trimpath -o "$scratch/candidate.test" ./internal/app
+go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$scratch/candidate-mcp" .
+
+# Generate valid local media without retaining or transmitting any assets.
+ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i color=c=blue:s=32x32 \
+    -frames:v 1 -threads 1 "$scratch/fixture/media/image.png"
+ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i color=c=blue:s=32x32:r=25 \
+    -t 1 -c:v libx264 -pix_fmt yuv420p -threads 1 "$scratch/fixture/media/video.mp4"
+
+task_failed=0
 AI_SOCIAL_COST_BASELINE="$scratch/baseline.test" \
+AI_SOCIAL_COST_FIXTURE="$scratch/fixture" \
 AI_SOCIAL_COST_OUTPUT="$scratch/measurements.json" \
 AI_SOCIAL_COST_RUNS="$rounds" \
-    "$scratch/candidate.test" -test.run '^TestCostTaskComparison$' >&2
+    "$scratch/candidate.test" -test.run '^TestPublishCostMatrix$' >&2 || task_failed=$?
 
-python3 - "$scratch/measurements.json" "$base" "$candidate" "$dirty" <<'PY'
+resource_failed=0
+python3 scripts/measure_mcp.py "$scratch/baseline-mcp" --tools 5 --runs "$rounds" \
+    > "$scratch/baseline-resource.json" || resource_failed=$?
+python3 scripts/measure_mcp.py "$scratch/candidate-mcp" --tools 5 --runs "$rounds" \
+    > "$scratch/candidate-resource.json" || resource_failed=$?
+
+python3 - "$scratch" "$base" "$candidate" "$dirty" <<'PY'
 import collections
 import json
 import os
+from pathlib import Path
 import statistics
 import sys
 
-with open(sys.argv[1]) as f:
-    report = json.load(f)
+scratch = Path(sys.argv[1])
+report = json.loads((scratch / "measurements.json").read_text())
+report["resources"] = {}
+for filename, mode in (("baseline", "v2.17.0"), ("candidate", "candidate")):
+    resources = json.loads((scratch / f"{filename}-resource.json").read_text())
+    del resources["binary"]
+    runs = resources["runs"]
+    successful = [run for run in runs if "error" not in run]
+    for metric in ("startup_ms", "idle_rss_bytes", "idle_cpu_percent"):
+        if successful:
+            resources["summary"].setdefault("max", {})[metric] = max(run[metric] for run in successful)
+    resources["summary"]["first"] = runs[0]
+    report["resources"][mode] = resources
 report["baseline_revision"], report["candidate_head"] = sys.argv[2:4]
 report["candidate_working_tree_has_changes"] = sys.argv[4] == "true"
+report["tokenizer"] = None
 encoding = None
 if os.getenv("AI_SOCIAL_COST_TOKENIZER") == "o200k_base":
     import tiktoken
@@ -78,6 +108,9 @@ for (task, phase, mode), samples in grouped.items():
     report["summary"].append(dict(
         task=task, phase=phase, mode=mode,
         successes=len(successes), failures=len(samples) - len(successes),
+        failure_rate=(len(samples) - len(successes)) / len(samples),
+        first={k: samples[0][k] for k in metrics},
+        max_successful={k: max(s[k] for s in successes) for k in metrics} if successes else {},
         step_errors=sum(bool(step.get("error")) for s in samples for step in (s["steps"] or [])),
         median_successful={k: statistics.median(s[k] for s in successes) for k in metrics} if successes else {},
         median_all={k: statistics.median(s[k] for s in samples) for k in metrics},
@@ -90,3 +123,5 @@ for (task, phase, mode), samples in grouped.items():
     ))
 print(json.dumps(report, indent=2, ensure_ascii=False))
 PY
+
+exit "$((task_failed || resource_failed))"

@@ -7,284 +7,44 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms" // cost: candidate only
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/xiaohongshu"
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
-	"github.com/go-rod/rod"
-	"github.com/go-rod/rod/lib/launcher"
-	"github.com/go-rod/rod/lib/proto"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
-	costReadAccount  = "cost-read"
-	costWriteAccount = "cost-write"
-	costNickname     = "离线账号"
-	costVisibility   = "仅自己可见"
-	costVideo        = "fixture://cost.mp4"
-	costReceipt      = "offline-post"
-	costHost         = "www.xiaohongshu.com"
+	costAccount = "offline-account"
+	costReceipt = "offline-post"
+	costContent = "离线文字"
 )
 
-// Only the platform side of publication/review is simulated. Both versions use
-// their own MCP handlers, validation, task reservations, and review persistence.
-type costPublicationFixture struct {
-	observations map[string]string
-	submissions  atomic.Int32
+type costWorkload struct {
+	name, platform, asset, visibility string
+	review                            bool
 }
 
-func (*costPublicationFixture) Source() string { return "douyin-rod" }
-func (*costPublicationFixture) Close()         {}
-func (*costPublicationFixture) Release()       {}
-func (*costPublicationFixture) Supports(op string) bool {
-	return op == "publish_with_video"
-}
-func (*costPublicationFixture) Prepare(_ context.Context, c social.Command) social.Result {
-	if c.Platform != "douyin" || !c.Confirm || c.Account != costWriteAccount || c.Media.Video != costVideo ||
-		c.Visibility != costVisibility || len(c.Images) != 0 || c.Original || c.AI {
-		return social.Fail("fixture_scope", "preflight", "Fixture requires a private video from the known account.")
-	}
-	return social.DataResult(costWriteAccount, nil)
-}
-func (*costPublicationFixture) Fingerprint(_ context.Context, c *social.Command) error {
-	c.Media.Video = social.Digest("offline-video")
-	return nil
-}
-func (f *costPublicationFixture) submit(c social.Command) social.Result {
-	f.submissions.Add(1)
-	f.observations[c.Media.Title] = costReceipt
-	if strings.HasPrefix(c.Media.Title, "未知回执") {
-		return social.Uncertain("")
-	}
-	return social.Receipt(c, costReceipt, "verified")
-}
-func (f *costPublicationFixture) Perform(_ context.Context, c social.Command) social.Result {
-	return f.submit(c)
-}
-func (f *costPublicationFixture) Publish(ctx context.Context, c social.Command) social.Result {
-	var res social.Result
-	commit := func() error {
-		res = f.submit(c)
-		return nil
-	}
-	if err := c.Submit(ctx, commit); err != nil { // cost: candidate submit
-		return social.Uncertain("")
-	}
-	return res
-}
-func (f *costPublicationFixture) Review(_ context.Context, _ string, q social.PublicationReview) string {
-	if q.Video != costVideo || q.Visibility != costVisibility || q.Content != "离线文字" {
-		return ""
-	}
-	return f.observations[q.Title]
+var costWorkloads = []costWorkload{
+	{name: "xhs_image", platform: "xiaohongshu", asset: "image.png", visibility: "仅自己可见"},
+	{name: "xhs_video", platform: "xiaohongshu", asset: "video.mp4", visibility: "仅自己可见"},
+	{name: "wechat_video", platform: "wechat_channels", asset: "video.mp4", visibility: "公开可见"},
+	{name: "douyin_video", platform: "douyin", asset: "video.mp4", visibility: "仅自己可见"},
+	{name: "douyin_review", platform: "douyin", asset: "video.mp4", visibility: "仅自己可见", review: true},
+	{name: "wechat_review", platform: "wechat_channels", asset: "video.mp4", visibility: "公开可见", review: true},
 }
 
-type costSeed struct {
-	ID     string                   `json:"id"`
-	Verify social.PublicationReview `json:"verify"`
-}
-
-func costPublication(title, key string) social.Command {
-	return social.Command{
-		Op:      "publish_with_video",
-		Scope:   social.Scope{Platform: "douyin", Account: costWriteAccount, Confirm: true, Key: key},
-		Media:   social.Video{Platform: "douyin", Account: costWriteAccount, Key: key, Video: costVideo, Title: title, Content: "离线文字"},
-		Options: social.Options{Visibility: costVisibility},
-	}
-}
-
-// TestCostFixtureMCP is a subprocess entry point. Its stdout is reserved for MCP.
-func TestCostFixtureMCP(t *testing.T) {
-	if os.Getenv("AI_SOCIAL_COST_CHILD") != "1" {
-		t.Skip("started by TestCostTaskComparison")
-	}
-	if err := runCostFixtureMCP(t.Context()); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	os.Exit(0)
-}
-
-func runCostFixtureMCP(ctx context.Context) error {
-	root := os.Getenv("AI_SOCIAL_DATA_DIR")
-	task := os.Getenv("AI_SOCIAL_COST_TASK")
-	site := &costPublicationFixture{observations: map[string]string{}}
-	drivers := map[string]social.Session{"douyin": site}
-	if task == "profile" || task == "list" {
-		endpoint := os.Getenv("AI_SOCIAL_COST_CDP")
-		parsed, err := url.Parse(endpoint)
-		if err != nil || parsed.Scheme != "ws" || parsed.Hostname() != "127.0.0.1" {
-			return fmt.Errorf("invalid isolated fixture Chrome endpoint: %q", endpoint)
-		}
-		driver := xiaohongshu.New(root, filepath.Join(root, "deny-browser-fallback"), false)
-		attachExternalCDP(driver, endpoint)
-		drivers["xiaohongshu"] = driver
-	}
-	s, err := social.New(filepath.Join(root, "tasks.sqlite"), drivers)
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-	err = s.Install(platforms.Registry()) // cost: candidate only
-	if err != nil {
-		return err
-	}
-	policy := social.DefaultRiskPolicy()
-	// Real published operations are paced. Skip only the write delay for the
-	// simulated publisher, including the two unmeasured older ledger entries.
-	policy.WriteMin, policy.WriteJitter = 0, 0
-	s.SetRiskGuard(social.NewRiskGuard(policy))
-	if task == "unknown" {
-		seeds := make([]costSeed, 0, 2)
-		for i := 0; i < 2; i++ {
-			title := fmt.Sprintf("未知回执 %d", i)
-			res := s.Invoke(ctx, costPublication(title, strconv.Itoa(i)))
-			published, ok := res.Data["started_at"].(string)
-			if res.Submission != "unknown" || res.ID == "" || !ok {
-				return fmt.Errorf("cannot seed unknown task: %+v", res)
-			}
-			seeds = append(seeds, costSeed{ID: res.ID, Verify: social.PublicationReview{
-				Title: title, Content: "离线文字", Video: costVideo, Visibility: costVisibility, Published: published,
-			}})
-		}
-		raw, err := json.Marshal(seeds)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(root, "seeds.json"), raw, 0600); err != nil {
-			return err
-		}
-	}
-	if err := server(s).Run(ctx, &mcp.StdioTransport{}); err != nil {
-		return err
-	}
-	if task == "unknown" && site.submissions.Load() != 2 {
-		return fmt.Errorf("unknown-task review submitted a new publication")
-	}
-	return nil
-}
-
-// Chrome cannot reach the network. Only these two fixture documents can be
-// fulfilled, via CDP, while the production XHS driver sees its normal origin.
-func costDocument(event *proto.FetchRequestPaused) string {
-	u, err := url.Parse(event.Request.URL)
-	if err != nil || u.Scheme != "https" || u.Host != costHost ||
-		event.Request.Method != "GET" || event.ResourceType != proto.NetworkResourceTypeDocument {
-		return ""
-	}
-	const head = `<!doctype html><meta charset=utf-8>
-		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">`
-	const user = `userId:"` + costReadAccount + `",nickname:"` + costNickname + `"`
-	const owner = `userId:"` + costReadAccount + `"`
-	const login = `userInfo:{value:{` + user + `}}`
-	switch u.Path {
-	case "/explore":
-		return head + `<div id="app" class="main-container"><ul><li class="user side-bar-component">
-			<a class="link-wrapper" href="/user/profile/` + costReadAccount + `"><span class="channel">我</span></a></li></ul></div>
-			<script>window.__INITIAL_STATE__={user:{` + login + `},
-			feed:{feeds:{value:Array.from({length:5}, (_,i)=>({
-				id:"feed-"+i,modelType:"note",xsecToken:"sample-token-"+i,noteCard:{displayTitle:"作品 "+i,type:"normal",user:{` + owner + `}}}))}}}
-			</script>`
-	case "/user/profile/" + costReadAccount:
-		return head + `<div id="app"></div><script>
-			window.__INITIAL_STATE__={user:{` + login + `,
-			userPageData:{value:{basicInfo:{` + user + `},interactions:[{type:"fans",name:"粉丝",count:"42"}]}},
-			notes:{value:[[{id:"own-note",modelType:"note",xsecToken:"fixture-note-token",noteCard:{displayTitle:"本人笔记",type:"normal",user:{` + owner + `}}}]]},
-			activeTab:{value:{query:"note",index:0}},notesLoading:{value:false}}}
-			</script>`
-	default:
-		return ""
-	}
-}
-
-func startCostChrome(t *testing.T) string {
-	t.Helper()
-	chrome := os.Getenv("AI_SOCIAL_CHROME")
-	if chrome == "" {
-		var ok bool
-		chrome, ok = launcher.LookPath()
-		if !ok {
-			t.Fatal("Chrome is required for the offline read measurements")
-		}
-	}
-	root := t.TempDir()
-	var log bytes.Buffer
-	l := launcher.New().Context(t.Context()).Bin(chrome).HeadlessNew(true).Leakless(false).
-		UserDataDir(filepath.Join(root, "profile")).
-		Set("remote-debugging-address", "127.0.0.1").Set("remote-debugging-port", "0").
-		Set("disable-extensions").Set("disable-component-update").Set("disable-quic").
-		Set("host-resolver-rules", "MAP * ~NOTFOUND").
-		Set("proxy-server", "http://127.0.0.1:1").Set("proxy-bypass-list", "<-loopback>").
-		Env("HOME="+root, "TMPDIR="+root, "PATH=/usr/bin:/bin").Logger(&log)
-	endpoint, err := l.Launch()
-	if err != nil {
-		t.Fatalf("launch offline Chrome: %v\n%s", err, log.String())
-	}
-	b := rod.New().Context(t.Context()).ControlURL(endpoint).NoDefaultDevice()
-	if err := b.Connect(); err != nil {
-		l.Kill()
-		l.Cleanup()
-		t.Fatalf("connect offline Chrome: %v", err)
-	}
-	done := make(chan struct{})
-	waitEvents := b.EachEvent(
-		func(e *proto.TargetAttachedToTarget) {
-			enable := proto.FetchEnable{}
-			if _, err := b.Call(t.Context(), string(e.SessionID), enable.ProtoReq(), enable); err != nil {
-				t.Errorf("enable interception: %v", err)
-				return
-			}
-			resume := proto.RuntimeRunIfWaitingForDebugger{}
-			if _, err := b.Call(t.Context(), string(e.SessionID), resume.ProtoReq(), resume); err != nil {
-				t.Errorf("resume fixture tab: %v", err)
-			}
-		},
-		func(e *proto.FetchRequestPaused, session proto.TargetSessionID) {
-			var response proto.Request = proto.FetchFailRequest{
-				RequestID: e.RequestID, ErrorReason: proto.NetworkErrorReasonBlockedByClient,
-			}
-			if doc := costDocument(e); doc != "" {
-				response = proto.FetchFulfillRequest{
-					RequestID: e.RequestID, ResponseCode: 200, Body: []byte(doc),
-					ResponseHeaders: []*proto.FetchHeaderEntry{
-						{Name: "Content-Type", Value: "text/html; charset=utf-8"},
-						{Name: "Cache-Control", Value: "no-store"},
-					},
-				}
-			}
-			if _, err := b.Call(t.Context(), string(session), response.ProtoReq(), response); err != nil {
-				t.Errorf("intercept fixture request: %v", err)
-			}
-		},
-	)
-	go func() {
-		defer close(done)
-		waitEvents()
-	}()
-	t.Cleanup(func() {
-		if err := b.Context(context.Background()).Timeout(2 * time.Second).Close(); err != nil {
-			l.Kill()
-		}
-		<-done
-		l.Cleanup()
-	})
-	if err := (proto.TargetSetAutoAttach{AutoAttach: true, WaitForDebuggerOnStart: true, Flatten: true,
-		Filter: proto.TargetTargetFilter{{Type: "page"}, {Exclude: true}}}).Call(b); err != nil {
-		t.Fatalf("attach to offline tabs: %v", err)
-	}
-	return endpoint
+type costResult struct {
+	ID                                                        string `json:"task_id"`
+	Platform, Account, Submission, Next, Code, Stage, Receipt string
+	Reused                                                    bool
+	Capabilities                                              []string
+	Data                                                      map[string]any
 }
 
 type costRPC struct {
@@ -301,18 +61,19 @@ type costRPC struct {
 }
 
 type costSample struct {
-	Mode     string    `json:"mode"`
-	Task     string    `json:"task"`
-	Phase    string    `json:"phase"`
-	Round    int       `json:"round"`
-	Version  string    `json:"version,omitempty"`
-	Tools    []string  `json:"tools,omitempty"`
-	Calls    int       `json:"calls"`
-	Sent     int       `json:"request_bytes"`
-	Received int       `json:"response_bytes"`
-	Millis   float64   `json:"elapsed_ms"`
-	Failure  string    `json:"failure,omitempty"`
-	Steps    []costRPC `json:"steps"`
+	Mode        string    `json:"mode"`
+	Task        string    `json:"task"`
+	Phase       string    `json:"phase"`
+	Round       int       `json:"round"`
+	Version     string    `json:"version,omitempty"`
+	Tools       []string  `json:"tools,omitempty"`
+	Calls       int       `json:"calls"`
+	Sent        int       `json:"request_bytes"`
+	Received    int       `json:"response_bytes"`
+	Millis      float64   `json:"elapsed_ms"`
+	Failure     string    `json:"failure,omitempty"`
+	Steps       []costRPC `json:"steps"`
+	Submissions *int      `json:"cumulative_submissions,omitempty"`
 }
 
 type costConnection struct {
@@ -404,7 +165,7 @@ func (c *costConnection) exchange(method string, params any, into any, step *cos
 	}
 }
 
-func (c *costConnection) discover(s *costSample, toolCount int) error {
+func (c *costConnection) discover(s *costSample) error {
 	var init mcp.InitializeResult
 	err := c.request(s, "initialize", &mcp.InitializeParams{
 		ProtocolVersion: "2025-06-18",
@@ -439,16 +200,17 @@ func (c *costConnection) discover(s *costSample, toolCount int) error {
 		}
 		seen[cursor] = true
 	}
-	if len(s.Tools) != toolCount {
-		return fmt.Errorf("got %d tools, expected %d", len(s.Tools), toolCount)
+	slices.Sort(s.Tools)
+	if !slices.Equal(s.Tools, []string{"social_browser", "social_connect", "social_inspect", "social_run", "social_task"}) {
+		return fmt.Errorf("unexpected tools: %v", s.Tools)
 	}
 	return nil
 }
 
-func (c *costConnection) call(s *costSample, tool string, args map[string]any) (social.Result, error) {
+func (c *costConnection) call(s *costSample, tool string, args map[string]any) (costResult, error) {
 	var envelope struct {
-		IsError bool          `json:"isError"`
-		Result  social.Result `json:"structuredContent"`
+		IsError bool       `json:"isError"`
+		Result  costResult `json:"structuredContent"`
 	}
 	err := c.request(s, "tools/call", mcp.CallToolParams{Name: tool, Arguments: args}, &envelope)
 	r := envelope.Result
@@ -463,137 +225,98 @@ func (c *costConnection) call(s *costSample, tool string, args map[string]any) (
 	return r, err
 }
 
-func (c *costConnection) run(s *costSample, five bool, seed costSeed) error {
-	fresh := s.Phase == "first"
-	platform, action, tool := "xiaohongshu", "", ""
-	fields := map[string]any{}
-	extras := map[string]any{}
-	switch s.Task {
-	case "profile":
-		tool, action = "social_account", "account.profile"
-		fields["tab"] = "note"
-		extras["action"], extras["account"] = "me", costReadAccount
-	case "list":
-		tool, action = "social_posts", "post.list"
-		fields["limit"] = 5
-		extras["action"], extras["account"] = "list", costReadAccount
-	case "publish":
-		tool, action, platform = "social_publish", "post.publish", "douyin"
-		cmd := costPublication("离线发布 "+s.Phase, "cost-"+s.Phase)
-		fields = map[string]any{"title": cmd.Media.Title, "content": cmd.Media.Content, "video": cmd.Media.Video, "visibility": cmd.Visibility}
-		extras = map[string]any{"account": cmd.Account, "confirm": cmd.Confirm, "key": cmd.Key}
-	case "unknown":
-		// The lookup is expected to return verify_first; count the response
-		// and its MCP error flag, and evaluate the later read-only verification.
-		old, err := c.call(s, "social_task", map[string]any{"task_id": seed.ID})
-		if old.Submission != "unknown" || old.Next != "verify_first" || old.Code != "verify_first" || old.ID != seed.ID {
-			return fmt.Errorf("expected frozen unknown task, got %s/%s: %v", old.Submission, old.Code, err)
-		}
-		got, err := c.call(s, "social_task", map[string]any{"task_id": seed.ID, "verify": seed.Verify})
-		if err != nil {
-			return err
-		}
-		if got.Submission != "verified" || got.ID != seed.ID || got.Receipt != costReceipt {
-			return fmt.Errorf("read-only verification did not resolve the original task")
-		}
-		return nil
-	default:
-		return fmt.Errorf("unknown workload %q", s.Task)
-	}
-
-	args := map[string]any{"platform": platform}
-	maps.Copy(args, extras)
-	if five {
-		if fresh {
-			if s.Task != "profile" { // tools/list already names account.profile
-				listed, err := c.call(s, "social_inspect", map[string]any{"platform": platform})
-				if err != nil {
-					return err
-				}
-				if !slices.Contains(listed.Capabilities, action) {
-					return fmt.Errorf("%s is absent from %s capability discovery", action, platform)
-				}
-			}
-			contract, err := c.call(s, "social_inspect", map[string]any{"platform": platform, "action": action})
-			if err != nil {
-				return err
-			}
-			schema, _ := contract.Data["args"].(map[string]any)
-			props, _ := schema["properties"].(map[string]any)
-			for k := range fields {
-				if _, ok := props[k]; !ok {
-					return fmt.Errorf("%s discovery omitted input %s", action, k)
-				}
-			}
-		}
-		args["action"], args["args"] = action, fields
-		tool = "social_run"
+func (w costWorkload) inputs(root, phase string) map[string]any {
+	asset := filepath.Join(root, "media", w.asset)
+	fields := map[string]any{"title": "离线发布 " + phase, "content": costContent, "visibility": w.visibility}
+	if w.asset == "image.png" {
+		fields["images"] = []string{asset}
 	} else {
-		maps.Copy(args, fields)
+		fields["video"] = asset
 	}
-	res, err := c.call(s, tool, args)
+	return fields
+}
+
+func (c *costConnection) inspect(s *costSample, w costWorkload, fields map[string]any) error {
+	listed, err := c.call(s, "social_inspect", map[string]any{"platform": w.platform})
 	if err != nil {
 		return err
 	}
-	return checkCostResult(s.Task, res)
-}
-
-func checkCostResult(task string, r social.Result) error {
-	switch task {
-	case "profile":
-		name, fans := r.Data["nickname"], r.Data["followers"]
-		if profile, ok := r.Data["profile"].(map[string]any); ok {
-			name = profile["nickname"]
-			if interactions, ok := r.Data["interactions"].([]any); ok {
-				for _, entry := range interactions {
-					metric, _ := entry.(map[string]any)
-					if metric["type"] == "fans" {
-						fans = metric["count"]
-					}
-				}
-			}
-		}
-		if r.State == "ok" && r.Account == costReadAccount && name == costNickname && fmt.Sprint(fans) == "42" &&
-			len(r.Items) == 1 && r.Items[0].ID == "own-note" && r.Items[0].Title == "本人笔记" {
-			return nil
-		}
-	case "list":
-		if r.State == "ok" && len(r.Items) == 5 {
-			for i, item := range r.Items {
-				if item.ID != "feed-"+strconv.Itoa(i) || item.Title != "作品 "+strconv.Itoa(i) {
-					return fmt.Errorf("list item %d differs from fixture: %+v", i, item)
-				}
-			}
-			return nil
-		}
-	case "publish":
-		if r.Submission == "verified" && r.Receipt == costReceipt && r.ID != "" && r.Account == costWriteAccount && !r.Reused {
-			return nil
+	if !slices.Contains(listed.Capabilities, "post.publish") {
+		return fmt.Errorf("post.publish is absent from %s discovery", w.platform)
+	}
+	contract, err := c.call(s, "social_inspect", map[string]any{"platform": w.platform, "action": "post.publish"})
+	if err != nil {
+		return err
+	}
+	schema, _ := contract.Data["args"].(map[string]any)
+	props, _ := schema["properties"].(map[string]any)
+	for k := range fields {
+		if _, ok := props[k]; !ok {
+			return fmt.Errorf("post.publish discovery omitted input %s", k)
 		}
 	}
-	return fmt.Errorf("result differs from intended %s scope: %+v", task, r)
+	return nil
+}
+
+func (c *costConnection) publish(s *costSample, w costWorkload, fields map[string]any, key string) (costResult, error) {
+	return c.call(s, "social_run", map[string]any{
+		"platform": w.platform, "action": "post.publish", "account": costAccount, "confirm": true,
+		"key": key, "args": fields,
+	})
+}
+
+func (c *costConnection) run(s *costSample, w costWorkload, fields map[string]any) (string, error) {
+	res, err := c.publish(s, w, fields, s.Phase)
+	if res.ID == "" || res.Platform != w.platform || res.Reused {
+		return "", fmt.Errorf("expected fresh %s task: %+v (%v)", s.Phase, res, err)
+	}
+	if !w.review {
+		if err != nil || res.Submission != "verified" || res.Receipt != costReceipt || res.Account != costAccount {
+			return "", fmt.Errorf("expected verified publication: %+v (%v)", res, err)
+		}
+		return res.ID, nil
+	}
+	if res.Submission != "unknown" || res.Next != "verify_first" || res.Code != "verify_first" || res.Receipt != "" {
+		return "", fmt.Errorf("expected unknown publication: %+v (%v)", res, err)
+	}
+	old, err := c.call(s, "social_task", map[string]any{"task_id": res.ID})
+	if old.Submission != "unknown" || old.Next != "verify_first" || old.Code != "verify_first" || old.ID != res.ID {
+		return "", fmt.Errorf("expected frozen unknown task: %+v (%v)", old, err)
+	}
+	got, err := c.call(s, "social_task", map[string]any{"task_id": res.ID, "verify": map[string]any{
+		"title": fields["title"], "content": fields["content"], "video": fields["video"],
+		"visibility": fields["visibility"], "published": old.Data["started_at"],
+	}})
+	if err != nil || got.Submission != "verified" || got.ID != res.ID || got.Receipt != costReceipt {
+		return "", fmt.Errorf("review did not verify the original task: %+v (%v)", got, err)
+	}
+	return res.ID, nil
 }
 
 type costMode struct {
 	name, exe string
-	tools     int
 }
 
-func runCostPair(t *testing.T, mode costMode, task string, round int, endpoint string) []costSample {
+func runCostPair(t *testing.T, mode costMode, w costWorkload, round int, root string) []costSample {
 	t.Helper()
-	first := costSample{Mode: mode.name, Task: task, Phase: "first", Round: round}
-	known := costSample{Mode: mode.name, Task: task, Phase: "known", Round: round}
-	root := t.TempDir()
-	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Second)
+	makeSample := func(phase string) costSample {
+		return costSample{Mode: mode.name, Task: w.name, Phase: phase, Round: round}
+	}
+	first, known, replay := makeSample("first"), makeSample("known"), makeSample("replay")
+	// Each process uses an empty ledger and identical media paths. Preserve the
+	// media while removing the prior process's ledger and counters.
+	for _, path := range []string{"tasks.sqlite", "tasks.sqlite-wal", "tasks.sqlite-shm", "submissions"} {
+		if err := os.Remove(filepath.Join(root, path)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, mode.exe, "-test.run=^TestCostFixtureMCP$")
 	cmd.Dir = root
 	cmd.Env = []string{
-		"AI_SOCIAL_COST_CHILD=1", "AI_SOCIAL_DATA_DIR=" + root, "AI_SOCIAL_COST_TASK=" + task,
-		"AI_SOCIAL_COST_CDP=" + endpoint, "AI_SOCIAL_FULL_TEXT=0", "AI_SOCIAL_TZ=UTC",
-	}
-	if mode.tools == 5 {
-		cmd.Env = append(cmd.Env, "AI_SOCIAL_TOOLS=5")
+		"AI_SOCIAL_COST_CHILD=1", "AI_SOCIAL_DATA_DIR=" + root, "AI_SOCIAL_COST_WORKLOAD=" + w.name,
+		"AI_SOCIAL_FULL_TEXT=0", "AI_SOCIAL_TZ=UTC", "AI_SOCIAL_TOOLS=5",
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -610,48 +333,61 @@ func runCostPair(t *testing.T, mode costMode, task string, round int, endpoint s
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	var seeds [2]costSeed
-	if err := c.discover(&first, mode.tools); err != nil {
-		first.Failure = err.Error()
-		known.Failure = "MCP discovery failed before either workload"
+	firstFields, knownFields := w.inputs(root, "first"), w.inputs(root, "known")
+	firstID, firstErr := func() (string, error) {
+		if err := c.discover(&first); err != nil {
+			return "", err
+		}
+		if mode.name == "v2.17.0" && first.Version != "2.17.0" {
+			return "", fmt.Errorf("expected baseline 2.17.0, got %s", first.Version)
+		}
+		if err := c.inspect(&first, w, firstFields); err != nil {
+			return "", err
+		}
+		return c.run(&first, w, firstFields)
+	}()
+	first.Millis = float64(time.Since(start)) / float64(time.Millisecond)
+	known.Version, replay.Version = first.Version, first.Version
+	if firstErr != nil {
+		first.Failure = firstErr.Error()
+		known.Failure, replay.Failure = "blocked by first phase", "blocked by first phase"
 	} else {
-		known.Version = first.Version
-		if task == "unknown" {
-			raw, err := os.ReadFile(filepath.Join(root, "seeds.json"))
-			if err == nil {
-				err = json.Unmarshal(raw, &seeds)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := c.run(&first, mode.tools == 5, seeds[0]); err != nil {
-			first.Failure = err.Error()
-		}
-		first.Millis = float64(time.Since(start)) / float64(time.Millisecond)
 		start = time.Now()
-		if err := c.run(&known, mode.tools == 5, seeds[1]); err != nil {
-			known.Failure = err.Error()
-		}
+		knownID, knownErr := c.run(&known, w, knownFields)
 		known.Millis = float64(time.Since(start)) / float64(time.Millisecond)
-	}
-	if first.Millis == 0 {
-		first.Millis = float64(time.Since(start)) / float64(time.Millisecond)
+		switch {
+		case knownErr != nil:
+			known.Failure = knownErr.Error()
+		case knownID == firstID:
+			known.Failure = "distinct intents returned the same task ID"
+		}
+		if known.Failure != "" {
+			replay.Failure = "blocked by known phase"
+		} else {
+			start = time.Now()
+			r, err := c.publish(&replay, w, knownFields, "known")
+			replay.Millis = float64(time.Since(start)) / float64(time.Millisecond)
+			if r.ID != knownID || !r.Reused || (!w.review && (err != nil || r.Submission != "verified" || r.Receipt != costReceipt)) ||
+				(w.review && r.Submission != "unknown" && (r.Submission != "verified" || r.Receipt != costReceipt)) {
+				replay.Failure = fmt.Sprintf("replay did not reuse original task: %+v (%v)", r, err)
+			}
+		}
 	}
 	_ = in.Close()
 	drained, drainErr := io.Copy(io.Discard, c.out)
-	if drained != 0 {
-		known.Received += int(drained)
-		known.Failure = strings.TrimSpace(fmt.Sprintf("%s unexpected trailing bytes: %d", known.Failure, drained))
+	waitErr := cmd.Wait()
+	raw, countErr := os.ReadFile(filepath.Join(root, "submissions"))
+	count, parseErr := strconv.Atoi(string(raw))
+	if drained != 0 || drainErr != nil || waitErr != nil || countErr != nil || parseErr != nil || count != 2 {
+		replay.Failure = strings.TrimSpace(fmt.Sprintf("%s child teardown %v / %v, trailing bytes %d, submit count %q (expected 2): %s",
+			replay.Failure, waitErr, drainErr, drained, raw, stderr.String()))
+	} else {
+		replay.Submissions = &count
 	}
-	if err := cmd.Wait(); err != nil || drainErr != nil {
-		known.Failure = strings.TrimSpace(fmt.Sprintf("%s child teardown %v / %v: %s",
-			known.Failure, err, drainErr, stderr.String()))
-	}
-	return []costSample{first, known}
+	return []costSample{first, known, replay}
 }
 
-func TestCostTaskComparison(t *testing.T) {
+func TestPublishCostMatrix(t *testing.T) {
 	baseline := os.Getenv("AI_SOCIAL_COST_BASELINE")
 	if baseline == "" {
 		t.Skip("run scripts/measure_task_cost.sh to compile the baseline and candidate")
@@ -664,34 +400,30 @@ func TestCostTaskComparison(t *testing.T) {
 	if err != nil || runs < 3 {
 		t.Fatal("at least three rounds are required")
 	}
-	chrome := startCostChrome(t)
-	modes := []costMode{{"baseline_11", baseline, 11}, {"candidate_11", candidate, 11}, {"candidate_5", candidate, 5}}
-	tasks := []string{"profile", "list", "publish", "unknown"}
+	root := os.Getenv("AI_SOCIAL_COST_FIXTURE")
+	modes := []costMode{{"v2.17.0", baseline}, {"candidate", candidate}}
 	var all []costSample
 	for round := range runs {
-		for _, task := range tasks {
-			// Rotate configurations to reduce ordering effects between rounds.
+		for _, task := range costWorkloads {
 			for i := range modes {
 				mode := modes[(round+i)%len(modes)]
-				all = append(all, runCostPair(t, mode, task, round+1, chrome)...)
+				all = append(all, runCostPair(t, mode, task, round+1, root)...)
 			}
 		}
 	}
 	output := struct {
-		Notes   []string     `json:"notes"`
-		Tokens  *int         `json:"model_tokens"`
-		WaitMS  int          `json:"human_wait_ms"`
-		Samples []costSample `json:"samples"`
+		Notes       []string     `json:"notes"`
+		ModelTokens *int         `json:"model_billed_tokens"`
+		WaitMS      int          `json:"human_wait_ms"`
+		Docs        int          `json:"extra_docs_read"`
+		Samples     []costSample `json:"samples"`
 	}{
 		Notes: []string{
-			"Profile and list use the production XHS driver and locally intercepted Chrome documents, with network denied.",
-			"Publish simulates the platform-side preparation, fingerprint and submit callback. The service's real MCP, validation, ledger and candidate submit grant run with write pacing set to zero.",
-			"Read timings include each version's normal guard and browser delays.",
-			"Unknown review simulates the platform lookup against a fixture observation. Two pending ledger rows per process are seeded before initialize; their setup sends no RPC traffic and occurs inside first process startup timing.",
-			"Each paired sample has a fresh MCP process, then one known-parameter task in the same process. Chrome is prestarted and shared, and every child has fresh service/ledger state. No login or human waiting is included.",
-			"First includes initialize, initialized notification, tools/list and any capability inspection. Calls count request/response exchanges. Bytes include full newline-delimited stdio frames and notification bytes.",
-			"The account and authorization prerequisites are supplied equally. The task inputs use distinct publish intents and distinct pre-existing unknown entries across first/known phases.",
-			"Unknown lookup intentionally returns a verify_first tool error before read-only verification. The per-step error is counted in the wire data and is not a task failure if verification succeeds.",
+			"Both versions use the actual five-tool MCP server, capability validation and task ledger. Account identity, editor upload, platform click and observation are simulated. Neither Chrome nor account data is used.",
+			"Both versions use the same synthetic PNG and MP4 bytes and paths, with the same zero write pacing and no human waiting. Time excludes building binaries and generating media.",
+			"First includes process launch, initialize, initialized notification, tools/list and capability inspection. Known measures a distinct new intent in the same process. Replay sends the same known intent and key, with two simulated clicks expected cumulatively.",
+			"Review workloads measure an unknown publication, task lookup and read-only review. Expected verify_first errors count as protocol traffic and do not fail a successful review.",
+			"Calls count request/response exchanges. Bytes include full newline-delimited stdio frames and notification bytes. Synthetic task inputs and outputs are stripped from the final report.",
 		},
 		Samples: all,
 	}
@@ -702,6 +434,9 @@ func TestCostTaskComparison(t *testing.T) {
 	if err := os.WriteFile(os.Getenv("AI_SOCIAL_COST_OUTPUT"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
+	for _, sample := range all {
+		if sample.Failure != "" {
+			t.Errorf("%s/%s/%s round %d: %s", sample.Mode, sample.Task, sample.Phase, sample.Round, sample.Failure)
+		}
+	}
 }
-
-func (*costPublicationFixture) WritesEnabled() bool { return true }
