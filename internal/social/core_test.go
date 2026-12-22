@@ -13,7 +13,7 @@ func TestCrashReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := Digest("intent")
-	if _, ok := l.reserveIntent(Fingerprint{ID: id, Key: "hash"}, Uncertain(id)); !ok {
+	if _, ok := l.reserveIntent(id, "hash", Uncertain(id)); !ok {
 		t.Fatal("reserve")
 	}
 	l.Close()
@@ -22,7 +22,7 @@ func TestCrashReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	if r, won := l.reserveIntent(Fingerprint{ID: id, Key: "alternate"}, Uncertain(id)); won || r.State != "unknown" {
+	if r, won := l.reserveIntent(id, "alternate", Uncertain(id)); won || r.State != "unknown" {
 		t.Fatal(r)
 	}
 }

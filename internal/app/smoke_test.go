@@ -31,6 +31,19 @@ func TestStdio(t *testing.T) {
 	defer cancel()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(dataDir, "tasks.sqlite")
+	if err := os.WriteFile(sentinel, []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		b, err := os.ReadFile(sentinel)
+		if err != nil || string(b) != "outside" {
+			t.Error("unexpected access outside product directory", err)
+		}
+	})
 	bin := filepath.Join(root, "bin", "ai-social-mcp")
 	if err := os.MkdirAll(filepath.Dir(bin), 0700); err != nil {
 		t.Fatal(err)
@@ -51,7 +64,7 @@ func TestStdio(t *testing.T) {
 	if err != nil || len(ls.Tools) != 5 || client.InitializeResult().ServerInfo.Version != social.Version || social.Version != "3.0.0" {
 		t.Fatal("v3 five-tool surface", client.InitializeResult().ServerInfo.Version, err)
 	}
-	if _, err = os.Stat(filepath.Join(dataDir, "tasks.sqlite")); err != nil {
+	if _, err = os.Stat(filepath.Join(dataDir, "v3", "tasks.sqlite")); err != nil {
 		t.Fatal(err)
 	}
 }

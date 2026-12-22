@@ -43,6 +43,19 @@ func TestParseOriginAndFilteredEnv(t *testing.T) {
 	}
 }
 
+func TestValidCDPEndpoint(t *testing.T) {
+	for _, endpoint := range []string{"ws://127.0.0.1:9231/devtools/browser/test", "ws://localhost:9231", "ws://[::1]:9231"} {
+		if !validCDPEndpoint(endpoint) {
+			t.Errorf("rejected %q", endpoint)
+		}
+	}
+	for _, endpoint := range []string{"", "http://127.0.0.1:9231", "ws://0.0.0.0:9231", "ws://example.test:9231", "ws://user:secret@127.0.0.1:9231", "ws://localhost", "ws://localhost:0", "ws://localhost:65536"} {
+		if validCDPEndpoint(endpoint) {
+			t.Errorf("accepted %q", endpoint)
+		}
+	}
+}
+
 func TestProbeRedactsPageStructure(t *testing.T) {
 	frame := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "<button>SECRET_EXTERNAL_CONTROL</button>")

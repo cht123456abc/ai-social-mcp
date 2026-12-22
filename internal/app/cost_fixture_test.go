@@ -76,7 +76,7 @@ func (f *costPublicationFixture) review(_ context.Context, v social.View, old so
 	defer f.mu.Unlock()
 	title, _ := args["title"].(string)
 	in, ok := f.observations[title]
-	if !ok || old.Data["review_digest"] != social.Digest(costReceipt) || old.Action != "publish_with_video" || v.Account != costAccount ||
+	if !ok || old.Data["review_digest"] != social.Digest(costReceipt) || old.Action != "post.publish" || v.Account != costAccount ||
 		args["video"] != in.Video || args["content"] != in.Content || args["visibility"] != in.Visibility ||
 		args["published"] == nil || args["published"] != old.Data["started_at"] {
 		return ""
@@ -150,7 +150,6 @@ func runCostFixtureMCP(ctx context.Context) error {
 	site.home = platform.Home
 	site.target = testutil.NewRodTarget(ctx, site.home)
 	session.Page = site.target.Page
-	session.SourceName = w.platform + "-rod"
 	s, err := social.New(filepath.Join(root, "tasks.sqlite"), map[string]social.Session{w.platform: session})
 	if err != nil {
 		return err

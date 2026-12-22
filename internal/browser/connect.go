@@ -74,7 +74,7 @@ func waitForClose(site *rod.Page, events <-chan *rod.Message) bool {
 }
 
 func (d *Session) Connect(ctx context.Context, home string, allowReuse bool) social.Result {
-	if h, ok := ConnectHome(home); !ok || h == "" || h != home || d.ExternalCDP != "" {
+	if h, ok := ConnectHome(home); !ok || h == "" || h != home {
 		return social.Fail("invalid_input", "connect", "仅支持本机隔离环境与官方 HTTPS 首页。")
 	}
 	return d.connect(ctx, home, true, allowReuse, waitForClose)

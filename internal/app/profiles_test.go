@@ -7,20 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/xiaohongshu"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
-
-func TestEmptyRegistry(t *testing.T) {
-	ds, err := openSessions(nil, t.TempDir(), "unused", mapEnv(nil))
-	if err != nil || len(ds) != 0 {
-		t.Fatal(ds, err)
-	}
-}
 
 func TestConnectedProfileSurvivesCapabilityRemoval(t *testing.T) {
 	root := t.TempDir()
@@ -89,25 +78,7 @@ func TestConnectedProfileSurvivesCapabilityRemoval(t *testing.T) {
 	}
 }
 
-func TestRetiredProfileOrigin(t *testing.T) {
-	for _, name := range []string{"x", "bilibili", "youtube"} {
-		t.Run(name, func(t *testing.T) {
-			old := platforms.V2Profiles[name]
-			p := social.Platform{Name: name, Home: "https://different.example/"}
-			env := mapEnv(map[string]string{old.Prefix + "_WRITES": "1"})
-			if _, err := profile(t.TempDir(), "unused", p, "work", env); err == nil {
-				t.Fatal("historical Chrome directory accepted an unrelated origin")
-			}
-			p.Home = old.Home
-			d, err := profile(t.TempDir(), "unused", p, "work", env)
-			if err != nil || d.Profile != old.Directory+"-work" || d.WritesEnabled() {
-				t.Fatal(d, err)
-			}
-		})
-	}
-}
-
-func TestUnboundLegacyExtraProfile(t *testing.T) {
+func TestUnboundProfile(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "extra-profile"), 0700); err != nil {
 		t.Fatal(err)
@@ -127,28 +98,6 @@ func TestUnboundLegacyExtraProfile(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 }
-func TestProfileUpgrade(t *testing.T) {
-	env := map[string]string{"AI_SOCIAL_XHS_PROFILES": "work", "AI_SOCIAL_DOUYIN_PROFILES": "work", "AI_SOCIAL_CHANNELS_PROFILES": "work", "AI_SOCIAL_XHS_WRITES": "1", "AI_SOCIAL_CHANNELS_WORK_WRITES": "1", "AI_SOCIAL_CONNECTED_WRITES": "douyin_work"}
-	legacy := []social.Platform{douyin.Platform(), wechat_channels.Platform(), xiaohongshu.Platform()}
-	ds, err := openSessions(legacy, t.TempDir(), "unused", mapEnv(env))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for n, dir := range map[string]string{"xiaohongshu": "xhs-profile", "wechat_channels": "wechat_channels-profile", "douyin": "douyin-profile"} {
-		for _, alias := range []string{"", "work"} {
-			slot, want := n, dir
-			if alias != "" {
-				slot += ":" + alias
-				want += "-" + alias
-			}
-			d, ok := ds[slot].(*browser.Session)
-			if !ok || d.Profile != want || d.WritesEnabled() != (slot == "xiaohongshu" || slot == "wechat_channels:work") {
-				t.Errorf("profile %s want %s, got %T", slot, want, ds[slot])
-			}
-		}
-	}
-}
-
 func TestUniformFirstConnection(t *testing.T) {
 	compiled := append(platforms.Registry(), social.Platform{Name: "demo", Home: "https://demo.example/"})
 	s, err := newService(t.TempDir(), "unused", compiled, mapEnv(nil))
@@ -168,11 +117,11 @@ func TestUniformFirstConnection(t *testing.T) {
 
 func TestProfileOriginBeforeSessionUse(t *testing.T) {
 	root := t.TempDir()
-	dir := filepath.Join(root, "xhs-profile-work")
+	dir := filepath.Join(root, "xiaohongshu-profile-work")
 	if os.Mkdir(dir, 0700) != nil || os.WriteFile(filepath.Join(dir, "Local State"), nil, 0600) != nil {
 		t.Fatal("profile")
 	}
-	s, err := newService(root, "unused", platforms.Registry(), mapEnv(map[string]string{"AI_SOCIAL_XHS_PROFILES": "work"}))
+	s, err := newService(root, "unused", platforms.Registry(), mapEnv(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

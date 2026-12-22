@@ -2,7 +2,6 @@ package xiaohongshu
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
@@ -15,7 +14,7 @@ func Platform() social.Platform {
 		Name: "xiaohongshu", Home: home,
 		Identify: identify, QR: loginQRCode,
 		Capabilities: []social.Capability{
-			social.Write("post.publish", "发布本人图文或视频，保留可见范围、原创与 AI 声明。", validatePost, prepare).
+			social.Write(publication.Action, "发布本人图文或视频，保留可见范围、原创与 AI 声明。", validatePost, prepare).
 				WithSubmitOrigin("https://" + creatorHost + "/"),
 		},
 	}
@@ -34,7 +33,7 @@ func validatePost(in publication.Post) error {
 		return errors.New("invalid visibility")
 	}
 	for _, tag := range in.Tags {
-		if !social.Valid(tag, 128) || strings.TrimSpace(strings.TrimLeft(tag, "#")) == "" {
+		if !social.Valid(tag, 128) || publication.Topic(tag) == "" {
 			return errors.New("invalid tag")
 		}
 	}

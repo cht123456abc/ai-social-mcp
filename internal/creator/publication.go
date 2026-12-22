@@ -37,6 +37,6 @@ func (s Site) Registration(summary string) social.Platform {
 	return social.Platform{
 		Name: s.Platform, Home: s.Origin + "/", Identify: s.Identify, QR: s.loginQR,
 		Review:       s.review,
-		Capabilities: []social.Capability{social.Write("post.publish", summary, s.ValidatePost, s.prepare)},
+		Capabilities: []social.Capability{social.Write(publication.Action, summary, s.ValidatePost, s.prepare)},
 	}
 }

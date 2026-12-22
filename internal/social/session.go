@@ -48,7 +48,7 @@ func (s *Service) SessionAction(ctx context.Context, slot, action string, headed
 			return r
 		}
 		if !s.cdpEnabled {
-			return Fail("permission", "preflight", "外接 CDP 默认关闭。")
+			return Fail("permission", "preflight", "本机 CDP 默认关闭。")
 		}
 		if op, ok := d.(interface {
 			OpenCDP(context.Context, bool) Result

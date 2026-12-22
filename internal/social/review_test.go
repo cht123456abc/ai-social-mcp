@@ -43,8 +43,7 @@ func TestReviewPreservesReservation(t *testing.T) {
 	old.Platform = "demo"
 	old.Source = d.Source()
 	old.Action = "sample.write"
-	alias := Digest("other spelling")
-	if _, won := s.store.reserveIntent(Fingerprint{ID: id, Key: "intent", Equivalent: []string{alias}}, old); !won {
+	if _, won := s.store.reserveIntent(id, "intent", old); !won {
 		t.Fatal("reserve")
 	}
 	q := Task{ID: id}
@@ -62,15 +61,15 @@ func TestReviewPreservesReservation(t *testing.T) {
 	if got := s.TaskStatus(id); got.Receipt != "post-1" {
 		t.Fatal(got)
 	}
-	if got, won := s.store.reserveIntent(Fingerprint{ID: alias, Key: "another-key"}, Uncertain(alias)); won || !got.Reused || got.ID != id || got.Receipt != "post-1" {
-		t.Fatal("lost review via alias", got)
+	if got, won := s.store.reserveIntent(id, "another-key", old); won || !got.Reused || got.ID != id || got.Receipt != "post-1" {
+		t.Fatal("lost review on replay", got)
 	}
 	var raw []byte
 	var original Result
-	if e = s.store.QueryRow("SELECT result FROM tasks JOIN pending_guards ON task_id=id WHERE id=?", id).Scan(&raw); e != nil || json.Unmarshal(raw, &original) != nil || original.Submission != "unknown" {
-		t.Fatal("lost history or guard", e)
+	if e = s.store.QueryRow("SELECT result FROM tasks WHERE id=?", id).Scan(&raw); e != nil || json.Unmarshal(raw, &original) != nil || original.Submission != "unknown" {
+		t.Fatal("lost original outcome", e)
 	}
-	if got, won := s.store.reserveIntent(Fingerprint{ID: id, Key: "new-key"}, old); won || !got.Reused || got.Receipt != "post-1" {
+	if got, won := s.store.reserveIntent(id, "new-key", old); won || !got.Reused || got.Receipt != "post-1" {
 		t.Fatal(got)
 	}
 }

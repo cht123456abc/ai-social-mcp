@@ -2,7 +2,6 @@ package social
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,27 +56,12 @@ func TestConnectProfileOrigin(t *testing.T) {
 	}
 }
 
-func TestConnectTimingUpgrade(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "tasks.sqlite")
-	old, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = old.Exec(`CREATE TABLE diagnostics(seq INTEGER PRIMARY KEY,ts INTEGER DEFAULT(unixepoch()),platform TEXT,action TEXT,source TEXT,version TEXT,stage TEXT,code TEXT,submission TEXT,elapsed_ms INTEGER);
- INSERT INTO diagnostics(action,elapsed_ms) VALUES('connect',80216)`)
-	old.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := New(path, nil)
+func TestConnectTimingDiagnostics(t *testing.T) {
+	s, err := New(filepath.Join(t.TempDir(), "tasks.sqlite"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	var n int
-	if err := s.store.QueryRow("SELECT count(*) FROM diagnostics WHERE elapsed_ms=80216 AND connect_timing IS NULL").Scan(&n); err != nil || n != 1 {
-		t.Fatal(err, n)
-	}
 	s.SetBrowserFactory(func(string, string) Connector { return timedConnect{} })
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()

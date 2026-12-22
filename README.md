@@ -2,7 +2,7 @@
 
 # AI Social MCP · v3.0.0 候选版
 
-[English](README_EN.md) · [配置与迁移](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
+[English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
 本地 stdio MCP 服务。一次调用即可接入网站，在独立 Chrome 配置里登录。预置业务只有 `post.publish`，已知账号和参数时一次调用即可发布。写入默认关闭。
 
@@ -47,6 +47,6 @@ go build -trimpath -buildvcs=false -ldflags='-s -w' -o .local/ai-social-mcp-v3 .
 {"platform":"douyin","action":"post.publish"}
 ```
 
-v2.17.0 的十一工具模式、其他预置站点和独立查询、互动、删除业务均已退出。升级或回退都须沿用最新账本。正式切换、合并主线和发布仍待决定。
+v3 独立使用 `AI_SOCIAL_DATA_DIR` 下的 `v3/` 目录。每个账号都要首次接入，素材放入 `v3/media/`。写入仅按 `AI_SOCIAL_CONNECTED_WRITES` 中的完整账号配置名开启。不要重发其他系统中结果不明的任务。正式切换、合并主线和发布仍待决定。
 
 [项目宗旨](VISION.md) · [路线](ROADMAP.md) · [贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [Apache 2.0](LICENSE)

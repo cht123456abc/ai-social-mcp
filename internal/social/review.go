@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 )
 
-// Review is read-only and supplements the original reservation without freeing its guard.
+// Review reads the original account and attaches a receipt to the recorded task.
 func (s *Service) CheckTask(ctx context.Context, q Task) Result {
 	old := s.TaskStatus(q.ID)
 	if q.Verify == nil || old.Submission != "unknown" {
@@ -20,18 +20,18 @@ func (s *Service) CheckTask(ctx context.Context, q Task) Result {
 		return old
 	}
 	var ref string
-	r := s.withPage(ctx, p, Capability{access: Self}, Scope{Platform: old.Platform, Action: "review"}, func(ctx context.Context, v View) Result {
+	r := s.withPage(ctx, p, Capability{access: Self}, Scope{Platform: old.Platform, Account: old.Account, Action: "review"}, func(ctx context.Context, v View) Result {
 		ref = p.Review(ctx, v, old, q.Verify)
 		return DataResult(v.Account, nil)
 	})
 	if r.Code != "" || !Valid(ref, 128) || ctx.Err() != nil {
 		return old
 	}
-	done := Verified("", ref)
+	done := Verified(old.Account, ref)
 	done.ID, done.Platform, done.Action, done.Source, done.AdapterVersion = old.ID, old.Platform, old.Action, old.Source, Version
 	raw, _ := json.Marshal(done)
 	original, _ := json.Marshal(old)
-	_, err := s.store.Exec("INSERT OR IGNORE INTO task_reviews(task_id,result) SELECT id,? FROM tasks WHERE id=? AND result=?", raw, old.ID, original)
+	_, err := s.store.Exec("UPDATE tasks SET review=? WHERE id=? AND result=? AND review IS NULL", raw, old.ID, original)
 	if err != nil {
 		return old
 	}

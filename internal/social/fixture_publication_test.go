@@ -16,9 +16,8 @@ import (
 )
 
 type fixturePublisher struct {
-	outcome                string
-	entered, clicks, reads int
-	review                 func(context.Context, social.View, social.Result, map[string]any) string
+	outcome         string
+	entered, clicks int
 }
 
 func (f *fixturePublisher) prepare(ctx context.Context, v social.View, in publication.Post) (social.Intent, social.Result) {
@@ -46,9 +45,6 @@ func (f *fixturePublisher) prepare(ctx context.Context, v social.View, in public
 		if f.outcome == "verified" {
 			return social.Verified(v.Account, "fixture-"+v.Key)
 		}
-		if f.outcome == "image-1" {
-			return social.Verified(v.Account, "image-1")
-		}
 		return social.Uncertain("")
 	})
 }
@@ -67,28 +63,16 @@ func fixtureService(t *testing.T, db, root string, specs ...fixturePlatform) *so
 	prepare := func(ctx context.Context, v social.View, in publication.Post) (social.Intent, social.Result) {
 		return publishers[v.Platform].prepare(ctx, v, in)
 	}
-	review := func(ctx context.Context, v social.View, old social.Result, q map[string]any) string {
-		f := publishers[v.Platform]
-		if f.review == nil {
-			return ""
-		}
-		f.reads++
-		return f.review(ctx, v, old, q)
-	}
 	for _, spec := range specs {
 		name, profile, _ := strings.Cut(spec.slot, ":")
 		session := browser.NewProfile(name, root, "unused")
 		session.SetProfileSuffix(profile)
-		session.SourceName = name + "-rod"
-		if name == "xiaohongshu" {
-			session.SourceName = "xhs-rod"
-		}
 		session.AllowWrites = spec.writes
 		session.Page = testutil.NewRodTarget(t.Context(), spec.home).Page
 		sessions[spec.slot] = session
 		publishers[spec.slot] = spec.publisher
 		registrations[name] = social.Platform{
-			Name: name, Home: spec.home, Review: review,
+			Name: name, Home: spec.home,
 			Identify:     func(context.Context, *rod.Page) social.Result { return social.DataResult("fixture", nil) },
 			Capabilities: []social.Capability{social.Write("post.publish", "Fixture publication.", validateFixturePost, prepare)},
 		}

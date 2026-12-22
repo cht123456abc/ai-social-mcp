@@ -61,7 +61,6 @@ type costRPC struct {
 }
 
 type costSample struct {
-	Mode        string    `json:"mode"`
 	Task        string    `json:"task"`
 	Phase       string    `json:"phase"`
 	Round       int       `json:"round"`
@@ -293,30 +292,28 @@ func (c *costConnection) run(s *costSample, w costWorkload, fields map[string]an
 	return res.ID, nil
 }
 
-type costMode struct {
-	name, exe string
-}
-
-func runCostPair(t *testing.T, mode costMode, w costWorkload, round int, root string) []costSample {
+func runCostPair(t *testing.T, exe string, w costWorkload, round int, root string) []costSample {
 	t.Helper()
 	makeSample := func(phase string) costSample {
-		return costSample{Mode: mode.name, Task: w.name, Phase: phase, Round: round}
+		return costSample{Task: w.name, Phase: phase, Round: round}
 	}
 	first, known, replay := makeSample("first"), makeSample("known"), makeSample("replay")
-	// Each process uses an empty ledger and identical media paths. Preserve the
-	// media while removing the prior process's ledger and counters.
-	for _, path := range []string{"tasks.sqlite", "tasks.sqlite-wal", "tasks.sqlite-shm", "submissions"} {
-		if err := os.Remove(filepath.Join(root, path)); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
+	// Never remove files in the caller's fixture directory.
+	media := filepath.Join(root, "media")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(filepath.Join(root, "media"), os.DirFS(media)); err != nil {
+		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, mode.exe, "-test.run=^TestCostFixtureMCP$")
+	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestCostFixtureMCP$")
 	cmd.Dir = root
 	cmd.Env = []string{
 		"AI_SOCIAL_COST_CHILD=1", "AI_SOCIAL_DATA_DIR=" + root, "AI_SOCIAL_COST_WORKLOAD=" + w.name,
-		"AI_SOCIAL_FULL_TEXT=0", "AI_SOCIAL_TZ=UTC", "AI_SOCIAL_TOOLS=5",
+		"AI_SOCIAL_TZ=UTC",
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -337,9 +334,6 @@ func runCostPair(t *testing.T, mode costMode, w costWorkload, round int, root st
 	firstID, firstErr := func() (string, error) {
 		if err := c.discover(&first); err != nil {
 			return "", err
-		}
-		if mode.name == "v2.17.0" && first.Version != "2.17.0" {
-			return "", fmt.Errorf("expected baseline 2.17.0, got %s", first.Version)
 		}
 		if err := c.inspect(&first, w, firstFields); err != nil {
 			return "", err
@@ -388,9 +382,9 @@ func runCostPair(t *testing.T, mode costMode, w costWorkload, round int, root st
 }
 
 func TestPublishCostMatrix(t *testing.T) {
-	baseline := os.Getenv("AI_SOCIAL_COST_BASELINE")
-	if baseline == "" {
-		t.Skip("run scripts/measure_task_cost.sh to compile the baseline and candidate")
+	root := os.Getenv("AI_SOCIAL_COST_FIXTURE")
+	if root == "" {
+		t.Skip("run scripts/measure_task_cost.sh")
 	}
 	candidate, err := os.Executable()
 	if err != nil {
@@ -400,15 +394,10 @@ func TestPublishCostMatrix(t *testing.T) {
 	if err != nil || runs < 3 {
 		t.Fatal("at least three rounds are required")
 	}
-	root := os.Getenv("AI_SOCIAL_COST_FIXTURE")
-	modes := []costMode{{"v2.17.0", baseline}, {"candidate", candidate}}
 	var all []costSample
 	for round := range runs {
 		for _, task := range costWorkloads {
-			for i := range modes {
-				mode := modes[(round+i)%len(modes)]
-				all = append(all, runCostPair(t, mode, task, round+1, root)...)
-			}
+			all = append(all, runCostPair(t, candidate, task, round+1, root)...)
 		}
 	}
 	output := struct {
@@ -419,8 +408,8 @@ func TestPublishCostMatrix(t *testing.T) {
 		Samples     []costSample `json:"samples"`
 	}{
 		Notes: []string{
-			"Both versions use the actual five-tool MCP server, capability schema and task ledger. The candidate also uses the real media snapshot and origin checks. Account identity, editor upload, platform click and observation are simulated. Neither Chrome nor account data is used.",
-			"Both versions use the same synthetic PNG and MP4 bytes and paths, with the same zero artificial waiting between calls and no human waiting. Time excludes building binaries and generating media.",
+			"Uses the five-tool MCP server, capability schema, task ledger, media snapshot and origin checks. Account identity, editor upload, platform click and observation are simulated. Neither Chrome nor account data is used.",
+			"All runs use the same synthetic PNG and MP4 bytes in separate directories, with the same zero artificial waiting between calls and no human waiting. Time excludes building binaries and generating media.",
 			"First includes process launch, initialize, initialized notification, tools/list and capability inspection. Known measures a distinct new intent in the same process. Replay sends the same known intent and key, with two simulated clicks expected cumulatively.",
 			"Review workloads measure an unknown publication, task lookup and read-only review. Expected verify_first errors count as protocol traffic and do not fail a successful review.",
 			"Calls count request/response exchanges. Bytes include full newline-delimited stdio frames and notification bytes. Synthetic task inputs and outputs are stripped from the final report.",
@@ -436,7 +425,7 @@ func TestPublishCostMatrix(t *testing.T) {
 	}
 	for _, sample := range all {
 		if sample.Failure != "" {
-			t.Errorf("%s/%s/%s round %d: %s", sample.Mode, sample.Task, sample.Phase, sample.Round, sample.Failure)
+			t.Errorf("%s/%s round %d: %s", sample.Task, sample.Phase, sample.Round, sample.Failure)
 		}
 	}
 }

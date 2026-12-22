@@ -4,11 +4,13 @@ package publication
 import (
 	"context"
 	"errors"
-	"github.com/cht123456abc/ai-social-mcp/internal/media"
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/media"
+	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
 type Post struct {
@@ -21,6 +23,32 @@ type Post struct {
 	Visibility string   `json:"visibility,omitempty" jsonschema:"公开可见、仅自己可见或仅互关好友可见"`
 	Original   bool     `json:"is_original,omitempty"`
 	AI         bool     `json:"is_ai_generated,omitempty"`
+}
+
+const Action = "post.publish"
+
+func Topic(raw string) string {
+	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(raw), "#"))
+}
+
+func (p Post) normalized() Post {
+	p.Content = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(p.Content)
+	if p.Visibility == "" {
+		p.Visibility = "公开可见"
+	}
+	if len(p.Tags) > 0 {
+		tags := make([]string, len(p.Tags))
+		for i, tag := range p.Tags {
+			tags[i] = Topic(tag)
+		}
+		p.Tags = tags
+	}
+	return p
+}
+
+// Intent describes a post whose asset paths have been replaced by their hashes.
+func (p Post) Intent() social.Intent {
+	return social.Intent{Target: p.Account, Parameters: p.normalized()}
 }
 
 // Copy the stream being hashed. Separate folders preserve order and duplicate basenames.
@@ -40,6 +68,7 @@ func Prepare(ctx context.Context, v social.View, in Post, execute func(context.C
 			clean()
 		}
 	}()
+	in = in.normalized()
 	in.Account = v.Account
 	hashed := in
 	paths := in.Images
@@ -68,11 +97,11 @@ func Prepare(ctx context.Context, v social.View, in Post, execute func(context.C
 			in.Images[i], hashed.Images[i] = dst, hash
 		}
 	}
-	fp := func(slot string) social.Fingerprint {
-		scope := v
-		scope.Platform = slot
-		return Fingerprint(scope, hashed)
+	plan := hashed.Intent()
+	plan.Cleanup = clean
+	plan.Execute = func(ctx context.Context, submit social.Submit) social.Result {
+		return execute(ctx, v, in, submit)
 	}
 	ready = true
-	return social.Intent{Fingerprint: fp, Cleanup: clean, Execute: func(ctx context.Context, submit social.Submit) social.Result { return execute(ctx, v, in, submit) }}, social.Success()
+	return plan, social.Success()
 }

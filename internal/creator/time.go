@@ -12,8 +12,7 @@ var defaultCST = time.FixedZone("CST", 8*3600)
 
 // DefaultLocation resolves the operator's default timezone for parsing platform
 // timestamps without explicit offsets. Controlled by AI_SOCIAL_TZ (IANA name,
-// "Local", "UTC", or "+08:00"/"-05:00" offset); defaults to CST (+08:00) for
-// backward compatibility with Chinese creator centers.
+// "Local", "UTC", or "+08:00"/"-05:00" offset); defaults to CST (+08:00).
 func DefaultLocation() *time.Location {
 	return ResolveLocation(os.Getenv("AI_SOCIAL_TZ"))
 }

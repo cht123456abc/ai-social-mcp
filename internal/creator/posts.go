@@ -85,7 +85,7 @@ func (d Site) list(ctx context.Context, v social.View) ([]post, social.Result) {
 // Review only reads the original file and the authenticated management list.
 // Reconstruct the same content-addressed intent used by social.Service.
 func (d Site) review(ctx context.Context, v social.View, old social.Result, verify map[string]any) string {
-	if old.Action != "publish_with_video" || old.Data["review_digest"] == nil {
+	if old.Action != publication.Action || old.Data["review_digest"] == nil {
 		return ""
 	}
 	var in VideoPost
@@ -122,7 +122,7 @@ func (d Site) review(ctx context.Context, v social.View, old social.Result, veri
 		return ""
 	}
 	post := publication.Post{Title: in.Title, Content: in.Content, Video: hash, Visibility: in.Visibility, Account: v.Account}
-	if publication.Fingerprint(v, post).ID != old.ID {
+	if social.IntentID(v.Platform, v.Account, publication.Action, post.Intent()) != old.ID {
 		return ""
 	}
 	rows, res := d.list(ctx, v)

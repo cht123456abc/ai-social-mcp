@@ -219,7 +219,7 @@ func TestRodOfflineCreator(t *testing.T) {
 	run := func(t *testing.T, in social.RunArgs) social.Result {
 		t.Helper()
 		r := s.Run(ctx, in)
-		if r.Code != "" || r.Source != "xhs-rod" || r.Action != "post.publish" {
+		if r.Code != "" || r.Source != "xiaohongshu-browser" || r.Action != "post.publish" {
 			t.Fatalf("post.publish state=%s code=%s stage=%s", r.State, r.Code, r.Stage)
 		}
 		return r

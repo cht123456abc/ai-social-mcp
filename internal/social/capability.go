@@ -210,9 +210,15 @@ func (s *Service) checkHome(ctx context.Context, p Platform, slot string) Result
 func (s *Service) Run(ctx context.Context, in RunArgs) (out Result) {
 	defer func() {
 		out = guidance(out)
-		out.Platform = in.Platform
-		out.Action = in.Action
-		out.AdapterVersion = Version
+		if out.Platform == "" {
+			out.Platform = in.Platform
+		}
+		if out.Action == "" {
+			out.Action = in.Action
+		}
+		if out.AdapterVersion == "" {
+			out.AdapterVersion = Version
+		}
 	}()
 	p := s.platform(in.Platform)
 	c, ok := p.find(in.Action)
@@ -299,14 +305,16 @@ func (s *Service) withPage(ctx context.Context, p Platform, c Capability, in Sco
 		if recover() != nil {
 			out = PageError()
 		}
-		out.Source = d.Source()
+		if out.Source == "" {
+			out.Source = d.Source()
+		}
 		if out.Code == "verification" || in.Action == "qr" && out.Data["image"] != nil {
 			if keep, ok := d.(interface{ PreservePage() }); ok {
 				keep.PreservePage()
 			}
 		}
 		s.guard.After(in.Platform, pace, out)
-		s.store.record(in.Platform, in.Action, out.Source, out, time.Since(start).Milliseconds())
+		s.store.record(in.Platform, in.Action, d.Source(), out, time.Since(start).Milliseconds())
 	}()
 	if ctx.Err() != nil {
 		return Fail("cancelled", "preflight", "会话等待已取消。")

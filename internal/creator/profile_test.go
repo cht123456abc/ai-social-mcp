@@ -52,7 +52,7 @@ func TestInspectCreatorAccount(t *testing.T) {
 			root := t.TempDir()
 			slot := p.Name + ":work"
 			d := browser.NewProfile(p.Name, root, "/invalid/offline-only")
-			d.AllowWrites, d.SourceName = true, p.Name+"-rod"
+			d.AllowWrites = true
 			d.SetProfileSuffix("work")
 			s, err := social.New(filepath.Join(root, "db"), map[string]social.Session{slot: d})
 			if err != nil {

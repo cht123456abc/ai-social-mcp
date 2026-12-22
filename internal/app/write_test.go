@@ -9,11 +9,15 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
 )
 
 // A new write on a connected profile. No network or page clicks.
 func TestConnectedWrite(t *testing.T) {
-	endpoint := startCostChrome(t)
+	offline := rod.New().Context(t.Context()).ControlURL(startCostChrome(t)).NoDefaultDevice()
+	if err := offline.Connect(); err != nil {
+		t.Fatal(err)
+	}
 	root := t.TempDir()
 	type input struct {
 		Target string `json:"target"`
@@ -52,7 +56,11 @@ func TestConnectedWrite(t *testing.T) {
 	p := social.Platform{Name: "demo", Home: home, Capabilities: []social.Capability{capability}}
 	open := func(writes bool) (*social.Service, *browser.Session) {
 		d := browser.NewProfile("demo", root, filepath.Join(root, "no-fallback"))
-		d.SetExternalCDP(endpoint)
+		page, err := offline.Page(proto.TargetCreateTarget{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Page = page
 		d.AllowWrites = writes
 		s, err := social.New(filepath.Join(root, "ledger.sqlite"), map[string]social.Session{"demo": d})
 		if err != nil {

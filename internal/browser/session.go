@@ -3,14 +3,9 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,27 +23,24 @@ type CDPInfo struct {
 	CDPURL       string
 	WSURL        string
 	Headed       bool
-	External     bool
 	LeaseSeconds int
 }
 
 type Session struct {
-	Root, Profile, Chrome, ExternalCDP string
-	Host, SourceName                   string
-	AllowWrites                        bool
-	Browser                            *rod.Browser
-	Page                               *rod.Page
-	SmartPage                          *rod.Page
-	TTL                                time.Duration
-	AllowLoopbackSmartURL              bool
-	launcher                           *launcher.Launcher
-	disconnect                         context.CancelFunc
-	wsURL                              string
-	headed                             bool
-	external                           bool
-	leaseUntil                         time.Time
-	mu                                 sync.Mutex
-	idle                               *time.Timer
+	Root, Profile, Chrome string
+	Host, sourceName      string
+	AllowWrites           bool
+	Browser               *rod.Browser
+	Page                  *rod.Page
+	SmartPage             *rod.Page
+	TTL                   time.Duration
+	AllowLoopbackSmartURL bool
+	launcher              *launcher.Launcher
+	wsURL                 string
+	headed                bool
+	leaseUntil            time.Time
+	mu                    sync.Mutex
+	idle                  *time.Timer
 }
 
 func New(root, profile, chrome string) *Session {
@@ -66,35 +58,6 @@ func (d *Session) SetProfileSuffix(alias string) {
 	d.Profile = d.Profile + "-" + alias
 }
 
-func (d *Session) SetExternalCDP(raw string) { d.ExternalCDP = strings.TrimSpace(raw) }
-
-// ValidateLoopbackCDP ensures external CDP URLs only target local loopback http/ws endpoints.
-func ValidateLoopbackCDP(raw string) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("invalid CDP URL: %w", err)
-	}
-	if u.Scheme != "http" && u.Scheme != "ws" {
-		return errors.New("CDP URL scheme must be http or ws")
-	}
-	if u.User != nil {
-		return errors.New("CDP URL must not contain credentials")
-	}
-	host := strings.ToLower(u.Hostname())
-	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
-		return errors.New("CDP URL host must be loopback (127.0.0.1, localhost, or ::1)")
-	}
-	port, err := strconv.Atoi(u.Port())
-	if err != nil || port < 1 || port > 65535 {
-		return errors.New("CDP URL must specify a valid TCP port")
-	}
-	return nil
-}
-
 func cdpHTTPURL(wsURL string) string {
 	u, err := url.Parse(wsURL)
 	if err != nil || u.Host == "" {
@@ -103,50 +66,15 @@ func cdpHTTPURL(wsURL string) string {
 	return "http://" + u.Host
 }
 
-func resolveExternalCDP(raw string) (string, error) {
-	if err := ValidateLoopbackCDP(raw); err != nil {
-		return "", err
-	}
-	u, _ := url.Parse(strings.TrimSpace(raw))
-	if u.Scheme == "ws" {
-		return u.String(), nil
-	}
-	endpoint := "http://" + u.Host + "/json/version"
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(endpoint)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("CDP version endpoint returned %d", resp.StatusCode)
-	}
-	var payload struct {
-		WS string `json:"webSocketDebuggerUrl"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return "", err
-	}
-	if err := ValidateLoopbackCDP(payload.WS); err != nil {
-		return "", err
-	}
-	return payload.WS, nil
-}
-
 func CDPResult(info CDPInfo) social.Result {
 	data := map[string]any{
 		"cdp_url":       info.CDPURL,
 		"ws_url":        info.WSURL,
 		"headed":        info.Headed,
-		"external":      info.External,
 		"lease_seconds": info.LeaseSeconds,
 	}
 	r := social.DataResult("", data)
-	if info.External {
-		r.Advice = "已连接外部本地 Chrome。外部操控建议新建标签页；写入仍须先获授权，用完可调 release 断开连接。"
-	} else {
-		r.Advice = "已借出本机 CDP 会话（仅 127.0.0.1）。外部操控建议新建标签页；写入仍须先获授权，用完调 release 关闭释放。"
-	}
+	r.Advice = "已借出本机 CDP 会话（仅 127.0.0.1）。外部操控建议新建标签页；写入仍须先获授权，用完调 release 关闭释放。"
 	return r
 }
 
@@ -165,34 +93,20 @@ func (d *Session) Stop() {
 		d.idle = nil
 	}
 	d.leaseUntil = time.Time{}
-	if d.external {
-		if d.SmartPage != nil {
-			_ = d.SmartPage.Timeout(2 * time.Second).Close()
-		}
-		if d.Page != nil {
-			_ = d.Page.Timeout(2 * time.Second).Close()
-		}
-		if d.disconnect != nil {
-			d.disconnect()
-		}
-	} else {
-		if d.Browser != nil && d.Browser.Timeout(3*time.Second).Close() != nil && d.launcher != nil {
-			d.launcher.Kill()
-		}
-		if d.Browser != nil && d.launcher != nil {
-			for i := 0; i < 60 && processAlive(d.launcher.PID()); i++ {
-				time.Sleep(50 * time.Millisecond)
-			}
+	if d.Browser != nil && d.Browser.Timeout(3*time.Second).Close() != nil && d.launcher != nil {
+		d.launcher.Kill()
+	}
+	if d.Browser != nil && d.launcher != nil {
+		for i := 0; i < 60 && processAlive(d.launcher.PID()); i++ {
+			time.Sleep(50 * time.Millisecond)
 		}
 	}
 	d.Browser = nil
 	d.Page = nil
 	d.SmartPage = nil
 	d.launcher = nil
-	d.disconnect = nil
 	d.wsURL = ""
 	d.headed = false
-	d.external = false
 }
 func (d *Session) Close() { d.mu.Lock(); defer d.mu.Unlock(); d.Stop() }
 func (d *Session) Release() {
@@ -246,7 +160,7 @@ func (d *Session) OpenCDP(ctx context.Context, headed bool) social.Result {
 	}
 	info, err := d.StartCDP(headed, DefaultCDPLease)
 	if err != nil {
-		return social.Fail("browser_unavailable", "browser", "检查 Chrome、本地 CDP 地址或独立会话占用。")
+		return social.Fail("browser_unavailable", "browser", "检查 Chrome 或独立会话占用。")
 	}
 	return CDPResult(info)
 }
@@ -266,7 +180,6 @@ func (d *Session) StartCDP(headed bool, lease time.Duration) (CDPInfo, error) {
 		CDPURL:       cdpHTTPURL(d.wsURL),
 		WSURL:        d.wsURL,
 		Headed:       d.headed,
-		External:     d.external,
 		LeaseSeconds: int(lease.Seconds()),
 	}, nil
 }
@@ -278,7 +191,7 @@ func (d *Session) ensureStarted(headed, forceMode bool) error {
 	if d.Browser != nil {
 		if _, err := d.Browser.Timeout(2 * time.Second).Version(); err != nil {
 			d.Stop()
-		} else if !d.external && forceMode && d.headed != headed {
+		} else if forceMode && d.headed != headed {
 			d.Stop()
 		} else {
 			if d.Page != nil {
@@ -295,30 +208,6 @@ func (d *Session) ensureStarted(headed, forceMode bool) error {
 		}
 	}
 	d.Stop()
-	if d.ExternalCDP != "" {
-		wsURL, err := resolveExternalCDP(d.ExternalCDP)
-		if err != nil {
-			return err
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		b := rod.New().Context(ctx).ControlURL(wsURL).NoDefaultDevice()
-		if err = b.Connect(); err != nil {
-			cancel()
-			return err
-		}
-		p, err := d.newPage(b)
-		if err != nil {
-			cancel()
-			return err
-		}
-		d.Browser = b
-		d.Page = p
-		d.disconnect = cancel
-		d.wsURL = wsURL
-		d.external = true
-		d.headed = false
-		return nil
-	}
 	if _, err := os.Stat(d.Chrome); err != nil {
 		return err
 	}
@@ -327,7 +216,10 @@ func (d *Session) ensureStarted(headed, forceMode bool) error {
 		return err
 	}
 	// Request 32 MiB for the HTTP disk cache per profile. Login data stays separate.
-	l := launcher.New().Bin(d.Chrome).UserDataDir(dir).HeadlessNew(!headed).Leakless(false).
+	// Chrome may start without ever reporting a debugging endpoint.
+	launchCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	l := launcher.New().Context(launchCtx).Bin(d.Chrome).UserDataDir(dir).HeadlessNew(!headed).Leakless(false).
 		Delete("enable-automation").
 		Append("disable-blink-features", "AutomationControlled").
 		Set("lang", "zh-CN").
@@ -349,7 +241,6 @@ func (d *Session) ensureStarted(headed, forceMode bool) error {
 	d.launcher = l
 	d.wsURL = wsURL
 	d.headed = headed
-	d.external = false
 	p, err := d.newPage(b)
 	if err != nil {
 		d.Stop()
@@ -370,10 +261,10 @@ func (d *Session) CapabilityPage() (*rod.Page, error) {
 func NewProfile(platform, root, chrome string) *Session {
 	s := New(root, platform+"-profile", chrome)
 
-	s.SourceName = platform + "-browser"
+	s.sourceName = platform + "-browser"
 	return s
 }
-func (d *Session) Source() string      { return d.SourceName }
+func (d *Session) Source() string      { return d.sourceName }
 func (d *Session) WritesEnabled() bool { return d.AllowWrites }
 func (d *Session) DataRoot() string    { return d.Root }
 

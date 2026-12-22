@@ -1,10 +1,11 @@
 package creator
 
 import (
-	"github.com/cht123456abc/ai-social-mcp/internal/publication"
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"testing"
 	"time"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
+	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
 var china = time.FixedZone("CST", 8*3600)
@@ -35,21 +36,18 @@ func TestAmbiguousPriorPost(t *testing.T) {
 func TestReviewUsesSubmissionTime(t *testing.T) {
 	started := time.Date(2026, 12, 22, 15, 3, 45, 0, china)
 	for _, tc := range []struct {
-		name, version string
-		data          map[string]any
-		published     time.Time
-		want          bool
+		name      string
+		data      map[string]any
+		published time.Time
+		want      bool
 	}{
-		{"v2_same_minute", "2.17.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started, false},
-		{"v2_later_minute", "2.17.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started.Add(time.Minute), false},
-		{"v2_no_time", "2.17.0", nil, started.Add(time.Minute), false},
-		{"v3_no_click", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started.Add(time.Minute), false},
-		{"v3_before_click_minute", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Add(time.Minute).Format(time.RFC3339)}, started, false},
-		{"v3_in_click_minute", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Add(time.Minute).Format(time.RFC3339)}, started.Add(time.Minute).Truncate(time.Minute), true},
-		{"v3_outside_window", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Format(time.RFC3339)}, started.Add(26 * time.Minute), false},
+		{"no_click", map[string]any{"started_at": started.Format(time.RFC3339)}, started.Add(time.Minute), false},
+		{"before_click_minute", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Add(time.Minute).Format(time.RFC3339)}, started, false},
+		{"in_click_minute", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Add(time.Minute).Format(time.RFC3339)}, started.Add(time.Minute).Truncate(time.Minute), true},
+		{"outside_window", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Format(time.RFC3339)}, started.Add(26 * time.Minute), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := reviewTimeMatches(social.Result{AdapterVersion: tc.version, Data: tc.data}, tc.published); got != tc.want {
+			if got := reviewTimeMatches(social.Result{Data: tc.data}, tc.published); got != tc.want {
 				t.Fatalf("time matches = %v, want %v", got, tc.want)
 			}
 		})

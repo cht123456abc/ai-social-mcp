@@ -1,5 +1,8 @@
 # v3.0 三平台发布重构计划
 
+> 历史方案，止于提交 `85744df`。独立版取消跨版本兼容和迁移，当前使用和验收以[配置指南](../../configuration.md)与[核心验收](../../operations.md)为准。
+
+
 > **执行方式**　实施时用 `superpowers:executing-plans` 逐项执行，或用 `superpowers:subagent-driven-development` 分任务实施和复审。按复选框记录进度。
 
 **目标**　默认发行包只预置小红书、微信视频号和抖音的发布能力。三个平台共用一个动作名 `post.publish`，按平台计三项。本文是实施计划，当前正式版仍为 v2.17.0。

@@ -2,12 +2,11 @@
 
 常规接入只调一次 `social_connect`。需要开发时先看[项目宗旨](VISION.md)和[能力开发卡](docs/add-capability.md)。首次固化新增站点包和一处注册，后续普通能力只改站点包。未经明确同意不固化。
 
-外部贡献者从 Fork 建独立分支，提交 Pull Request。使用 Go 1.27.5+、Chrome 或 Chromium。完整迁移测试需要包含历史提交与标签的克隆。仓库已配置本地工具链时先执行 `. ./env.sh`。
+外部贡献者从 Fork 建独立分支，提交 Pull Request。使用 Go 1.27.5+、Chrome 或 Chromium。仓库已配置本地工具链时先执行 `. ./env.sh`。
 
 ```sh
 go vet ./...
 go test -race -count=1 -p 2 ./...
-bash scripts/check_ledger.sh
 bash scripts/check_extension.sh
 ```
 

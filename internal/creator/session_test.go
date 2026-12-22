@@ -40,7 +40,7 @@ func localService(t *testing.T, root string, site creator.Site) (*browser.Sessio
 	}
 	p := site.Registration("offline video fixture")
 	d := browser.NewProfile(p.Name, root, os.Getenv("AI_SOCIAL_CHROME"))
-	d.AllowWrites, d.SourceName = true, p.Name+"-rod"
+	d.AllowWrites = true
 	var routed *rod.Browser
 	p.Identify = func(ctx context.Context, page *rod.Page) social.Result {
 		// Fulfill every browser tab, including the independent owner check and list iframes.

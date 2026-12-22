@@ -21,38 +21,28 @@ func TestV3Surface(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	for _, mode := range []string{"", "11", "5"} {
-		t.Run("mode="+mode, func(t *testing.T) {
-			t.Setenv("AI_SOCIAL_TOOLS", mode)
-			a, b := mcp.NewInMemoryTransports()
-			ss, err := server(s).Connect(ctx, a, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer ss.Close()
-			cs, err := mcp.NewClient(&mcp.Implementation{Name: "surface", Version: "1"}, nil).Connect(ctx, b, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer cs.Close()
-			ls, err := cs.ListTools(ctx, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var names []string
-			for _, tool := range ls.Tools {
-				names = append(names, tool.Name)
-			}
-			slices.Sort(names)
-			if !slices.Equal(names, []string{"social_browser", "social_connect", "social_inspect", "social_run", "social_task"}) {
-				t.Errorf("tools: %v", names)
-			}
-			for _, old := range []string{"social_account", "social_publish", "social_posts", "social_search", "social_notifications", "social_interact", "social_analytics"} {
-				if _, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: old, Arguments: map[string]any{}}); err == nil {
-					t.Errorf("old tool reachable: %s", old)
-				}
-			}
-		})
+	a, b := mcp.NewInMemoryTransports()
+	ss, err := server(s).Connect(ctx, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "surface", Version: "1"}, nil).Connect(ctx, b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	ls, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range ls.Tools {
+		names = append(names, tool.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"social_browser", "social_connect", "social_inspect", "social_run", "social_task"}) {
+		t.Errorf("tools: %v", names)
 	}
 	want := []string{"douyin", "wechat_channels", "xiaohongshu"}
 	if got := s.Discover("", "").Data["platforms"].([]string); !slices.Equal(got, want) {

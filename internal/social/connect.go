@@ -15,8 +15,7 @@ type Connector interface {
 	Connect(ctx context.Context, home string, allowReuse bool) Result
 }
 
-// SetBrowserFactory is installed once at startup. Built-ins and configured
-// profiles always take precedence over the local registry.
+// SetBrowserFactory supplies all platform sessions on demand.
 func (s *Service) SetBrowserFactory(f func(string, string) Connector) { s.newBrowser = f }
 
 // HasProfileOrigin reports an exact local binding, including an interrupted

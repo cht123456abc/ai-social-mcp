@@ -187,7 +187,7 @@ func TestPublicationConcurrentReplay(t *testing.T) {
 			if fresh != 1 || f.clicks.Load() != 1 {
 				t.Fatalf("fresh %d clicks %d", fresh, f.clicks.Load())
 			}
-			if stored := s.TaskStatus(id); stored.Source == "" || (stored.Action != "publish_with_video" && stored.Action != "publish_content") {
+			if stored := s.TaskStatus(id); stored.Source == "" || stored.Action != "post.publish" {
 				t.Fatal(stored)
 			}
 		})

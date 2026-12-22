@@ -1,6 +1,6 @@
 # AI Social MCP · v3.0.0 candidate
 
-[中文](README.md) · [Configuration and migration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+[中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 
 A local stdio MCP server with five tools. The only bundled action is `post.publish`. Writes are off by default.
 
@@ -37,4 +37,4 @@ Configure a client that supports structured results. Use absolute paths and an e
 - Call `social_run` directly when inputs are known. Require the exact account, a stable key, an enabled profile and explicit approval for this publication, its media, text and visibility.
 - Query `social_task` by task ID after an uncertain outcome. A verified receipt ends the task. Never resubmit after a disconnect or ambiguous result.
 
-This branch removes the eleven-tool mode and unrelated platforms and actions. Keep the latest ledger during both upgrade and rollback. Production activation, mainline merge and release await approval.
+Each profile must connect first. Data lives under `AI_SOCIAL_DATA_DIR/v3/`. Use `v3/media/` for assets and list exact authorized profiles in `AI_SOCIAL_CONNECTED_WRITES`. Never repeat unresolved work from another system. Production activation, mainline merge and release await approval.

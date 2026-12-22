@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 )
@@ -27,6 +27,20 @@ func parseOrigin(raw string) (string, error) {
 		return "", errors.New("expected an HTTP(S) URL without credentials, query, or fragment")
 	}
 	return u.Scheme + "://" + strings.ToLower(u.Host), nil
+}
+
+func validCDPEndpoint(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "ws" || u.User != nil {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "127.0.0.1", "localhost", "::1":
+		port, err := strconv.Atoi(u.Port())
+		return err == nil && port > 0 && port <= 65535
+	default:
+		return false
+	}
 }
 
 func evalProbe(page *rod.Page, origin string) (map[string]any, error) {
@@ -101,7 +115,7 @@ func runProbe(args []string) (err error) {
 		return err
 	}
 	wsURL, _ := cdp.Data["ws_url"].(string)
-	if !strings.HasPrefix(wsURL, "ws://") || browser.ValidateLoopbackCDP(wsURL) != nil {
+	if !validCDPEndpoint(wsURL) {
 		return errors.New("expected a loopback WebSocket endpoint")
 	}
 	remote := rod.New().Context(ctx).ControlURL(wsURL).NoDefaultDevice()

@@ -32,7 +32,7 @@ func (s *Service) SetRiskGuard(g *RiskGuard) {
 	}
 }
 
-// SetCDPEnabled toggles external CDP handoff (default off; enabled by AI_SOCIAL_CDP=1).
+// SetCDPEnabled toggles loopback CDP handoff (default off; enabled by AI_SOCIAL_CDP=1).
 func (s *Service) SetCDPEnabled(enabled bool) { s.cdpEnabled = enabled }
 
 func (s *Service) Close() error {

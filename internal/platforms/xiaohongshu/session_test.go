@@ -36,7 +36,6 @@ func TestRodRestrictions(t *testing.T) {
 func fixtureSession(root, chrome string, writes bool) *browser.Session {
 	d := browser.NewProfile("xiaohongshu", root, chrome)
 	d.AllowWrites = writes
-	d.SourceName = "xhs-rod"
 	return d
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare v2.17.0 five-tool publishing to the current working tree.
+# Measure the local publication workflow using isolated fixtures.
 # Usage: scripts/measure_task_cost.sh [rounds, minimum 3]
 set -euo pipefail
 
@@ -13,27 +13,9 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 scratch=$(cd "$scratch" && pwd -P)
-mkdir -p "$scratch/baseline" "$scratch/fixture/media"
+mkdir -p "$scratch/fixture/media"
 
 cd "$root"
-base=$(git rev-parse 'v2.17.0^{commit}')
-candidate=$(git rev-parse HEAD)
-dirty=false
-if [ -n "$(git status --porcelain)" ]; then
-    dirty=true
-fi
-git archive "$base" | tar -x -C "$scratch/baseline"
-
-# Share the wire workload and freeze the platform adapter against v2.17.0.
-cp internal/app/cost_test.go "$scratch/baseline/internal/app/"
-for fixture in cost_fixture_test.go offline_chrome_test.go; do
-    git show "7ecaf24:internal/app/$fixture" > "$scratch/baseline/internal/app/$fixture"
-done
-(
-    cd "$scratch/baseline"
-    go test -c -trimpath -o "$scratch/baseline.test" ./internal/app
-    go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$scratch/baseline-mcp" .
-)
 go test -c -trimpath -o "$scratch/candidate.test" ./internal/app
 go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$scratch/candidate-mcp" .
 
@@ -44,19 +26,16 @@ ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i color=c=blue:s=32x32:r=
     -t 1 -c:v libx264 -pix_fmt yuv420p -threads 1 "$scratch/fixture/media/video.mp4"
 
 task_failed=0
-AI_SOCIAL_COST_BASELINE="$scratch/baseline.test" \
 AI_SOCIAL_COST_FIXTURE="$scratch/fixture" \
 AI_SOCIAL_COST_OUTPUT="$scratch/measurements.json" \
 AI_SOCIAL_COST_RUNS="$rounds" \
     "$scratch/candidate.test" -test.run '^TestPublishCostMatrix$' >&2 || task_failed=$?
 
 resource_failed=0
-python3 scripts/measure_mcp.py "$scratch/baseline-mcp" --tools 5 --runs "$rounds" \
-    > "$scratch/baseline-resource.json" || resource_failed=$?
-python3 scripts/measure_mcp.py "$scratch/candidate-mcp" --tools 5 --runs "$rounds" \
+python3 scripts/measure_mcp.py "$scratch/candidate-mcp" --runs "$rounds" \
     > "$scratch/candidate-resource.json" || resource_failed=$?
 
-python3 - "$scratch" "$base" "$candidate" "$dirty" <<'PY'
+python3 - "$scratch" <<'PY'
 import collections
 import json
 import os
@@ -66,19 +45,9 @@ import sys
 
 scratch = Path(sys.argv[1])
 report = json.loads((scratch / "measurements.json").read_text())
-report["resources"] = {}
-for filename, mode in (("baseline", "v2.17.0"), ("candidate", "candidate")):
-    resources = json.loads((scratch / f"{filename}-resource.json").read_text())
-    del resources["binary"]
-    runs = resources["runs"]
-    successful = [run for run in runs if "error" not in run]
-    for metric in ("startup_ms", "idle_rss_bytes", "idle_cpu_percent"):
-        if successful:
-            resources["summary"].setdefault("max", {})[metric] = max(run[metric] for run in successful)
-    resources["summary"]["first"] = runs[0]
-    report["resources"][mode] = resources
-report["baseline_revision"], report["candidate_head"] = sys.argv[2:4]
-report["candidate_working_tree_has_changes"] = sys.argv[4] == "true"
+resources = json.loads((scratch / "candidate-resource.json").read_text())
+del resources["binary"]
+report["resources"] = resources
 report["tokenizer"] = None
 encoding = None
 if os.getenv("AI_SOCIAL_COST_TOKENIZER") == "o200k_base":
@@ -99,15 +68,15 @@ for sample in report["samples"]:
                 step["envelope_tokens"] = len(encoding.encode_ordinary(envelope))
     if encoding is not None:
         sample["wire_tokens"] = sum(step["wire_tokens"] for step in (sample["steps"] or []))
-    grouped[(sample["task"], sample["phase"], sample["mode"])].append(sample)
+    grouped[(sample["task"], sample["phase"])].append(sample)
 report["summary"] = []
-for (task, phase, mode), samples in grouped.items():
+for (task, phase), samples in grouped.items():
     successes = [s for s in samples if not s.get("failure")]
     metrics = ("calls", "request_bytes", "response_bytes", "elapsed_ms")
     if encoding is not None:
         metrics += ("wire_tokens",)
     report["summary"].append(dict(
-        task=task, phase=phase, mode=mode,
+        task=task, phase=phase,
         successes=len(successes), failures=len(samples) - len(successes),
         failure_rate=(len(samples) - len(successes)) / len(samples),
         first={k: samples[0][k] for k in metrics},

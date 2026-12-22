@@ -54,7 +54,7 @@ func prepareNote(ctx context.Context, page *rod.Page, in publication.Post, badge
 	}
 	tags := make([]string, len(in.Tags))
 	for i, raw := range in.Tags {
-		tags[i] = strings.TrimSpace(strings.TrimLeft(raw, "#"))
+		tags[i] = publication.Topic(raw)
 		if tags[i] == "" {
 			return nil, errors.New("empty topic")
 		}
@@ -353,7 +353,7 @@ func appendPublishTags(ctx context.Context, editor *rod.Element, tags []string) 
 	}
 
 	for _, raw := range tags {
-		tag := strings.TrimSpace(strings.TrimLeft(raw, "#"))
+		tag := publication.Topic(raw)
 		if tag == "" {
 			continue
 		}

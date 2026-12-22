@@ -8,38 +8,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-)
 
-func TestValidateLoopbackCDP(t *testing.T) {
-	for _, ok := range []string{
-		"",
-		"http://127.0.0.1:9222",
-		"http://localhost:9222",
-		"http://[::1]:9222",
-		"ws://127.0.0.1:9222/devtools/browser/abc",
-		"ws://localhost:9222/devtools/browser/abc",
-	} {
-		if err := ValidateLoopbackCDP(ok); err != nil {
-			t.Fatalf("expected valid loopback CDP %q, got %v", ok, err)
-		}
-	}
-	for _, bad := range []string{
-		"https://127.0.0.1:9222",
-		"wss://127.0.0.1:9222/devtools/browser/abc",
-		"http://0.0.0.0:9222",
-		"http://192.168.1.10:9222",
-		"http://example.com:9222",
-		"http://127.0.0.1",
-		"http://127.0.0.1:0",
-		"http://127.0.0.1:70000",
-		"http://user:pass@127.0.0.1:9222",
-		"not-a-url",
-	} {
-		if err := ValidateLoopbackCDP(bad); err == nil {
-			t.Fatalf("expected error for invalid CDP URL %q", bad)
-		}
-	}
-}
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
+)
 
 func TestSessionEnvironment(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +64,7 @@ func TestSessionEnvironment(t *testing.T) {
 	}
 }
 
-func TestCDPHandoffAndExternalAttach(t *testing.T) {
+func TestCDPHandoff(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte("<!doctype html><html><body>cdp-ok</body></html>"))
@@ -111,7 +83,7 @@ func TestCDPHandoffAndExternalAttach(t *testing.T) {
 	if !strings.HasPrefix(info.CDPURL, "http://127.0.0.1:") || !strings.HasPrefix(info.WSURL, "ws://127.0.0.1:") {
 		t.Fatalf("unexpected CDP endpoints: %+v", info)
 	}
-	if info.Headed || info.External || info.LeaseSeconds != int(DefaultCDPLease.Seconds()) {
+	if info.Headed || info.LeaseSeconds != int(DefaultCDPLease.Seconds()) {
 		t.Fatalf("unexpected CDP metadata: %+v", info)
 	}
 
@@ -135,30 +107,28 @@ func TestCDPHandoffAndExternalAttach(t *testing.T) {
 		t.Fatalf("unexpected /json/version payload: %v %+v", err, ver)
 	}
 
-	// Attach a second Session as an external CDP consumer, run a page action, and detach
-	// without terminating the host Chrome process.
-	guest := New(t.TempDir(), "cdp-guest", "/not-a-browser")
-	guest.SetExternalCDP(info.CDPURL)
-	guest.Acquire(time.Minute)
-	if err := guest.Start(); err != nil {
-		guest.Release()
-		t.Fatalf("external attach Start failed: %v", err)
+	// A CDP client can open and close a tab without stopping host Chrome.
+	guest := rod.New().Context(t.Context()).ControlURL(info.WSURL).NoDefaultDevice()
+	if err := guest.Connect(); err != nil {
+		t.Fatalf("connect CDP client: %v", err)
 	}
-	if err := guest.Page.Navigate(srv.URL); err != nil {
-		guest.Release()
-		t.Fatalf("external Navigate failed: %v", err)
+	page, err := guest.Page(proto.TargetCreateTarget{})
+	if err != nil {
+		t.Fatalf("create CDP client tab: %v", err)
 	}
-	if err := guest.Page.WaitLoad(); err != nil {
-		guest.Release()
-		t.Fatalf("external WaitLoad failed: %v", err)
+	if err := page.Navigate(srv.URL); err != nil {
+		t.Fatalf("navigate CDP client tab: %v", err)
 	}
-	v, err := guest.Page.Eval(`() => document.body.innerText`)
+	if err := page.WaitLoad(); err != nil {
+		t.Fatalf("load CDP client tab: %v", err)
+	}
+	v, err := page.Eval(`() => document.body.innerText`)
 	if err != nil || strings.TrimSpace(v.Value.Str()) != "cdp-ok" {
-		guest.Release()
-		t.Fatalf("unexpected external page text: %v %q", err, v.Value.Str())
+		t.Fatalf("unexpected CDP client page: %v", err)
 	}
-	guest.Release()
-	guest.Close()
+	if err := page.Close(); err != nil {
+		t.Fatalf("close CDP client tab: %v", err)
+	}
 
 	// Host Chrome must still be alive, and must self-heal if its original tab was closed.
 	host.Acquire(time.Minute)

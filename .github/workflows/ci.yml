@@ -14,8 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -24,8 +22,6 @@ jobs:
         run: go vet ./...
       - name: Offline Race Tests
         run: go test -race -count=1 -p 2 ./...
-      - name: Check ledger upgrade and rollback
-        run: bash scripts/check_ledger.sh
       - name: Check extension lifecycle
         run: bash scripts/check_extension.sh
       - name: Cross-Platform Build Check
