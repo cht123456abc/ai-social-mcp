@@ -109,6 +109,9 @@ func TestMatchCollapsedMultilineAndReceiptState(t *testing.T) {
 	if got := match(c, nil, []post{doneRow}, now, now); got != "local_789" {
 		t.Fatalf("expected collapsed multiline receipt match, got %q", got)
 	}
+	if got := match(c, []post{pendingRow}, []post{doneRow}, now, now); got != "" {
+		t.Fatalf("a same-title baseline row can complete processing and gain an ID: %q", got)
+	}
 }
 
 func TestParsePublishedFormats(t *testing.T) {

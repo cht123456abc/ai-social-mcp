@@ -334,6 +334,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 
 	var mu sync.Mutex
 	var submittedBody string
+	var submitCount atomic.Int32
 	var pubTime string
 	var transcodeReadsRemaining int
 	var brokenRow bool
@@ -429,6 +430,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 			}
 			</script>`)
 		case "/wx-submit":
+			submitCount.Add(1)
 			mu.Lock()
 			submittedBody = r.URL.Query().Get("b")
 			pubTime = time.Now().In(time.FixedZone("CST", 8*3600)).Format("2006年1月2日 15:04")
@@ -571,5 +573,136 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	}
 	if status := s.TaskStatus(pub2.ID); status.Submission != "verified" || status.Receipt != checked.Receipt {
 		t.Fatalf("expected persisted verified review, got %+v", status)
+	}
+	if submitCount.Load() != 2 {
+		t.Fatalf("review must not submit, count %d", submitCount.Load())
+	}
+}
+
+func TestWeChatEditorConflict(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, outer, controls, capture string
+	}{
+		{"hidden_position", "", `<div hidden class="position-display">不显示位置</div><div class="position-display">测试地点</div><label><input type="radio" checked>不定时</label>`, ""},
+		{"hidden_schedule", "", `<div class="position-display">不显示位置</div><label hidden><input type="radio" checked>不定时</label><label><input type="radio" checked>定时发表</label>`, ""},
+		{"duplicate_position", "", `<div class="position-display">不显示位置</div><div class="position-display">测试地点</div><label><input type="radio" checked>不定时</label>`, ""},
+		{"selected_schedule", "", `<div class="position-display">不显示位置</div><label><input type="radio" checked>不定时</label><label><input type="radio" checked>定时发表</label>`, ""},
+		{"position_replaced", "", "", "document.querySelector('.position-display').replaceWith(document.querySelector('.position-display').cloneNode(true))"},
+		{"schedule_replaced", "", "", "document.querySelector('label').replaceWith(document.querySelector('label').cloneNode(true))"},
+		{"iframe_route_changed", "", "", "history.replaceState({},'', '?draft=other')"},
+		{"iframe_owner_conflict", `<header>视频号ID：other</header>`, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testWeChatPublication(t, tc.outer, "", "", tc.controls, tc.capture, false)
+		})
+	}
+}
+
+func TestPublishEmptyBaseline(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, outer, list string
+		submit            bool
+	}{
+		{"confirmed", "", `<div class="post-list"><div>暂无作品</div></div>`, true},
+		{"unloaded", "", `<div class="post-list"><div hidden>暂无作品</div>正在加载</div>`, false},
+		{"loading_placeholder", "", `<div class="post-list" aria-busy="true"><div>暂无作品</div></div>`, false},
+		{"wrong_owner", "", `<header>视频号ID：other</header><div class="post-list">暂无作品</div>`, false},
+		{"multiple_lists", "", `<div class="post-list">暂无作品</div><div class="post-list">暂无作品</div>`, false},
+		{"missing_frame_evidence", `<div class="post-list">暂无作品</div>`, `<div>正在加载</div>`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testWeChatPublication(t, "", tc.outer, tc.list, "", "", tc.submit)
+		})
+	}
+}
+
+func testWeChatPublication(t *testing.T, outerEditor, outerList, list, controls, capture string, submit bool) {
+	t.Helper()
+	root := t.TempDir()
+	site := wechat_channels.Site()
+	var editorVisits, clicks, captures atomic.Int32
+	checkBaseline := list != ""
+	if list == "" {
+		list = `<div class="post-list">暂无作品</div>`
+	}
+	if controls == "" {
+		controls = `<div class="position-display">不显示位置</div><label><input type="radio" checked>不定时</label>`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case site.Home:
+			fmt.Fprint(w, `<header>视频号ID：owner</header>`)
+		case site.List:
+			fmt.Fprintf(w, `%s<iframe src="/items"></iframe>`, outerList)
+		case "/items":
+			if clicks.Load() == 0 {
+				fmt.Fprint(w, list)
+				return
+			}
+			now := time.Now().In(time.FixedZone("CST", 8*3600)).Format("2006年1月2日 15:04")
+			fmt.Fprintf(w, `<div class="post-list"><div class="post-feed-item" data-feed-id="new"><div class="post-title">标题</div><span class="time-label">%s</span></div></div>`, now)
+		case site.Upload:
+			editorVisits.Add(1)
+			fmt.Fprintf(w, `%s<iframe src="/editor" width="900" height="600"></iframe>`, outerEditor)
+		case "/editor":
+			fmt.Fprintf(w, `<header>视频号ID：owner</header><input type="file" accept=".mp4"><input placeholder="标题"><div contenteditable></div>
+			封面预览%s<button id="pub">发表</button>
+			<script>
+			document.addEventListener('click',e=>{if(e.target===pub){fetch('/captured');%s}},true)
+			pub.onclick=()=>fetch('/clicked',{method:'POST'}).then(()=>{document.body.innerText='发表成功'})
+			</script>`, controls, capture)
+		case "/captured":
+			captures.Add(1)
+		case "/clicked":
+			clicks.Add(1)
+		}
+	}))
+	defer srv.Close()
+	site.Origin = srv.URL
+	d, s := localService(t, root, site)
+	defer s.Close()
+	d.SetTestTiming(3*time.Second, 800*time.Millisecond, 2*time.Second, 2*time.Second, 100*time.Millisecond, 70*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: site.Platform}, Op: social.Inspect})
+	if ins.Account == "" {
+		t.Fatal(ins)
+	}
+	if checkBaseline && !submit {
+		// Make a slow list time out before any upload navigation.
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, 3*time.Second)
+		defer stop()
+	}
+	cmd := social.Command{
+		Scope: social.Scope{Platform: site.Platform, Account: ins.Account, Key: "attempt", Confirm: true},
+		Op:    "publish_with_video", Options: social.Options{Visibility: "公开可见"},
+		Media: social.Video{Platform: site.Platform, Account: ins.Account, Title: "标题", Content: "正文", Video: prepareTestMedia(t, root, "local.mp4")},
+	}
+	r := s.Invoke(ctx, cmd)
+	switch {
+	case submit:
+		if clicks.Load() != 1 || r.Submission != "verified" || r.Receipt != "new" {
+			t.Fatalf("expected one verified submit, count %d, result %+v", clicks.Load(), r)
+		}
+	case clicks.Load() != 0:
+		t.Fatalf("unexpected submit count %d, result %+v", clicks.Load(), r)
+	case checkBaseline:
+		if editorVisits.Load() != 0 || r.Submission != "not_sent" {
+			t.Fatalf("unverified baseline reached upload, count %d, result %+v", editorVisits.Load(), r)
+		}
+	case capture != "":
+		if captures.Load() != 1 || r.Submission != "unknown" {
+			t.Fatalf("expected capture to block the replaced control, count %d, result %+v", captures.Load(), r)
+		}
+	default:
+		if captures.Load() != 0 || r.Submission != "not_sent" {
+			t.Fatalf("expected preflight to block conflict, count %d, result %+v", captures.Load(), r)
+		}
 	}
 }

@@ -84,9 +84,11 @@ func readSnapshot(page *rod.Page, includeNotes bool) (profileSnapshot, error) {
  const me=unwrap(u?.userInfo), data=unwrap(u?.userPageData), basic=data?.basicInfo
  const tab=unwrap(u?.activeTab), lists=withNotes?unwrap(u?.notes):null
  const index=tab?.index??0, notes=Array.isArray(lists)?lists[index]:null
- const conflict=o=>Boolean(o?.userId && o?.user_id && o.userId!==o.user_id)
+ const conflict=o=>Boolean((o?.userId && o?.user_id && o.userId!==o.user_id) ||
+    (o?.redId && o?.red_id && o.redId!==o.red_id))
  const fetching=unwrap(u?.isFetchingNotes)
- const loaded=Array.isArray(fetching)?fetching[index]===false:unwrap(u?.notesLoading)===false
+ const loading=unwrap(u?.notesLoading)
+ const loaded=Array.isArray(fetching)?fetching[index]===false && loading!==true:loading===false
  const ready=location.href===location.origin+location.pathname &&
     tab?.query==='note' && tab.index===0 && Array.isArray(notes) &&
     loaded && !document.querySelector('.feeds-container[aria-busy="true"]') &&
@@ -94,7 +96,7 @@ func readSnapshot(page *rod.Page, includeNotes bool) (profileSnapshot, error) {
  return JSON.stringify({URL:location.origin+location.pathname,LoginID:me?.userId||me?.user_id,
  LoginRedID:me?.redId||me?.red_id, Guest:!!me?.guest||!!document.querySelector('.login-container'),
  OwnerID:basic?.userId||basic?.user_id,PageID:data?.userId||data?.user_id,Basic:basic,Interactions:data?.interactions,
- ConflictingID:[me,basic,data].some(conflict), NotesReady:ready,
+ ConflictingID:[me,basic,data].some(conflict)||!!notes?.some(n=>conflict(n?.noteCard?.user)), NotesReady:ready,
  Tab:tab?.query||'note',Notes:withNotes?notes:undefined})
 }`, includeNotes)
 	if err != nil {

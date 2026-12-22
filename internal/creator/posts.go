@@ -28,10 +28,10 @@ func (d Site) resolveListPath(handle string) string {
 }
 
 func (d *Session) list(ctx context.Context, account string) ([]post, social.Result) {
-	return d.Site.rows(ctx, social.View{Page: d.Page, Account: account, Identity: d.status})
+	return d.Site.rows(ctx, social.View{Page: d.Page, Account: account, Identity: d.status}, true)
 }
 
-func (d Site) rows(ctx context.Context, v social.View) ([]post, social.Result) {
+func (d Site) rows(ctx context.Context, v social.View, receiptOnly bool) ([]post, social.Result) {
 	handle, _ := v.Identity.Data["handle"].(string)
 	account := v.Account
 	if handle == "" || v.Identity.Account != account {
@@ -53,7 +53,7 @@ func (d Site) rows(ctx context.Context, v social.View) ([]post, social.Result) {
 		case browser.RouteLogin:
 			return nil, social.Fail("login_required", "account", "登录已失效，请重新登录。")
 		}
-		value, err := p.Eval(d.Read, d.Origin, listPath, false, handle)
+		value, err := p.Eval(d.Read, d.Origin, listPath, false, handle, receiptOnly)
 		var rows []post
 		if err != nil || value.Value.Unmarshal(&rows) != nil || rows == nil {
 			time.Sleep(350 * time.Millisecond)
@@ -94,7 +94,7 @@ func (d Site) rows(ctx context.Context, v social.View) ([]post, social.Result) {
 }
 
 func (d Site) findPost(ctx context.Context, v social.View, feed string) (post, social.Result) {
-	rows, r := d.rows(ctx, v)
+	rows, r := d.rows(ctx, v, false)
 	if r.Code != "" {
 		return post{}, r
 	}
@@ -144,7 +144,7 @@ func (d Site) SearchPosts(ctx context.Context, v social.View, in SearchInput) so
 }
 
 func (d Site) posts(ctx context.Context, v social.View, limit int, keyword string) social.Result {
-	rows, r := d.rows(ctx, v)
+	rows, r := d.rows(ctx, v, false)
 	if r.Code != "" {
 		return r
 	}

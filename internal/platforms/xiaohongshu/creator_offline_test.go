@@ -223,6 +223,27 @@ func TestRodOfflineCreator(t *testing.T) {
 		}
 	})
 	t.Run("publish_guards", func(t *testing.T) { testPublishGuards(t, p) })
+	t.Run("TestPublishEmptyBaseline", func(t *testing.T) {
+		for _, tc := range []struct {
+			state string
+			allow bool
+		}{
+			{"", true},
+			{"u.notesLoaded=false", false},
+			{"u.isFetchingNotes.value[0]=true", false},
+			{"u.notesLoading=true", false},
+			{"u.userPageData.value.userId='someone-else'", false},
+			{"u.userInfo.value.red_id='someone-else'", false},
+			{"u.notes.value[0]=[feed];feed.noteCard.user.user_id='someone-else'", false},
+		} {
+			p.MustNavigate(home + "explore").MustWaitLoad()
+			p.MustEval("()=>{const u=window.__INITIAL_STATE__.user;u.notes.value[0]=[];u.hasMore=false;u.notesLoaded=true;" + tc.state + "}")
+			before, check := publishProfile(ctx, p, fixtureAccount)
+			if (check.Code == "") != tc.allow || len(before.Notes) != 0 {
+				t.Errorf("baseline %q: %s, %d notes", tc.state, check.Code, len(before.Notes))
+			}
+		}
+	})
 	d.Page = p
 	d.Chrome = "/invalid/offline-only"
 	s := actionService(t, d)

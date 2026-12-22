@@ -55,15 +55,16 @@ type publishOwner struct {
 var publishGuard string
 
 const publishPage = `
- const documents=()=>frame
-   ? Array.from(document.querySelectorAll('iframe'),f=>f.contentDocument).filter(d=>d&&d.location.origin===originURL)
-   : [document]
+ const isVisible=e=>e.getClientRects().length&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})
+ const frames=()=>Array.from(document.querySelectorAll('iframe'))
+ const sameOriginFrames=frames=>frames.map(f=>f.contentDocument).filter(d=>d?.location.origin===originURL)
+ const documents=()=>frame ? sameOriginFrames(frames().filter(isVisible)) : [document]
  // Query and fragment changes can select another draft without replacing the form.
  const onPage=()=>location.href===originURL+path
  let badgeSeen=false
  const sameOwner=()=>{
    const pattern=new RegExp(owner.Pattern,'g')
-   const docs=frame?[document,...documents()]:[document]
+   const docs=frame?[document,...sameOriginFrames(frames())]:[document]
    const ids=docs.flatMap(d=>[...d.querySelectorAll(owner.Selector)].flatMap(el=>
      Array.from((el.innerText||'').matchAll(pattern),m=>m[1])))
    if(!ids.length)return !badgeSeen
@@ -156,7 +157,7 @@ func (d *Session) openUpload(p *rod.Page) bool {
 // Return a document-bound function for the final submit. Re-resolve the full
 // form both on entry and in the window and target capture handlers.
 const form = `(originURL,path,frame,owner,title,body,visibility,button,stage)=>{` + publishPage + `
- const visible=(d,s)=>[...d.querySelectorAll(s)].filter(e=>e.getClientRects().length&&e.checkVisibility({visibilityProperty:true}))
+ const visible=(d,s)=>[...d.querySelectorAll(s)].filter(isVisible)
  const resolve=()=>{
    if(!onPage())return 'route_mismatch'
    if(!sameOwner())return 'account_mismatch'
@@ -190,7 +191,9 @@ const form = `(originURL,path,frame,owner,title,body,visibility,button,stage)=>{
  if(stage==='fill'||(stage==='configure'&&initial.ready))return {ok:true}
  const {target,controls}=initial
  const win=target.ownerDocument.defaultView
+ const targetURL=win.location.href
  const current=()=>{
+   if(win.location.href!==targetURL)return false
    const now=resolve()
    return now.target===target&&now.ready===initial.ready&&now.controls.length===controls.length&&
      controls.every((node,i)=>node===now.controls[i]&&node.isConnected)
@@ -515,6 +518,10 @@ func titleMatches(actual, title, content string) bool {
 func match(c social.Command, before, after []post, start, end time.Time) string {
 	seen := map[string]bool{}
 	for _, row := range before {
+		// A prior processing row with no platform ID may gain one on completion.
+		if strings.HasPrefix(row.ID, "pending_") && titleMatches(row.Title, c.Media.Title, c.Media.Content) {
+			return ""
+		}
 		seen[row.ID] = true
 	}
 	var ref string
