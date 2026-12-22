@@ -126,6 +126,10 @@ func TestConnectedWrite(t *testing.T) {
 		t.Fatalf("replay %+v", r)
 	}
 	in.Args["target"] = "fake"
+	if r := run(); r.Code != "key_conflict" || calls != 2 {
+		t.Fatal("reused key escaped", r)
+	}
+	in.Key = "fabricated"
 	if r := run(); r.Submission != "unknown" || calls != 2 {
 		t.Fatalf("fake %+v", r)
 	}

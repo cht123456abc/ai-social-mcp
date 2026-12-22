@@ -146,6 +146,11 @@ with launch("second", "second") as call:
     result = call("run", platform=slot, action=origin)
     assert result["data"]["same_origin"], result
 
+with launch("modified", "modified") as call:
+    expect_capabilities(call, [rules, origin])
+    assert call("run", platform=slot, action=rules)["data"] == {"section": "rules", "revision": 2}
+    assert call("run", platform=slot, action=origin)["data"]["same_origin"]
+
 with launch("removed-one", "removed_one") as call:
     expect_capabilities(call, [origin])
     call("run", platform=slot, action=rules, code="unsupported")

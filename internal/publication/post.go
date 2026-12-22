@@ -68,7 +68,11 @@ func Prepare(ctx context.Context, v social.View, in Post, execute func(context.C
 			in.Images[i], hashed.Images[i] = dst, hash
 		}
 	}
-	fp := Fingerprint(v, hashed)
+	fp := func(slot string) social.Fingerprint {
+		scope := v
+		scope.Platform = slot
+		return Fingerprint(scope, hashed)
+	}
 	ready = true
-	return social.Intent{Fingerprint: &fp, Cleanup: clean, Execute: func(ctx context.Context, submit social.Submit) social.Result { return execute(ctx, v, in, submit) }}, social.Success()
+	return social.Intent{Fingerprint: fp, Cleanup: clean, Execute: func(ctx context.Context, submit social.Submit) social.Result { return execute(ctx, v, in, submit) }}, social.Success()
 }

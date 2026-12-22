@@ -15,8 +15,8 @@ import (
 )
 
 // Restrict capture to the login widget, never the containing page.
-const loginWidget = `(originURL,loginOriginURL,selector,text)=>{
- if(location.origin!==originURL&&location.origin!==loginOriginURL)return null
+const loginWidget = `(originURL,selector,text)=>{
+ if(location.origin!==originURL)return null
  const nodes=document.querySelectorAll(selector)
  const matches=Array.from(nodes).filter(e=>{
  const {width,height}=e.getBoundingClientRect()
@@ -66,7 +66,7 @@ func (d Site) loginQR(ctx context.Context, page *rod.Page) social.Result {
 	defer p.CancelTimeout()
 	switched := false
 	for p.GetContext().Err() == nil {
-		el, err := p.ElementByJS(rod.Eval(loginWidget, d.Origin, d.loginOrigin(), d.QRSelector, d.QRText))
+		el, err := p.ElementByJS(rod.Eval(loginWidget, d.Origin, d.QRSelector, d.QRText))
 		if err != nil {
 			break
 		}

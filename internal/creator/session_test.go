@@ -97,9 +97,9 @@ func TestLocalWorkflow(t *testing.T) {
 						fmt.Fprint(w, `<div class="name-test">测试抖音</div><div class="unique_id-test">抖音号：test_123</div>`)
 					}
 				case site.List, "/items":
-					row := `<article class="creator-work-card-test" data-aweme-id="123"><button class="creator-work-card__title-test">样片</button><span>__PUB_TIME__</span><span>私密</span></article>`
+					row := `<article class="creator-work-card-test" data-aweme-id="123"><button class="creator-work-card__title-test">样片 模拟</button><span>__PUB_TIME__</span><span>私密</span></article>`
 					if site.Frame {
-						row = `<div class="post-feed-item"><div class="post-title">样片</div><span class="time-label">__PUB_TIME__</span></div>`
+						row = `<div class="post-feed-item" data-object-id="123"><div class="post-title">样片 模拟</div><span class="post-visibility">公开</span><span class="time-label">__PUB_TIME__</span></div>`
 					}
 					if site.Frame && r.URL.Path == site.List {
 						fmt.Fprint(w, `<iframe src="/items"></iframe>`)
@@ -119,7 +119,7 @@ func TestLocalWorkflow(t *testing.T) {
 					} else {
 						fmt.Fprint(w, `<label data-checked=true><input type=checkbox checked>公开</label><label data-checked=false><input type=checkbox>好友可见</label><label data-checked=false><input type=checkbox onchange="let a=document.querySelectorAll('label');a[0].dataset.checked=false;a[0].firstChild.checked=false;a[2].dataset.checked=true">仅自己可见</label><label data-checked=true><input type=checkbox checked>立即发布</label><label data-checked=false><input type=checkbox>定时发布</label>`)
 					}
-					fmt.Fprint(w, `<button onclick="if(document.querySelector('input').files.length){const d=new Date(Date.now()+8*3600*1000);const pad=n=>String(n).padStart(2,'0');localStorage.pubTime=d.getUTCFullYear()+'年'+(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日 '+pad(d.getUTCHours())+':'+pad(d.getUTCMinutes());localStorage.sent=1;document.body.innerText='发布成功'}">`+site.Button+`</button>`)
+					fmt.Fprint(w, `<button onclick="if(document.querySelector('input').files.length){const d=new Date(Date.now()+8*3600*1000);const pad=n=>String(n).padStart(2,'0');localStorage.pubTime=d.getUTCFullYear()+'年'+(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日 '+pad(d.getUTCHours())+':'+pad(d.getUTCMinutes());localStorage.sent=1;document.body.dataset.awemeId='123';document.body.dataset.objectId='123';document.body.innerText='发布成功'}">`+site.Button+`</button>`)
 				}
 			}))
 			defer srv.Close()
@@ -160,11 +160,7 @@ func TestLocalWorkflow(t *testing.T) {
 				t.Fatal(pub)
 			}
 			ref := pub.Receipt
-			if site.Frame {
-				if !strings.HasPrefix(ref, "local_") {
-					t.Fatal(pub)
-				}
-			} else if ref != "123" {
+			if ref != "123" {
 				t.Fatal(pub)
 			}
 			req.Key = "new-key"

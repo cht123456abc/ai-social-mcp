@@ -178,7 +178,7 @@ func TestDouyinMultilineEmojiHashtagPublish(t *testing.T) {
 				const t = document.querySelector('input[placeholder*="标题"]').value
 				const b = ed.innerText.replace(/\u200b/g, '').trim()
 				fetch('/submit?t=' + encodeURIComponent(t) + '&b=' + encodeURIComponent(b), {method: 'POST'}).then(() => {
-					document.body.innerText = '发布成功'
+					document.body.dataset.awemeId='dy-101';document.body.innerText = '发布成功'
 				})
 			}
 			</script>`)
@@ -262,7 +262,7 @@ func TestPublishConfigureTimeoutReturnsNotSent(t *testing.T) {
 			<label data-checked="false"><input type="checkbox">仅自己可见</label>
 			<label data-checked="true"><input type="checkbox" checked>立即发布</label>
 			<label data-checked="false"><input type="checkbox">定时发布</label>
-			<button onclick="fetch('/clicked',{method:'POST'}).then(()=>{document.body.innerText='发布成功'})">发布</button>`, banner)
+			<button onclick="fetch('/clicked',{method:'POST'}).then(()=>{document.body.dataset.awemeId='dy-retry-ok';document.body.innerText='发布成功'})">发布</button>`, banner)
 		case "/clicked":
 			submitClicks.Add(1)
 			w.WriteHeader(200)
@@ -363,10 +363,28 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 					// Real WeChat Channels transcoding state: .post-time has 处理中 and no .time-label yet.
 					items = append(items, fmt.Sprintf(`<div class="post-feed-item" style="padding:16px"><div class="post-title">%s</div><div class="post-time">处理中</div></div>`, html.EscapeString(collapsed)))
 				} else {
-					items = append(items, fmt.Sprintf(`<div class="post-feed-item" style="padding:16px"><div class="post-title">%s</div><div class="post-time"><span class="time-label">%s</span></div></div>`, html.EscapeString(collapsed), curTime))
+					id, scope := "wx-new", "公开"
+					if mismatch == "other-video" {
+						id = "unrelated"
+					}
+					if mismatch == "prior" {
+						id = "wx-old"
+					}
+					if mismatch == "missing-id" {
+						id = ""
+					}
+					if mismatch == "missing-scope" {
+						scope = ""
+					}
+					if mismatch == "body-only" {
+						_, collapsed, _ = strings.Cut(collapsed, "复核测试 ")
+					}
+					items = append(items, fmt.Sprintf(`<div data-feed-id="%s" class="post-feed-item" style="padding:16px"><div class="post-title">%s</div><div class="post-visibility">%s</div><div class="post-time"><span class="time-label">%s</span></div></div>`, id, html.EscapeString(collapsed), scope, curTime))
 				}
 			}
-			items = append(items, `<div class="post-feed-item"><div class="post-title">旧作品</div><div class="post-time"><span class="time-label">2026年12月17日 10:00</span></div></div>`)
+			if mismatch != "prior" {
+				items = append(items, `<div data-feed-id="wx-old" class="post-feed-item"><div class="post-title">旧作品</div><div class="post-time"><span class="time-label">2026年12月17日 10:00</span></div></div>`)
+			}
 			fmt.Fprint(w, strings.Join(items, ""))
 		case site.Upload:
 			fmt.Fprint(w, `<iframe src="/edit-frame" style="width:900px;height:600px;border:0"></iframe>`)
@@ -378,9 +396,9 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 			<script>
 			function pubWx(){
 				if(!document.querySelector('input[type=file]').files.length)return
-				const b=document.querySelector('[contenteditable]').innerText.replace(/\u200b/g,'').trim()
+				const b=document.querySelector('input[placeholder="短标题"]').value+" "+document.querySelector('[contenteditable]').innerText.replace(/\u200b/g,'').trim()
 				fetch('/wx-submit?b='+encodeURIComponent(b),{method:'POST'}).then(()=>{
-					document.body.innerText='发表成功'
+					document.body.dataset.feedId='wx-new';document.body.innerText='发表成功'
 				})
 			}
 			</script>`)
@@ -419,7 +437,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 		Scope: social.Scope{Action: "post.publish", Platform: "wechat_channels", Account: ins.Account, Confirm: true, Key: "wx-pub-1"},
 		Args:  map[string]any{"video": videoPath, "title": "Sign4 短标题", "content": body, "visibility": "公开可见"},
 	})
-	if pub.Submission != "verified" || !strings.HasPrefix(pub.Receipt, "local_") {
+	if pub.Submission != "verified" || pub.Receipt != "wx-new" {
 		t.Fatalf("expected verified after transcoding polls, got %+v", pub)
 	}
 
@@ -455,7 +473,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 			"published":  curPubTime,
 		},
 	}
-	for _, wrong := range []string{"outer", "frame", "ambiguous", "broken"} {
+	for _, wrong := range []string{"outer", "frame", "ambiguous", "broken", "other-video", "prior", "missing-id", "missing-scope", "body-only"} {
 		mu.Lock()
 		conflict = wrong
 		mu.Unlock()
@@ -472,7 +490,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	}
 	q.Verify["video"] = reviewVideo
 	checked := s.CheckTask(ctx, q)
-	if checked.Submission != "verified" || !strings.HasPrefix(checked.Receipt, "local_") {
+	if checked.Submission != "verified" || checked.Receipt != "wx-new" {
 		t.Fatalf("expected CheckTask(verify) to verify collapsed multiline post, got %+v", checked)
 	}
 	if status := s.TaskStatus(pub2.ID); status.Submission != "verified" || status.Receipt != checked.Receipt {
@@ -550,7 +568,7 @@ func testWeChatPublication(t *testing.T, outerEditor, outerList, list, controls,
 				return
 			}
 			now := time.Now().In(time.FixedZone("CST", 8*3600)).Format("2006年1月2日 15:04")
-			fmt.Fprintf(w, `<div class="post-list"><div class="post-feed-item" data-feed-id="new"><div class="post-title">标题</div><span class="time-label">%s</span></div></div>`, now)
+			fmt.Fprintf(w, `<div class="post-list"><div class="post-feed-item" data-feed-id="new"><div class="post-title">标题 正文</div><span class="post-visibility">公开</span><span class="time-label">%s</span></div></div>`, now)
 		case site.Upload:
 			editorVisits.Add(1)
 			fmt.Fprintf(w, `%s<iframe src="/editor" width="900" height="600"></iframe>`, outerEditor)
@@ -559,7 +577,7 @@ func testWeChatPublication(t *testing.T, outerEditor, outerList, list, controls,
 			封面预览%s<button id="pub">发表</button>
 			<script>
 			document.addEventListener('click',e=>{if(e.target===pub){fetch('/captured');%s}},true)
-			pub.onclick=()=>fetch('/clicked',{method:'POST'}).then(()=>{document.body.innerText='发表成功'})
+			pub.onclick=()=>fetch('/clicked',{method:'POST'}).then(()=>{document.body.dataset.feedId='new';document.body.innerText='发表成功'})
 			</script>`, controls, capture)
 		case "/captured":
 			captures.Add(1)

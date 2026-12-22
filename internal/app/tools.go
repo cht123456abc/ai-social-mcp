@@ -9,18 +9,26 @@ import (
 	"strings"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
-
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func register[T any](s *mcp.Server, name, desc string, run func(context.Context, T) social.Result) {
-	// All tools share the same envelope. Advertise only the invariant field.
+	// Describe the shared result once, without enumerating optional fields.
 	tool := &mcp.Tool{Name: name, Description: desc}
-	tool.OutputSchema = map[string]any{"type": "object", "required": []string{"state"}, "properties": map[string]any{"state": map[string]string{"type": "string"}}}
+	tool.OutputSchema = map[string]any{"type": "object", "required": []string{"state"}}
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in T) (*mcp.CallToolResult, social.Result, error) {
 		r := run(ctx, in)
+		// Source and build metadata remain on the stored task.
+		if name != "social_task" {
+			r.Source, r.AdapterVersion = "", ""
+		}
+		if r.Data["sent_at"] != nil {
+			r.Data = maps.Clone(r.Data)
+			delete(r.Data, "sent_at")
+			delete(r.Data, "review_digest")
+		}
 		var imgContent *mcp.ImageContent
 		if img, ok := r.Data["image"].(string); ok && strings.HasPrefix(img, "data:image/") {
 			header, payload, found := strings.Cut(img, ";base64,")

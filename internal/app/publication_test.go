@@ -321,3 +321,48 @@ func TestMediaKeyConflict(t *testing.T) {
 		}
 	}
 }
+
+func TestReusedKeyIsBoundAcrossRestarts(t *testing.T) {
+	for _, mode := range []string{"verified", "unknown"} {
+		f := &publicationFixture{mode: mode}
+		path := filepath.Join(t.TempDir(), "tasks.sqlite")
+		s := publicationService(t, path, "xiaohongshu", f)
+		in := social.RunArgs{Scope: social.Scope{Platform: "xiaohongshu", Action: "post.publish", Confirm: true, Account: fixtureAccount, Key: "first"}, Args: map[string]any{"title": "one", "video": f.video}}
+		original := s.Run(t.Context(), in)
+		in.Key = "retry"
+		if r := s.Run(t.Context(), in); !r.Reused || r.ID != original.ID {
+			t.Fatal(r)
+		}
+		s.Close()
+		s = publicationService(t, path, "xiaohongshu", f)
+		in.Args["title"] = "two"
+		if r := s.Run(t.Context(), in); r.Code != "key_conflict" || f.clicks.Load() != 1 {
+			t.Error(mode, r, f.clicks.Load())
+		}
+		s.Close()
+	}
+}
+
+func TestAccountAcrossSlots(t *testing.T) {
+	for _, slots := range [][]string{{"demo", "demo:work"}, {"demo:work", "demo"}, {"demo:work", "demo:other"}} {
+		for _, outcome := range []string{"verified", "unknown"} {
+			file := filepath.Join(t.TempDir(), "tasks.sqlite")
+			f := &publicationFixture{mode: outcome}
+			s := publicationService(t, file, slots[0], f)
+			in := social.RunArgs{Scope: social.Scope{Platform: slots[0], Account: fixtureAccount, Confirm: true, Key: "one", Action: "post.publish"}, Args: map[string]any{"title": "same", "video": f.video}}
+			a := s.Run(t.Context(), in)
+			s.Close()
+			s = publicationService(t, file, slots[1], f)
+			in.Platform, in.Key = slots[1], "two"
+			b := s.Run(t.Context(), in)
+			if a.ID == "" || b.ID != a.ID || !b.Reused || b.Submission != outcome || f.clicks.Load() != 1 {
+				t.Error(slots, outcome, b, f.clicks.Load())
+			}
+			in.Key, in.Args["title"] = "one", "changed"
+			if got := s.Run(t.Context(), in); got.Code != "key_conflict" || f.clicks.Load() != 1 {
+				t.Error(slots, got)
+			}
+			s.Close()
+		}
+	}
+}

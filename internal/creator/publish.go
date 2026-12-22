@@ -391,22 +391,27 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 		}
 		return social.Uncertain("")
 	}
-	// Keep the editor intact if verification is requested. Only navigate away
-	// after the site itself has reported success or returned to management.
+	// A matching title in the management list alone cannot identify a
+	// submission. Require an ID on the editor's own visible success message.
+	pending := social.Uncertain("")
 	for time.Since(started) < d.submitWindow() && ctx.Err() == nil {
 		time.Sleep(500 * time.Millisecond)
 		if browser.CheckRoute(p) == browser.RouteVerification {
 			return d.challenge(p)
 		}
-		state, err := p.Eval(`(originURL,path,frame)=>{
- if(location.origin!==originURL)return ''
- if(location.pathname===path)return 'list'
- const docs=frame
-   ? Array.from(document.querySelectorAll('iframe'),f=>f.contentDocument).filter(d=>d&&d.location.origin===originURL)
-   : [document]
- const t=docs.map(d=>d.body?.innerText||'').join('\n')
- if(/接收短信验证码|使用原设备扫码|安全验证/.test(t))return 'challenge'
- return /发布成功|发表成功/.test(t)?'done':''
+		state, err := p.Eval(`(origin,path,frame)=>{
+ if(location.origin!==origin||location.pathname===path)return 'stop'
+ const docs=frame?[...document.querySelectorAll('iframe')].filter(e=>e.getClientRects().length)
+ .map(e=>e.contentDocument).filter(d=>d?.location.origin===origin):[document]
+ const text=docs.map(d=>d.body?.innerText||'').join('\n')
+ if(/接收短信验证码|使用原设备扫码|安全验证/.test(text))return 'challenge'
+ if(!/发布成功|发表成功/.test(text))return ''
+ const nodes=docs.flatMap(d=>[...d.querySelectorAll(frame?'[data-object-id],[data-feed-id]':'[data-aweme-id]')])
+ .filter(e=>e.getClientRects().length&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})
+ &&!e.closest('[contenteditable],[aria-hidden=true],[inert]')&&/^(发布成功|发表成功)[!！。]?$/.test(e.innerText.trim()))
+ if(nodes.length!==1)return 'stop'
+ const ids=[...new Set(frame?[nodes[0].dataset.objectId,nodes[0].dataset.feedId].filter(Boolean):[nodes[0].dataset.awemeId])]
+ return ids.length===1&&/^[A-Za-z0-9_-]{1,128}$/.test(ids[0])?'id:'+ids[0]:'stop'
  }`, d.Origin, d.List, d.Frame)
 		if err != nil || state.Value.Str() == "" {
 			continue
@@ -414,6 +419,16 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 		if state.Value.Str() == "challenge" {
 			return d.challenge(p)
 		}
+		expected, ok := strings.CutPrefix(state.Value.Str(), "id:")
+		if !ok {
+			return pending
+		}
+		for _, row := range before {
+			if row.ID == expected {
+				return pending
+			}
+		}
+		pending.Data = map[string]any{"review_digest": social.Digest(expected)}
 		deadline := time.Now().Add(d.receiptWindow())
 		for {
 			after, res := d.list(ctx, v)
@@ -421,9 +436,9 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 				if res.Code == "verification" {
 					return d.challenge(p)
 				}
-				return social.Uncertain("")
+				return pending
 			}
-			if ref := match(in, before, after, started, time.Now()); ref != "" {
+			if ref := match(in, before, after, started, time.Now()); ref == expected {
 				return social.Verified(v.Account, ref)
 			}
 			if receiptState(in, before, after) == "terminal" || time.Now().After(deadline) || ctx.Err() != nil {
@@ -434,12 +449,12 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 			case <-t.C:
 			case <-ctx.Done():
 				t.Stop()
-				return social.Uncertain("")
+				return pending
 			}
 		}
 		break
 	}
-	return social.Uncertain("")
+	return pending
 }
 
 func parsePublished(raw string) (time.Time, error) {
@@ -522,7 +537,7 @@ func match(in publication.Post, before, after []post, start, end time.Time) stri
 		if ref != "" || row.Status != "" || row.ID == "" {
 			return ""
 		}
-		if row.Visibility != in.Visibility && (row.Visibility != "" || in.Visibility == "仅自己可见") {
+		if strings.HasPrefix(row.ID, "local_") || strings.HasPrefix(row.ID, "pending_") || row.Visibility != in.Visibility || normalizeSpace(row.Title) != normalizeSpace(in.Title+" "+in.Content) {
 			return ""
 		}
 		at, e := parsePublished(row.Published)

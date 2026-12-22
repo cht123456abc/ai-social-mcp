@@ -46,7 +46,7 @@ func Fingerprint(v social.View, in Post) social.Fingerprint {
 		return social.Digest([]string{"platform", social.Digest(x)})
 	}
 	f := social.Fingerprint{ID: id(in), Key: social.Digest([]string{"platform", v.Platform, v.Account, op, v.Key}), Action: op}
-	f.OtherKey = social.Digest([]string{"platform", v.Platform, v.Account, other, v.Key})
+	f.OtherKeys = []string{social.Digest([]string{"platform", v.Platform, v.Account, other, v.Key})}
 	texts := []string{in.Content}
 	lf := strings.ReplaceAll(strings.ReplaceAll(in.Content, "\r\n", "\n"), "\r", "\n")
 	if strings.Contains(lf, "\n") {

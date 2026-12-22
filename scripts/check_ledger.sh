@@ -15,6 +15,17 @@ git archive v2.17.0 | tar -x -C "$scratch/v217"
 git show '7ecaf24:internal/social/ledger_v217_test.go' |
     sed "s/WHERE intent NOT LIKE/WHERE id NOT LIKE 'key:%' AND intent NOT LIKE/" |
     sed '/assertLedgerV217Status(t, s, f.id, f.slot, f.op, want, receipt)/a\
+                if f.key == "image" && phase == "return" {\
+                    in.Args["title"]="changed-after-reuse"\
+                    if result:=s.Run(t.Context(),in); result.Code!="key_conflict" || p.clicks!=0 {t.Fatal("reused-key rollback",result,p.clicks)}\
+                }\
+                if f.key == "xhs-video" && phase == "advance" {\
+                    in.Platform, in.Key = "xiaohongshu", "cross-profile"\
+                    main := publishers[in.Platform]\
+                    if result := s.Run(t.Context(), in); !result.Reused || result.ID != f.id || main.clicks != 0 {\
+                        t.Fatal("cross-profile replay", result, main.clicks)\
+                    }\
+                }\
                 if f.key == "image" && phase == "advance" {\
                     in.Key=f.key; in.Args=map[string]any{"title":"switch", "video":asset("switch.mp4","switch")}\
                     if result:=s.Run(t.Context(),in); result.Code!="key_conflict" || p.clicks!=0 {t.Fatal("media-switch rollback",result,p.clicks)}\

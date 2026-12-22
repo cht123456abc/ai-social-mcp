@@ -59,8 +59,13 @@ func (f *costPublicationFixture) prepare(ctx context.Context, v social.View, in 
 			f.observations[in.Title] = in
 			return nil
 		})
-		if err != nil || f.workload.review {
+		if err != nil {
 			return social.Uncertain("")
+		}
+		if f.workload.review {
+			r := social.Uncertain("")
+			r.Data = map[string]any{"review_digest": social.Digest(costReceipt)}
+			return r
 		}
 		return social.Verified(v.Account, costReceipt)
 	})
@@ -71,7 +76,7 @@ func (f *costPublicationFixture) review(_ context.Context, v social.View, old so
 	defer f.mu.Unlock()
 	title, _ := args["title"].(string)
 	in, ok := f.observations[title]
-	if !ok || old.Action != "publish_with_video" || v.Account != costAccount ||
+	if !ok || old.Data["review_digest"] != social.Digest(costReceipt) || old.Action != "publish_with_video" || v.Account != costAccount ||
 		args["video"] != in.Video || args["content"] != in.Content || args["visibility"] != in.Visibility ||
 		args["published"] == nil || args["published"] != old.Data["started_at"] {
 		return ""
@@ -156,6 +161,7 @@ func runCostFixtureMCP(ctx context.Context) error {
 	}
 	policy := social.DefaultRiskPolicy()
 	policy.WriteMin, policy.WriteJitter = 0, 0
+	policy.ReadMin, policy.ReadJitter = 0, 0
 	s.SetRiskGuard(social.NewRiskGuard(policy))
 	if err := server(s).Run(ctx, &mcp.StdioTransport{}); err != nil {
 		return err

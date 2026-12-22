@@ -4,10 +4,10 @@ package creator
 import "time"
 
 type Site struct {
-	Platform, Origin, LoginOrigin, Home, List, Upload            string
+	Platform, Origin, Home, List, Upload                         string
 	ProfileSelector, HandlePattern, QRSelector, QRText           string
-	QRSwitchSelector, UploadEntryButton, LoginAdvice             string
-	Identity, Read, Editor, Button, EditPath, Verification       string
+	QRSwitchSelector, UploadEntryButton                          string
+	Read, Editor, Button, EditPath, Verification                 string
 	Private                                                      bool
 	Frame                                                        bool
 	fillTimeout, configureTimeout, submitTimeout, receiptTimeout time.Duration

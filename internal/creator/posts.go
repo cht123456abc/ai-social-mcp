@@ -3,7 +3,6 @@ package creator
 import (
 	"context"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
@@ -86,7 +85,7 @@ func (d Site) list(ctx context.Context, v social.View) ([]post, social.Result) {
 // Review only reads the original file and the authenticated management list.
 // Reconstruct the same content-addressed intent used by social.Service.
 func (d Site) review(ctx context.Context, v social.View, old social.Result, verify map[string]any) string {
-	if old.Action != "publish_with_video" {
+	if old.Action != "publish_with_video" || old.Data["review_digest"] == nil {
 		return ""
 	}
 	var in VideoPost
@@ -130,7 +129,11 @@ func (d Site) review(ctx context.Context, v social.View, old social.Result, veri
 	if res.Code != "" {
 		return ""
 	}
-	return match(post, nil, rows, at, at)
+	ref := match(post, nil, rows, at, at)
+	if ref == "" || old.Data["review_digest"] != social.Digest(ref) {
+		return ""
+	}
+	return ref
 }
 
 func reviewTimeMatches(old social.Result, published time.Time) bool {
@@ -141,7 +144,7 @@ func reviewTimeMatches(old social.Result, published time.Time) bool {
 	}
 	sent, hasSent := old.Data["sent_at"]
 	if !hasSent {
-		return strings.HasPrefix(old.AdapterVersion, "2.") && published.Truncate(time.Minute).After(started.Truncate(time.Minute))
+		return false
 	}
 	value, _ := sent.(string)
 	issued, err := time.Parse(time.RFC3339, value)

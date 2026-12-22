@@ -41,7 +41,7 @@ func TestReviewUsesSubmissionTime(t *testing.T) {
 		want          bool
 	}{
 		{"v2_same_minute", "2.17.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started, false},
-		{"v2_later_minute", "2.17.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started.Add(time.Minute), true},
+		{"v2_later_minute", "2.17.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started.Add(time.Minute), false},
 		{"v2_no_time", "2.17.0", nil, started.Add(time.Minute), false},
 		{"v3_no_click", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started.Add(time.Minute), false},
 		{"v3_before_click_minute", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Add(time.Minute).Format(time.RFC3339)}, started, false},
@@ -130,12 +130,13 @@ func TestMatchCollapsedMultilineAndReceiptState(t *testing.T) {
 	if st := receiptState(c, nil, nil); st != "missing" {
 		t.Fatalf("expected missing state, got %q", st)
 	}
+	pendingRow.Title = c.Title + " " + pendingRow.Title
 	doneRow := post{
-		ID:        "local_789",
-		Title:     "第一段 第二段 ✨ #手写签名 #签名小程序",
+		ID: "stable789", Visibility: "公开可见",
+		Title:     c.Title + " 第一段 第二段 ✨ #手写签名 #签名小程序",
 		Published: pub,
 	}
-	if got := match(c, nil, []post{doneRow}, now, now); got != "local_789" {
+	if got := match(c, nil, []post{doneRow}, now, now); got != "stable789" {
 		t.Fatalf("expected collapsed multiline receipt match, got %q", got)
 	}
 	if got := match(c, []post{pendingRow}, []post{doneRow}, now, now); got != "" {
@@ -164,5 +165,20 @@ func TestParsePublishedFormats(t *testing.T) {
 	}
 	if _, err := parsePublished("invalid"); err == nil {
 		t.Fatal("expected error for invalid timestamp")
+	}
+}
+
+func TestIncompleteReceiptEvidence(t *testing.T) {
+	now := time.Now()
+	in := publication.Post{Title: "one", Content: "body", Visibility: "公开可见"}
+	for _, row := range []post{
+		{ID: "one", Title: "one body"},
+		{ID: "local_123", Title: "one body", Visibility: "公开可见"},
+		{ID: "one", Title: "one", Visibility: "公开可见"},
+	} {
+		row.Published = now.In(china).Format("2006-01-02 15:04")
+		if match(in, nil, []post{row}, now, now) != "" {
+			t.Error("incomplete receipt", row)
+		}
 	}
 }

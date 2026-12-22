@@ -420,7 +420,7 @@ func TestPublishCostMatrix(t *testing.T) {
 	}{
 		Notes: []string{
 			"Both versions use the actual five-tool MCP server, capability schema and task ledger. The candidate also uses the real media snapshot and origin checks. Account identity, editor upload, platform click and observation are simulated. Neither Chrome nor account data is used.",
-			"Both versions use the same synthetic PNG and MP4 bytes and paths, with the same zero write pacing and no human waiting. Time excludes building binaries and generating media.",
+			"Both versions use the same synthetic PNG and MP4 bytes and paths, with the same zero artificial waiting between calls and no human waiting. Time excludes building binaries and generating media.",
 			"First includes process launch, initialize, initialized notification, tools/list and capability inspection. Known measures a distinct new intent in the same process. Replay sends the same known intent and key, with two simulated clicks expected cumulatively.",
 			"Review workloads measure an unknown publication, task lookup and read-only review. Expected verify_first errors count as protocol traffic and do not fail a successful review.",
 			"Calls count request/response exchanges. Bytes include full newline-delimited stdio frames and notification bytes. Synthetic task inputs and outputs are stripped from the final report.",

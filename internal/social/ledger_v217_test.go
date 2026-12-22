@@ -106,6 +106,13 @@ func TestLedgerV217(t *testing.T) {
 					return
 				}
 				assertLedgerV217Status(t, s, f.id, f.slot, f.op, want, receipt)
+				if f.key == "xhs-video" && phase == "advance" {
+					in.Platform, in.Key = "xiaohongshu", "cross-profile"
+					main := publishers[in.Platform]
+					if result := s.Run(t.Context(), in); !result.Reused || result.ID != f.id || main.clicks != 0 {
+						t.Fatal("cross-profile replay", result, main.clicks)
+					}
+				}
 				if f.key == "image" && phase == "advance" {
 					in.Key = f.key
 					in.Args = map[string]any{"title": "switch", "video": asset("switch.mp4", "switch")}

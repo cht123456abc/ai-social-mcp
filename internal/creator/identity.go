@@ -11,18 +11,11 @@ import (
 	"github.com/go-rod/rod/lib/proto"
 )
 
-func (s Site) loginOrigin() string {
-	if s.LoginOrigin != "" {
-		return s.LoginOrigin
-	}
-	return s.Origin
-}
-
-const profile = `(origin,loginOrigin,home,selector,pattern)=> {
- if(location.origin!==origin&&location.origin!==loginOrigin) return null
+const profile = `(origin,home,selector,pattern)=> {
+ if(location.origin!==origin) return null
  const text=document.body?.innerText||''
  if(/安全验证|请完成验证|接收短信验证码/.test(text))return {state:'verify'}
- if(location.origin!==origin||/扫码登录|扫码登陆|扫码使用|扫描二维码|微信扫码|手机号登录|登录即代表/.test(text)||/login/.test(location.pathname))return {state:'login'}
+ if(/扫码登录|扫码登陆|扫码使用|扫描二维码|微信扫码|手机号登录|登录即代表/.test(text)||/login/.test(location.pathname))return {state:'login'}
  if(location.href!==origin+home)return {state:'route'}
  const re=new RegExp(pattern,'g')
  const handles=e=>Array.from(e.innerText.matchAll(re),m=>m[1])
@@ -41,13 +34,7 @@ type identityProbe struct {
 }
 
 func (s Site) evalIdentity(p *rod.Page) identityProbe {
-	script := s.Identity
-	args := []any{s.Origin, s.loginOrigin()}
-	if script == "" {
-		script = profile
-		args = append(args, s.Home, s.ProfileSelector, s.HandlePattern)
-	}
-	v, err := p.Eval(script, args...)
+	v, err := p.Eval(profile, s.Origin, s.Home, s.ProfileSelector, s.HandlePattern)
 	var out identityProbe
 	if err != nil || v.Value.Unmarshal(&out) != nil {
 		return identityProbe{}
@@ -85,10 +72,7 @@ func (s Site) readIdentity(ctx context.Context, page *rod.Page) social.Result {
 		return social.Fail("account_mismatch", "account", "页面账号标识不一致，请重新核对账号。")
 	case "login":
 		r := social.DataResult("", map[string]any{"logged_in": false})
-		r.Advice = s.LoginAdvice
-		if r.Advice == "" {
-			r.Advice = "使用 social_inspect 的 session=qr 扫码。"
-		}
+		r.Advice = "使用 social_inspect 的 session=qr 扫码。"
 		return r
 	}
 	if res.State != "ok" || res.ID == "" {

@@ -94,6 +94,10 @@ go build -o "$scratch/second" .
 cp "$site/platform.go" "$scratch/second.go"
 second_elapsed=$(python3 -c 'import sys,time; print(round(time.monotonic()-float(sys.argv[1]),3))' "$start")
 
+# Change the first result in place, keeping the sibling and registration intact.
+sed 's/"section": path.Base(page.URL)/"section": path.Base(page.URL), "revision": 2/' "$scratch/second.go" > "$site/platform.go"
+go build -o "$scratch/modified" .
+
 # Remove rules while leaving origin callable, then remove the entire platform.
 python3 - "$site/platform.go" <<'PY'
 from pathlib import Path

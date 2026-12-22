@@ -186,7 +186,7 @@ def main():
     parser.add_argument("--runs", type=int, default=3, help="number of fresh processes (minimum 3)")
     parser.add_argument("--timeout", type=float, default=10, help="startup and discovery timeout in seconds")
     parser.add_argument("--idle-seconds", type=float, default=1, help="idle sampling window in seconds")
-    parser.add_argument("--tools", choices=(5, 11), type=int, default=11)
+    parser.add_argument("--tools", choices=(5,), type=int, default=5)
     args = parser.parse_args()
     if args.runs < 3 or not (0 < args.timeout < float("inf") and 0 < args.idle_seconds < float("inf")):
         parser.error("use at least three runs and finite, positive time windows")
