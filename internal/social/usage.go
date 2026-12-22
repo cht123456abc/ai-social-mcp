@@ -30,12 +30,8 @@ func (l *ledger) completeBusiness(platform, name, key string, now time.Time) (in
 	if _, err := tx.Exec("DELETE FROM browser_usage WHERE completed <= ? AND (declined IS NULL OR declined <= ?)", cutoff, cutoff); err != nil {
 		return 0, err
 	}
-	var taskKey any
-	if key != "" {
-		taskKey = Digest(key)
-	}
 	insert, err := tx.Exec(`INSERT INTO browser_usage(platform,business,completed,task_key)
-		VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, platform, name, now.Unix(), taskKey)
+		VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, platform, name, now.Unix(), Digest(key))
 	if err != nil {
 		return 0, err
 	}
@@ -44,7 +40,7 @@ func (l *ledger) completeBusiness(platform, name, key string, now time.Time) (in
 	}
 	var count int
 	var muted bool
-	err = tx.QueryRow(`SELECT count(*) FILTER (WHERE completed > ?),
+	err = tx.QueryRow(`SELECT count(*) FILTER (WHERE completed > ? AND task_key IS NOT NULL),
 		max(coalesce(prompted,0)) > ? OR max(coalesce(declined,0)) > ?
 		FROM browser_usage WHERE platform=? AND business=?`,
 		cutoff, cutoff, cutoff, platform, name).Scan(&count, &muted)

@@ -1,0 +1,86 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms"
+	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/cht123456abc/ai-social-mcp/internal/testutil"
+	"github.com/go-rod/rod"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const extensionHome = "https://community.example/"
+
+type extensionSession struct {
+	ctx  context.Context
+	page *rod.Page
+	open bool
+}
+
+func (*extensionSession) Source() string        { return "community-browser" }
+func (*extensionSession) Acquire(time.Duration) {}
+
+func (*extensionSession) Release() {}
+func (*extensionSession) Close()   {}
+func (*extensionSession) Connect(_ context.Context, home string, reuse bool) social.Result {
+	if home != extensionHome || reuse || os.Getenv("EXTENSION_PHASE") != "seed" {
+		return social.Fail("unexpected_connect", "fixture", "Reconnect attempted")
+	}
+	return social.DataResult("", map[string]any{"connected": true})
+}
+
+func (s *extensionSession) RunBrowser(_ context.Context, in social.BrowserArgs) social.Result {
+	switch in.Action {
+	case "open":
+		if in.URL != extensionHome+"rules" {
+			return social.PageError()
+		}
+		s.open = true
+		fallthrough
+	case "snapshot":
+		if !s.open {
+			return social.PageError()
+		}
+		return social.DataResult("", map[string]any{"text": "Community rules"})
+	case "close":
+		open := s.open
+		s.open = false
+		return social.DataResult("", map[string]any{"closed": open})
+	}
+	return social.Unsupported()
+}
+
+func (s *extensionSession) CapabilityPage() (*rod.Page, error) {
+	if s.page == nil {
+		s.page = testutil.NewRodTarget(s.ctx, extensionHome+"rules").Page
+	}
+	return s.page, nil
+}
+
+// RunExtensionFixture uses the production MCP server, service and registry.
+// Only the browser implementation is replaced. No Chrome or network is used.
+func RunExtensionFixture() error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	root := os.Getenv("AI_SOCIAL_DATA_DIR")
+	if root == "" {
+		return fmt.Errorf("missing isolated data directory")
+	}
+	s, err := newService(root, "unused", platforms.Registry(), os.Getenv)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	s.SetRiskGuard(social.NewRiskGuard(social.RiskPolicy{}))
+	s.SetBrowserFactory(func(name, home string) social.Connector {
+		if name != "community" || home != extensionHome {
+			return nil
+		}
+		return &extensionSession{ctx: ctx}
+	})
+	return server(s).Run(ctx, &mcp.StdioTransport{})
+}

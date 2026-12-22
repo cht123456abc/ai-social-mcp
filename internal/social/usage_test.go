@@ -2,6 +2,7 @@ package social
 
 import (
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -26,25 +27,25 @@ func TestBusinessWindow(t *testing.T) {
 	record("demo", name, "one", 27, 2)
 	record("demo", name, "one", 27, 0)
 	record("demo", name, "two", 25, 2)
-	record("demo:work", name, "", 24, 1)
-	record("demo", "sample.list", "", 24, 1)
-	record("demo", name, "", 22, 3)
-	record("demo", name, "", 21, 0)
-	record("demo", name, "", 20, 0)
-	record("demo", name, "", -8, 3)
+	record("demo:work", name, "24", 24, 1)
+	record("demo", "sample.list", "24", 24, 1)
+	record("demo", name, "22", 22, 3)
+	record("demo", name, "21", 21, 0)
+	record("demo", name, "20", 20, 0)
+	record("demo", name, "-8", -8, 3)
 }
 
 func TestConcurrentBusinessPrompt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "usage.sqlite")
 	results := make(chan int, 6)
-	for range cap(results) {
+	for i := range cap(results) {
 		l, err := openLedger(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { l.Close() })
 		go func() {
-			count, err := l.completeBusiness("demo", "sample.list", "", time.Now())
+			count, err := l.completeBusiness("demo", "sample.list", strconv.Itoa(i), time.Now())
 			if err != nil {
 				t.Error(err)
 			}
@@ -71,7 +72,7 @@ func TestDeclineExtendsSilence(t *testing.T) {
 	now := time.Now()
 	record := func(days int, want int) {
 		t.Helper()
-		count, err := s.store.completeBusiness("demo", "demo.edit", "", now.Add(time.Duration(days)*24*time.Hour))
+		count, err := s.store.completeBusiness("demo", "demo.edit", strconv.Itoa(days), now.Add(time.Duration(days)*24*time.Hour))
 		if err != nil || count != want {
 			t.Fatalf("day %d: got %d, %v, want %d", days, count, err, want)
 		}

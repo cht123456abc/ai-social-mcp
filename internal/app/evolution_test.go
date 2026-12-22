@@ -12,8 +12,9 @@ func TestUnlistedBusinessLifecycle(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "tasks.sqlite")
 	const slot = "demo"
 	const action = "community.rules"
+	d := &fixtureDriver{}
 	open := func(installed bool) *social.Service {
-		s, err := social.New(file, map[string]social.Session{slot: newFixture()})
+		s, err := social.New(file, map[string]social.Session{slot: d})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -41,6 +42,21 @@ func TestUnlistedBusinessLifecycle(t *testing.T) {
 		if r := s.RunBrowser(t.Context(), social.BrowserArgs{Platform: slot, Action: "close", Key: "key", Business: bad}); r.Code != "invalid_input" {
 			t.Fatal(bad, r)
 		}
+	}
+	for _, r := range []social.Result{
+		{State: "partial", Data: map[string]any{"closed": true}},
+		{State: "failed", Code: "cancelled", Data: map[string]any{"closed": true}},
+		social.DataResult("", map[string]any{"closed": false}),
+	} {
+		d.response = &r
+		got := s.RunBrowser(t.Context(), social.BrowserArgs{Platform: slot, Action: "close", Business: action, Key: "failed-" + r.State})
+		if got.Data["evolution"] != nil {
+			t.Fatal(got)
+		}
+	}
+	d.response = nil
+	if r := s.RunBrowser(t.Context(), social.BrowserArgs{Platform: slot, Action: "close", Business: action}); r.Code != "invalid_input" {
+		t.Fatal("missing key", r)
 	}
 	closeTab(s, "", "no-report", false)
 	closeTab(s, action, "one", false)

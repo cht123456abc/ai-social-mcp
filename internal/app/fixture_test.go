@@ -8,13 +8,15 @@ import (
 	"testing"
 )
 
-type fixtureDriver struct{}
+type fixtureDriver struct{ response *social.Result }
 
-func newFixture() *fixtureDriver      { return &fixtureDriver{} }
 func (*fixtureDriver) Source() string { return "fixture" }
 func (*fixtureDriver) Close()         {}
 func (*fixtureDriver) Release()       {}
-func (*fixtureDriver) RunBrowser(_ context.Context, c social.BrowserArgs) social.Result {
+func (d *fixtureDriver) RunBrowser(_ context.Context, c social.BrowserArgs) social.Result {
+	if d.response != nil {
+		return *d.response
+	}
 	return social.DataResult("", map[string]any{"closed": c.Action == "close"})
 }
 func testDB(t *testing.T, path string) *sql.DB {
