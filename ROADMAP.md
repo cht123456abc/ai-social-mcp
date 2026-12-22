@@ -2,6 +2,10 @@
 
 按[宗旨](VISION.md)解决真实需求，无固定排期。清单不授予账号操作权限。
 
+## v3.0 重构计划
+
+[三平台发布与通用能力引擎](docs/superpowers/plans/2026-12-22-v3-publish-only.md)将预置业务收窄到小红书、微信视频号、抖音的 `post.publish`。计划统一为五个工具，移除 X 和对外作品查询，保留按需接入、固化与任务核实。下方记录仍适用于 v2.17.0。
+
 ## 当前边界
 
 - [v2.17.0](https://github.com/cht123456abc/ai-social-mcp/releases/tag/v2.17.0) 已发布。新用户可按[快速开始](README.md#快速开始)启用五工具模式。默认保留 11 个兼容工具，删除、互动和会清未读的通知列表继续使用专用入口。见[平台覆盖与验收范围](docs/capability-audit.md)。
