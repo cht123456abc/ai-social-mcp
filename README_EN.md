@@ -1,4 +1,4 @@
-# AI Social MCP · v3.0.0 candidate
+# AI Social MCP · v3.0.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 
@@ -10,22 +10,22 @@ A local stdio MCP server with five tools. The only bundled action is `post.publi
 | `wechat_channels` | Public MP4, immediate publication, no location shown |
 | `douyin` | Public or private MP4 |
 
-## Try the candidate in isolation
+## Installation
 
-Install Go 1.27.5+ and Chrome or Chromium. Build from this branch and keep your current executable and data intact.
+Install Chrome or Chromium and unpack the [v3.0.0 release](https://github.com/cht123456abc/ai-social-mcp/releases/tag/v3.0.0) for your system. Alternatively, build from source with Go 1.27.5+.
 
 ```sh
-go build -trimpath -buildvcs=false -ldflags='-s -w' -o .local/ai-social-mcp-v3 .
+go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
 ```
 
-Configure a client that supports structured results. Use absolute paths and an empty trial directory.
+Configure a client that supports structured results. Use absolute paths for the binary and a persistent data directory.
 
 ```json
 {
   "mcpServers": {
-    "ai-social-v3": {
-      "command": "/absolute/path/.local/ai-social-mcp-v3",
-      "env": {"AI_SOCIAL_DATA_DIR": "/absolute/path/.local/v3-trial"}
+    "ai-social-mcp": {
+      "command": "/absolute/path/bin/ai-social-mcp",
+      "env": {"AI_SOCIAL_DATA_DIR": "/absolute/path/.local/data"}
     }
   }
 }
@@ -37,4 +37,4 @@ Configure a client that supports structured results. Use absolute paths and an e
 - Call `social_run` directly when inputs are known. Require the exact account, a stable key, an enabled profile and explicit approval for this publication, its media, text and visibility.
 - Query `social_task` by task ID after an uncertain outcome. A verified receipt ends the task. Never resubmit after a disconnect or ambiguous result.
 
-Each profile must connect first. Data lives under `AI_SOCIAL_DATA_DIR/v3/`. Use `v3/media/` for assets and list exact authorized profiles in `AI_SOCIAL_CONNECTED_WRITES`. Never repeat unresolved work from another system. Production activation, mainline merge and release await approval.
+Each profile must connect first. Data lives under `AI_SOCIAL_DATA_DIR/v3/`. Use `v3/media/` for assets and list exact authorized profiles in `AI_SOCIAL_CONNECTED_WRITES`. Never repeat unresolved work from another system.

@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.0.0 候选版
+# AI Social MCP · v3.0.0
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -12,22 +12,22 @@
 | 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
 | 抖音 `douyin` | MP4，公开或仅自己可见 |
 
-## 隔离试用
+## 安装
 
-此分支尚未发布。安装 Go 1.27.5+ 和 Chrome 或 Chromium，在仓库根目录构建候选程序。保留正式入口和原数据目录。
+安装 Chrome 或 Chromium，下载 [v3.0.0](https://github.com/cht123456abc/ai-social-mcp/releases/tag/v3.0.0) 对应系统的压缩包并解压。也可安装 Go 1.27.5+ 后在仓库根目录构建。
 
 ```sh
-go build -trimpath -buildvcs=false -ldflags='-s -w' -o .local/ai-social-mcp-v3 .
+go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
 ```
 
-在支持结构化结果的 MCP 客户端里使用绝对路径。首次试用设独立的空数据目录。
+在支持结构化结果的 MCP 客户端里使用绝对路径。将示例路径替换为程序路径和固定的数据根目录。
 
 ```json
 {
   "mcpServers": {
-    "ai-social-v3": {
-      "command": "/absolute/path/.local/ai-social-mcp-v3",
-      "env": {"AI_SOCIAL_DATA_DIR": "/absolute/path/.local/v3-trial"}
+    "ai-social-mcp": {
+      "command": "/absolute/path/bin/ai-social-mcp",
+      "env": {"AI_SOCIAL_DATA_DIR": "/absolute/path/.local/data"}
     }
   }
 }
@@ -47,6 +47,6 @@ go build -trimpath -buildvcs=false -ldflags='-s -w' -o .local/ai-social-mcp-v3 .
 {"platform":"douyin","action":"post.publish"}
 ```
 
-v3 独立使用 `AI_SOCIAL_DATA_DIR` 下的 `v3/` 目录。每个账号都要首次接入，素材放入 `v3/media/`。写入仅按 `AI_SOCIAL_CONNECTED_WRITES` 中的完整账号配置名开启。不要重发其他系统中结果不明的任务。正式切换、合并主线和发布仍待决定。
+v3 独立使用 `AI_SOCIAL_DATA_DIR` 下的 `v3/` 目录。每个账号都要首次接入，素材放入 `v3/media/`。写入仅按 `AI_SOCIAL_CONNECTED_WRITES` 中的完整账号配置名开启。不要重发其他系统中结果不明的任务。
 
 [项目宗旨](VISION.md) · [路线](ROADMAP.md) · [贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [Apache 2.0](LICENSE)
