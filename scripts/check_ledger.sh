@@ -9,10 +9,37 @@ git archive 59ee35a | tar -x -C "$scratch/v216"
 for fixture in baseline_test.go publication_rollback_test.go; do
     git show "cbc366f:internal/social/$fixture" > "$scratch/v216/internal/social/$fixture"
 done
-sed 's/social\.Session/social.Driver/g' internal/social/spelling_test.go > "$scratch/v216/internal/social/spelling_test.go"
+git show '7ecaf24:internal/social/spelling_test.go' | sed 's/social\.Session/social.Driver/g' > "$scratch/v216/internal/social/spelling_test.go"
 (cd "$scratch/v216" && go test -c -o "$scratch/v216.test" ./internal/social)
 git archive v2.17.0 | tar -x -C "$scratch/v217"
-cp internal/social/ledger_v217_test.go "$scratch/v217/internal/social/"
+git show '7ecaf24:internal/social/ledger_v217_test.go' |
+    sed "s/WHERE intent NOT LIKE/WHERE id NOT LIKE 'key:%' AND intent NOT LIKE/" |
+    sed '/assertLedgerV217Status(t, s, f.id, f.slot, f.op, want, receipt)/a\
+                if f.key == "image" && phase == "advance" {\
+                    in.Key=f.key; in.Args=map[string]any{"title":"switch", "video":asset("switch.mp4","switch")}\
+                    if result:=s.Run(t.Context(),in); result.Code!="key_conflict" || p.clicks!=0 {t.Fatal("media-switch rollback",result,p.clicks)}\
+                }
+    ' > "$scratch/v217/internal/social/ledger_v217_test.go"
+# Seed the historical delete through the old executable even when the new
+# executable performs the v2.16 ledger review. It has no delete action.
+{
+    cat <<'GO'
+package social_test
+
+import (
+    "os"
+    "path/filepath"
+    "testing"
+
+    "github.com/cht123456abc/ai-social-mcp/internal/platforms/xiaohongshu"
+    "github.com/cht123456abc/ai-social-mcp/internal/social"
+)
+
+GO
+    sed -n '/^func TestLedgerV217History/,/^}/p' "$scratch/v217/internal/social/ledger_v217_test.go" |
+        sed -e 's/TestLedgerV217History/TestLedgerV216History/' \
+            -e 's|filepath.Join(dir, "v217.sqlite")|filepath.Join(dir, "v216-fixture", "tasks.sqlite")|'
+} > "$scratch/v217/internal/social/ledger_history_test.go"
 (cd "$scratch/v217" && go test -c -o "$scratch/v217.test" ./internal/social)
 go test -c -o "$scratch/candidate.test" ./internal/social
 export AI_SOCIAL_TEST_LEDGER_DIR
@@ -34,6 +61,7 @@ done
 echo "Ledger compatibility with v2.16.0"
 AI_SOCIAL_TEST_LEDGER_DIR=$(mktemp -d "$scratch/ledger.XXXXXX")
 "$scratch/v216.test" -test.run '^TestLedgerV216$/^seed$'
+"$scratch/v217.test" -test.run '^TestLedgerV216History$'
 "$scratch/candidate.test" -test.run '^TestLedgerV216$/^candidate$'
 "$scratch/v216.test" -test.run '^TestLedgerV216$/^rollback$'
 AI_SOCIAL_TEST_LEDGER_DIR=$(mktemp -d "$scratch/ledger.XXXXXX")

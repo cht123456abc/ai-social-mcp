@@ -51,12 +51,19 @@ func populated(b []byte) bool {
 	return rows > bounds.Dy()/12
 }
 
-func (d *Session) LoginQR(ctx context.Context, _ social.Command) social.Result {
-	if d.status.Account != "" {
-		return d.status
+func (d Site) loginQR(ctx context.Context, page *rod.Page) social.Result {
+	if d.evalIdentity(page.Context(ctx)).State == "verify" {
+		return social.Fail("verification", "account", "请先完成当前验证。")
 	}
-	d.waiting = true
-	p := d.Page.Context(ctx).Timeout(15 * time.Second)
+	status := d.readIdentity(ctx, page)
+	if status.Account != "" {
+		return social.DataResult(status.Account, map[string]any{"logged_in": true})
+	}
+	if status.Code != "" {
+		return status
+	}
+	p := page.Context(ctx).Timeout(15 * time.Second)
+	defer p.CancelTimeout()
 	switched := false
 	for p.GetContext().Err() == nil {
 		el, err := p.ElementByJS(rod.Eval(loginWidget, d.Origin, d.loginOrigin(), d.QRSelector, d.QRText))
@@ -88,8 +95,7 @@ func (d *Session) LoginQR(ctx context.Context, _ social.Command) social.Result {
 }
 
 // A publication challenge is never a reason to retry the submission.
-func (d *Session) challenge(p *rod.Page) social.Result {
-	d.TTL = 20 * time.Minute
+func (d Site) challenge(p *rod.Page) social.Result {
 	r := social.Uncertain("")
 	r.Code = "verification"
 	r.Advice = "原发布页等待本人验证。验证后只读核对作品，禁止重新发布。"
@@ -101,10 +107,6 @@ func (d *Session) challenge(p *rod.Page) social.Result {
 				r.Data = map[string]any{"image": img}
 			}
 		}
-	}
-	// Keep the challenge open. Future status/list calls use a separate tab.
-	if next, err := d.Browser.Page(proto.TargetCreateTarget{}); err == nil {
-		d.Page = next
 	}
 	return r
 }

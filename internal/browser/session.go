@@ -34,14 +34,12 @@ type CDPInfo struct {
 
 type Session struct {
 	Root, Profile, Chrome, ExternalCDP string
-	PlatformName                       string
+	Domains                            []string
 	Browser                            *rod.Browser
 	Page                               *rod.Page
 	SmartPage                          *rod.Page
 	TTL                                time.Duration
 	AllowLoopbackSmartURL              bool
-	OnStop                             func()
-	OnCDP                              func()
 	launcher                           *launcher.Launcher
 	disconnect                         context.CancelFunc
 	wsURL                              string
@@ -194,9 +192,6 @@ func (d *Session) Stop() {
 	d.wsURL = ""
 	d.headed = false
 	d.external = false
-	if d.OnStop != nil {
-		d.OnStop()
-	}
 }
 func (d *Session) Close() { d.mu.Lock(); defer d.mu.Unlock(); d.Stop() }
 func (d *Session) Release() {
@@ -244,9 +239,6 @@ func (d *Session) OpenCDP(ctx context.Context, headed bool) social.Result {
 	defer d.Release()
 	if ctx.Err() != nil {
 		return social.Fail("cancelled", "preflight", "本次操作已取消。")
-	}
-	if d.OnCDP != nil {
-		d.OnCDP()
 	}
 	info, err := d.StartCDP(headed, DefaultCDPLease)
 	if err != nil {

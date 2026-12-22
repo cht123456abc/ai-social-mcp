@@ -8,19 +8,7 @@ import (
 )
 
 func Platform() social.Platform {
-	site := Site()
-	return social.Platform{Name: site.Platform, Home: site.Origin + "/", Open: New, Identify: site.Identify, Capabilities: []social.Capability{
-		social.Publication("发布本人 MP4 视频。必须指定公开可见或仅自己可见。", site.ValidatePost, creator.NormalizePost).EquivalentPosts(social.EditorLineEndings),
-	}}
-}
-
-func New(root, chrome string, writes bool) social.Session {
-	d := creator.New(Site(), root, chrome, writes)
-	d.Operations = social.Legacy{
-		"check_login_status": d.LoginStatus,
-		"get_login_qrcode":   d.LoginQR,
-	}
-	return &creator.VideoSession{Session: d}
+	return Site().Registration("发布本人 MP4 视频。必须指定公开可见或仅自己可见。", []string{"douyin.com", "iesdouyin.com", "bytedance.com", "oceanengine.com"})
 }
 
 //go:embed posts.js
@@ -35,7 +23,6 @@ var verification string
 func Site() creator.Site {
 	return creator.Site{Platform: "douyin", Origin: "https://creator.douyin.com", Home: "/creator-micro/home", List: "/creator-micro/content/manage", Upload: "/creator-micro/content/upload",
 		ProfileSelector: `[class*="unique_id-"],header,aside,[class*="user-info"]`, HandlePattern: `抖音号\s*[:：]\s*([\w.-]+)`,
-		NameSelector: `div[class^="name-"]`,
-		QRSelector:   "div", QRText: "如何扫码", Private: true, Verification: verification,
+		QRSelector: "div", QRText: "如何扫码", Private: true, Verification: verification,
 		Button: "发布", EditPath: "/creator-micro/content/post/video", Read: posts, Editor: publish}
 }

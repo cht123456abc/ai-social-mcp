@@ -9,7 +9,7 @@ import (
 func TestBusinessWindow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "usage.sqlite")
 	now := time.Now().UTC().Truncate(time.Second)
-	const name = "channel_analytics"
+	const name = "channel.summary"
 	record := func(platform, business, key string, daysAgo, want int) {
 		t.Helper()
 		l, err := openLedger(path)
@@ -27,7 +27,7 @@ func TestBusinessWindow(t *testing.T) {
 	record("demo", name, "one", 27, 0)
 	record("demo", name, "two", 25, 2)
 	record("demo:work", name, "", 24, 1)
-	record("demo", "list_feeds", "", 24, 1)
+	record("demo", "sample.list", "", 24, 1)
 	record("demo", name, "", 22, 3)
 	record("demo", name, "", 21, 0)
 	record("demo", name, "", 20, 0)
@@ -44,7 +44,7 @@ func TestConcurrentBusinessPrompt(t *testing.T) {
 		}
 		t.Cleanup(func() { l.Close() })
 		go func() {
-			count, err := l.completeBusiness("demo", "list_feeds", "", time.Now())
+			count, err := l.completeBusiness("demo", "sample.list", "", time.Now())
 			if err != nil {
 				t.Error(err)
 			}
@@ -71,7 +71,7 @@ func TestDeclineExtendsSilence(t *testing.T) {
 	now := time.Now()
 	record := func(days int, want int) {
 		t.Helper()
-		count, err := s.store.completeBusiness("youtube", "edit_post", "", now.Add(time.Duration(days)*24*time.Hour))
+		count, err := s.store.completeBusiness("demo", "demo.edit", "", now.Add(time.Duration(days)*24*time.Hour))
 		if err != nil || count != want {
 			t.Fatalf("day %d: got %d, %v, want %d", days, count, err, want)
 		}
@@ -79,7 +79,7 @@ func TestDeclineExtendsSilence(t *testing.T) {
 	record(-12, 1)
 	record(-11, 2)
 	record(-10, 3)
-	if r := s.DeclineSuggestion("youtube", "edit_post"); r.Code != "" {
+	if r := s.DeclineSuggestion("demo", "demo.edit"); r.Code != "" {
 		t.Fatal(r)
 	}
 	record(21, 0)

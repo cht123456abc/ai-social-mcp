@@ -44,7 +44,7 @@ func testConnectMCP(t *testing.T, full bool) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { s.Close() })
-		s.SetBrowserFactory(func(name string) social.Connector {
+		s.SetBrowserFactory(func(name, registeredHome string) social.Connector {
 			return &connectFixture{browser.NewProfile(name, root, ""), func(ctx context.Context, home string, allowReuse bool) social.Result {
 				if home != "https://test.example/" {
 					t.Errorf("wrong home %s", home)
@@ -128,7 +128,7 @@ func testConnectMCP(t *testing.T, full bool) {
 					t.Fatalf("missing %q in %s", rule, tool.Description)
 				}
 			}
-			if want && !strings.Contains(tool.Description, "最多列12个") {
+			if strings.Contains(tool.Description, "最多列12个") {
 				t.Fatal(tool.Description)
 			}
 			if !full && !want {
@@ -138,7 +138,7 @@ func testConnectMCP(t *testing.T, full bool) {
 					t.Errorf("discovery budget exceeded: %d bytes", len(raw))
 				}
 			}
-			if strings.Contains(tool.Description, "demo") != want || strings.Contains(tool.Description, "test.example") || strings.Contains(tool.Description, "cancelled") || strings.Count(tool.Description, "demo") > 1 {
+			if strings.Contains(tool.Description, "demo") || strings.Contains(tool.Description, "test.example") || strings.Contains(tool.Description, "cancelled") || strings.Count(tool.Description, "demo") > 1 {
 				t.Fatal(tool.Description)
 			}
 			return
@@ -190,9 +190,9 @@ func testConnectMCP(t *testing.T, full bool) {
 	}
 	call := func(name, url string) social.Result { return request(name, url, false) }
 	inspect := func(s *social.Service, name string) social.Result {
-		return s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: name}, Op: social.Inspect})
+		return s.Discover(name, "")
 	}
-	for _, p := range []string{"douyin", "xhs", "demo:work", "../bad", "A"} {
+	for _, p := range []string{"../bad", "A"} {
 		if r := call(p, "https://test.example"); r.Code != "invalid_input" {
 			t.Fatal(r)
 		}
@@ -221,7 +221,7 @@ func testConnectMCP(t *testing.T, full bool) {
 		t.Fatal(r)
 	}
 	for _, service := range []*social.Service{s, other, newService()} {
-		if r := inspect(service, "demo"); r.Code != "" || r.Data["mode"] != "browser_only" {
+		if r := inspect(service, "demo"); r.Code != "" || r.Data["home"] != "https://test.example/" {
 			t.Fatal(r)
 		}
 	}
@@ -280,7 +280,7 @@ func TestCandidateSessionTools(t *testing.T) {
 	if err := s.Install([]social.Platform{p}); err != nil {
 		t.Fatal(err)
 	}
-	client := publicationClient(t, s, "5")
+	client := publicationClient(t, s)
 	instructions := client.InitializeResult().Instructions
 	if strings.Contains(instructions, "未覆盖操作用 social_browser") || !strings.Contains(instructions, "只读查询") ||
 		!strings.Contains(instructions, "禁止用浏览器替代") {

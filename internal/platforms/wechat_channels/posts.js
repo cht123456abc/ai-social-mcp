@@ -1,5 +1,5 @@
 (origin, path, handle) => {
-  if (location.origin !== origin || location.pathname !== path) return null
+  if (location.href !== origin + path) return null
   const visible = el => el.getClientRects().length && el.checkVisibility({visibilityProperty:true,opacityProperty:true})
   // A parent empty state can appear before the management frame loads.
   if (document.readyState !== 'complete') return null

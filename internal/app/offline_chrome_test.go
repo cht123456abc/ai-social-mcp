@@ -16,41 +16,17 @@ import (
 
 const (
 	costReadAccount = "cost-read"
-	costNickname    = "离线账号"
-	costHost        = "www.xiaohongshu.com"
+	costHost        = "demo.example"
 )
 
-// Chrome cannot reach the network. Only these two fixture documents can be
-// fulfilled, via CDP, while the production XHS driver sees its normal origin.
+// The isolated Chrome can load only the synthetic account document.
 func costDocument(event *proto.FetchRequestPaused) string {
 	u, err := url.Parse(event.Request.URL)
-	if err != nil || u.Scheme != "https" || u.Host != costHost ||
+	if err != nil || u.Scheme != "https" || u.Host != costHost || u.Path != "/explore" ||
 		event.Request.Method != "GET" || event.ResourceType != proto.NetworkResourceTypeDocument {
 		return ""
 	}
-	const head = `<!doctype html><meta charset=utf-8>
-		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">`
-	const user = `userId:"` + costReadAccount + `",nickname:"` + costNickname + `"`
-	const owner = `userId:"` + costReadAccount + `"`
-	const login = `userInfo:{value:{` + user + `}}`
-	switch u.Path {
-	case "/explore":
-		return head + `<div id="app" class="main-container"><ul><li class="user side-bar-component">
-			<a class="link-wrapper" href="/user/profile/` + costReadAccount + `"><span class="channel">我</span></a></li></ul></div>
-			<script>window.__INITIAL_STATE__={user:{` + login + `},
-			feed:{feeds:{value:Array.from({length:5}, (_,i)=>({
-				id:"feed-"+i,modelType:"note",xsecToken:"sample-token-"+i,noteCard:{displayTitle:"作品 "+i,type:"normal",user:{` + owner + `}}}))}}}
-			</script>`
-	case "/user/profile/" + costReadAccount:
-		return head + `<div id="app"></div><script>
-			window.__INITIAL_STATE__={user:{` + login + `,
-			userPageData:{value:{basicInfo:{` + user + `},interactions:[{type:"fans",name:"粉丝",count:"42"}]}},
-			notes:{value:[[{id:"own-note",modelType:"note",xsecToken:"fixture-note-token",noteCard:{displayTitle:"本人笔记",type:"normal",user:{` + owner + `}}}]]},
-			activeTab:{value:{query:"note",index:0}},notesLoading:{value:false}}}
-			</script>`
-	default:
-		return ""
-	}
+	return "<!doctype html><body data-owner='" + costReadAccount + "'></body>"
 }
 
 func startCostChrome(t *testing.T) string {

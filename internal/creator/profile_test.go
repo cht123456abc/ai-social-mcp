@@ -51,24 +51,16 @@ func TestInspectCreatorAccount(t *testing.T) {
 			p := platforms[tc.platform]
 			root := t.TempDir()
 			slot := p.Name + ":work"
-			opened := p.Open(root, "/invalid/offline-only", true)
-			d := testSession(opened)
+			d := browser.NewProfile(p.Name, root, "/invalid/offline-only")
+			d.AllowWrites, d.SourceName = true, p.Name+"-rod"
 			d.SetProfile("work")
-			s, err := social.New(filepath.Join(root, "db"), map[string]social.Session{slot: opened})
+			s, err := social.New(filepath.Join(root, "db"), map[string]social.Session{slot: d})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer s.Close()
 			if err := s.Install([]social.Platform{p}); err != nil {
 				t.Fatal(err)
-			}
-			for _, op := range []string{social.Inspect, "release_session", "browser_open", "get_my_profile", "publish_with_video"} {
-				if social.LegacyOperations(opened)[op] != nil {
-					t.Fatalf("unexpected legacy callback %s", op)
-				}
-			}
-			if _, publisher := opened.(social.Publisher); !publisher {
-				t.Fatal("missing publisher")
 			}
 			owner := p.Name + "_" + social.Digest(tc.handle)[:24]
 			page, err := b.Page(proto.TargetCreateTarget{})
@@ -83,7 +75,7 @@ func TestInspectCreatorAccount(t *testing.T) {
 				u := h.Request.URL()
 				state := mode.Load()
 				h.Response.SetHeader("Cache-Control", "no-store")
-				if u.String() != d.Origin+d.Home {
+				if u.String() != sites[tc.platform].Origin+sites[tc.platform].Home {
 					h.Response.Fail(proto.NetworkErrorReasonBlockedByClient)
 					return
 				}
@@ -95,6 +87,8 @@ func TestInspectCreatorAccount(t *testing.T) {
 					doc = tc.guest
 				case 3:
 					doc += tc.conflict
+				case 4:
+					doc = "<div hidden>" + doc + "</div>"
 				}
 				h.Response.SetHeader("Content-Type", "text/html; charset=utf-8").SetBody("<!doctype html><body>" + doc)
 			}); err != nil {
@@ -103,9 +97,8 @@ func TestInspectCreatorAccount(t *testing.T) {
 			go router.Run()
 			defer router.Stop()
 			got := s.InspectAccount(ctx, slot)
-			if got.Code != "" || got.Account != owner || got.Data["handle"] != tc.handle ||
-				got.Data["nickname"] != "Test" || got.Data["profile"] != "work" ||
-				got.Data["writes_enabled"] != true || len(got.Capabilities) != 1 || got.Capabilities[0] != "post.publish" {
+			if got.Code != "" || got.Account != owner || got.Data["handle"] != nil || got.Data["nickname"] != nil || got.Platform != slot ||
+				got.Data["writes_enabled"] != true {
 				t.Fatal(got)
 			}
 			mode.Store(1)
@@ -115,13 +108,18 @@ func TestInspectCreatorAccount(t *testing.T) {
 			}
 			mode.Store(2)
 			got = s.InspectAccount(ctx, slot)
-			if got.Account != "" || len(got.Capabilities) != 0 || got.Data["logged_in"] != false {
+			if got.Account != "" || len(got.Capabilities) != 0 || got.Code != "login_required" {
 				t.Fatal("guest account", got)
 			}
 			mode.Store(3)
 			got = s.InspectAccount(ctx, slot)
 			if got.Code != "account_mismatch" || got.Account != "" || len(got.Capabilities) != 0 {
 				t.Fatal("ambiguous account", got)
+			}
+			mode.Store(4)
+			got = s.InspectAccount(ctx, slot)
+			if got.Code != "identity_unknown" || got.Account != "" {
+				t.Fatal("hidden account marker", got)
 			}
 		})
 	}

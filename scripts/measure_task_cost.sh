@@ -24,10 +24,11 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 git archive "$base" | tar -x -C "$scratch/baseline"
 
-# Keep the stdio workload identical. These test-only files replace the
-# historical cost test, which measured reads and an eleven-tool baseline.
-rm -f "$scratch/baseline/internal/app/cost_test.go"
-cp internal/app/cost_test.go internal/app/cost_fixture_test.go internal/app/offline_chrome_test.go "$scratch/baseline/internal/app/"
+# Share the wire workload and freeze the platform adapter against v2.17.0.
+cp internal/app/cost_test.go "$scratch/baseline/internal/app/"
+for fixture in cost_fixture_test.go offline_chrome_test.go; do
+    git show "7ecaf24:internal/app/$fixture" > "$scratch/baseline/internal/app/$fixture"
+done
 (
     cd "$scratch/baseline"
     go test -c -trimpath -o "$scratch/baseline.test" ./internal/app

@@ -82,25 +82,30 @@ func (l *ledger) lookup(id, key string) (Result, bool) {
 	return r, true
 }
 
-// A crash or lost receipt leaves the guard in place even for reversible
-// actions (like, undo, like) that normally permit a fresh intent key.
-func (l *ledger) reserveOperation(id, key, guard string, r Result) (Result, bool) {
-	return l.reserveIntent(id, key, guard, r, nil)
-}
-
 // Look for an equivalent v2 spelling in the same transaction. Never rewrite
 // existing IDs, task keys or pending_guards during an upgrade.
-func (l *ledger) reserveIntent(id, key, guard string, r Result, equivalent []string) (Result, bool) {
+func (l *ledger) reserveIntent(f Fingerprint, r Result) (Result, bool) {
+	id, key, equivalent := f.ID, f.Key, f.Equivalent
 	tx, err := l.Begin()
 	if err != nil {
 		return dbFailure(), false
 	}
 	defer tx.Rollback()
 	var raw []byte
+	// A v2 key may name another operation for the same capability.
+	if f.OtherKey != "" {
+		var used bool
+		if tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE intent=? AND id NOT LIKE 'key:%')", f.OtherKey).Scan(&used) != nil {
+			return dbFailure(), false
+		}
+		if used {
+			return Fail("key_conflict", "ledger", "幂等键已用于其他内容。"), false
+		}
+	}
 	// Check the original key first, including conflicts with a different intent.
 	// Alias rows point back to the one real task. Its review takes precedence.
 	for _, candidate := range append([]string{id}, equivalent...) {
-		err = tx.QueryRow(taskQuery+"intent=? OR id=? OR id=(SELECT task_id FROM pending_guards WHERE fingerprint=?) ORDER BY intent=? DESC LIMIT 1", key, candidate, guard, key).Scan(&raw)
+		err = tx.QueryRow(taskQuery+"intent=? OR id=? OR id=(SELECT task_id FROM pending_guards WHERE fingerprint=?) ORDER BY intent=? DESC LIMIT 1", key, candidate, id, key).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -108,7 +113,7 @@ func (l *ledger) reserveIntent(id, key, guard string, r Result, equivalent []str
 		if err != nil || json.Unmarshal(raw, &old) != nil {
 			return dbFailure(), false
 		}
-		if old.ID != candidate && old.Submission != "unknown" && old.ID != id && !slices.Contains(equivalent, old.ID) {
+		if old.ID != candidate && old.ID != id && !slices.Contains(equivalent, old.ID) {
 			var alias bool
 			if tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=? AND intent=?)", candidate, aliasKey(old.ID, candidate)).Scan(&alias) != nil {
 				return dbFailure(), false
@@ -129,6 +134,11 @@ func (l *ledger) reserveIntent(id, key, guard string, r Result, equivalent []str
 	if _, err = tx.Exec("INSERT INTO tasks VALUES(?,?,?)", id, key, raw); err != nil {
 		return dbFailure(), false
 	}
+	if f.OtherKey != "" {
+		if _, err = tx.Exec("INSERT INTO tasks VALUES(?,?,?)", "key:"+id, f.OtherKey, raw); err != nil {
+			return dbFailure(), false
+		}
+	}
 	// v2 only consults tasks and pending_guards; the latter has a UNIQUE
 	// task_id. Reserve alternate legacy IDs atomically in tasks, using a
 	// non-digest namespace disjoint from all caller idempotency keys.
@@ -137,7 +147,7 @@ func (l *ledger) reserveIntent(id, key, guard string, r Result, equivalent []str
 			return dbFailure(), false
 		}
 	}
-	if _, err = tx.Exec("INSERT INTO pending_guards VALUES(?,?)", guard, id); err != nil {
+	if _, err = tx.Exec("INSERT INTO pending_guards VALUES(?,?)", id, id); err != nil {
 		return dbFailure(), false
 	}
 	if tx.Commit() != nil {
@@ -162,7 +172,7 @@ func (l *ledger) complete(r Result) bool {
 	if err != nil || n != 1 {
 		return false
 	}
-	if _, err = tx.Exec("UPDATE tasks SET result=? WHERE intent GLOB ?", raw, aliasKey(r.ID, "*")); err != nil {
+	if _, err = tx.Exec("UPDATE tasks SET result=? WHERE id=? OR intent GLOB ?", raw, "key:"+r.ID, aliasKey(r.ID, "*")); err != nil {
 		return false
 	}
 	if _, err = tx.Exec("DELETE FROM pending_guards WHERE task_id=?", r.ID); err != nil {
@@ -179,7 +189,7 @@ func (l *ledger) releaseReservation(id string) bool {
 	if _, err = tx.Exec("DELETE FROM pending_guards WHERE task_id=?", id); err != nil {
 		return false
 	}
-	if _, err = tx.Exec("DELETE FROM tasks WHERE id=? OR intent GLOB ?", id, aliasKey(id, "*")); err != nil {
+	if _, err = tx.Exec("DELETE FROM tasks WHERE id IN (?,?) OR intent GLOB ?", id, "key:"+id, aliasKey(id, "*")); err != nil {
 		return false
 	}
 	return tx.Commit() == nil
@@ -231,22 +241,21 @@ func timeToUnixMilli(t time.Time) int64 {
 
 func (l *ledger) loadRiskStates() map[string]platformState {
 	out := map[string]platformState{}
-	rows, err := l.Query("SELECT platform,cooldown_until,last_write,last_interact,last_search FROM risk_states")
+	rows, err := l.Query("SELECT platform,cooldown_until,last_write,last_search FROM risk_states")
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var p string
-		var cd, lw, li, ls int64
-		if rows.Scan(&p, &cd, &lw, &li, &ls) != nil || p == "" {
+		var cd, lw, ls int64
+		if rows.Scan(&p, &cd, &lw, &ls) != nil || p == "" {
 			continue
 		}
 		out[p] = platformState{
 			cooldownUntil: unixMilliToTime(cd),
 			lastWrite:     unixMilliToTime(lw),
-			lastInteract:  unixMilliToTime(li),
-			lastSearch:    unixMilliToTime(ls),
+			lastRead:      unixMilliToTime(ls),
 		}
 	}
 	return out
@@ -257,17 +266,15 @@ func (l *ledger) saveRiskState(platform string, st platformState) {
 		return
 	}
 	_, _ = l.Exec(
-		`INSERT INTO risk_states(platform,cooldown_until,last_write,last_interact,last_search)
-		 VALUES(?,?,?,?,?)
+		`INSERT INTO risk_states(platform,cooldown_until,last_write,last_search)
+		 VALUES(?,?,?,?)
 		 ON CONFLICT(platform) DO UPDATE SET
 		   cooldown_until=excluded.cooldown_until,
 		   last_write=excluded.last_write,
-		   last_interact=excluded.last_interact,
 		   last_search=excluded.last_search`,
 		platform,
 		timeToUnixMilli(st.cooldownUntil),
 		timeToUnixMilli(st.lastWrite),
-		timeToUnixMilli(st.lastInteract),
-		timeToUnixMilli(st.lastSearch),
+		timeToUnixMilli(st.lastRead),
 	)
 }

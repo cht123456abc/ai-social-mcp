@@ -19,10 +19,11 @@
   const delayed = shownSchedule.filter(({text}) => text !== '不定时')
   if (immediate.length !== 1 || delayed.length > 1 ||
       schedule.some(({input}) => input.checked !== (input === immediate[0].input))) return 'schedule_not_ready'
+  if (schedule.some(({input, label}) => input.indeterminate ||
+      (input.hasAttribute('aria-checked') && input.getAttribute('aria-checked') !== String(input.checked)) ||
+      (label.hasAttribute('aria-checked') && label.getAttribute('aria-checked') !== String(input.checked)))) return 'schedule_not_ready'
   for (const {input, label, text} of shownSchedule) {
-    if (label.innerText.trim() !== text || label.querySelectorAll('input[type=radio]').length > 1 ||
-        (input.hasAttribute('aria-checked') && input.getAttribute('aria-checked') !== String(input.checked)) ||
-        (label.hasAttribute('aria-checked') && label.getAttribute('aria-checked') !== String(input.checked))) return 'schedule_not_ready'
+    if (label.innerText.trim() !== text || label.querySelectorAll('input[type=radio]').length > 1) return 'schedule_not_ready'
     bind(label, input)
   }
 

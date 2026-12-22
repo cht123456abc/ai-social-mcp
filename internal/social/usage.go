@@ -7,30 +7,10 @@ const (
 	suggestionThreshold = 3
 )
 
-// Keep labels independent of user wording. Never persist free-form intent or page text.
-func validBusiness(name string) bool {
-	// Existing clients retain their original rows and identifiers. New
-	// categories use the exact same constrained names as compiled capabilities.
-	if len(name) <= 64 && actionID.MatchString(name) {
-		return true
-	}
-	switch name {
-	case "channel_analytics", "list_feeds", "get_feed_detail", "search_feeds", "get_note_stats",
-		"list_comments", "list_notifications", "get_my_profile", "publish_content", "publish_with_video",
-		"edit_post", "delete_post", "like_feed", "favorite_feed", "post_comment_to_feed", "reply_comment_in_feed":
-		return true
-	}
-	return false
-}
-
-// Counting is advisory: a storage failure must not turn a successful close into a failure.
-func (s *Service) recordBusiness(d Session, c Command, result *Result) {
-	name := c.Browser.Business
-	op := name
-	if name == "channel_analytics" {
-		op = "get_creator_stats"
-	}
-	if _, covered := s.platform(c.Platform).find(name); covered || s.covers(d, c.Platform, op) {
+func validBusiness(name string) bool { return len(name) <= 64 && actionID.MatchString(name) }
+func (s *Service) recordBusiness(c BrowserArgs, result *Result) {
+	name := c.Business
+	if _, covered := s.platform(c.Platform).find(name); covered {
 		return
 	}
 	count, err := s.store.completeBusiness(c.Platform, name, c.Key, time.Now())

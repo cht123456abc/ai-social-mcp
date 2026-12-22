@@ -1,6 +1,7 @@
 package creator
 
 import (
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"testing"
 	"time"
@@ -8,10 +9,57 @@ import (
 
 var china = time.FixedZone("CST", 8*3600)
 
+func TestAmbiguousPriorPost(t *testing.T) {
+	now := time.Date(2026, 12, 22, 15, 3, 45, 0, china)
+	in := publication.Post{Title: "合成素材", Content: "正文"}
+	for _, tc := range []struct {
+		name string
+		row  post
+		want bool
+	}{
+		{"same_minute", post{Title: "合成素材", Published: "2026-12-22 15:03:01"}, true},
+		{"pending", post{Title: "正文", Published: "2026-12-22 15:02", Status: "处理中"}, true},
+		{"under_review", post{Title: "合成素材", Published: "2026-12-22 15:02", Status: "审核中"}, true},
+		{"unparseable", post{Title: "合成素材 正文", Published: "刚刚"}, true},
+		{"older", post{Title: "合成素材", Published: "2026-12-22 15:02"}, false},
+		{"unrelated", post{Title: "其他素材"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasAmbiguousPriorPost(in, []post{tc.row}, now); got != tc.want {
+				t.Fatalf("ambiguous = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReviewUsesSubmissionTime(t *testing.T) {
+	started := time.Date(2026, 12, 22, 15, 3, 45, 0, china)
+	for _, tc := range []struct {
+		name, version string
+		data          map[string]any
+		published     time.Time
+		want          bool
+	}{
+		{"v2_same_minute", "2.17.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started, false},
+		{"v2_later_minute", "2.17.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started.Add(time.Minute), true},
+		{"v2_no_time", "2.17.0", nil, started.Add(time.Minute), false},
+		{"v3_no_click", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339)}, started.Add(time.Minute), false},
+		{"v3_before_click_minute", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Add(time.Minute).Format(time.RFC3339)}, started, false},
+		{"v3_in_click_minute", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Add(time.Minute).Format(time.RFC3339)}, started.Add(time.Minute).Truncate(time.Minute), true},
+		{"v3_outside_window", "3.0.0", map[string]any{"started_at": started.Format(time.RFC3339), "sent_at": started.Format(time.RFC3339)}, started.Add(26 * time.Minute), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := reviewTimeMatches(social.Result{AdapterVersion: tc.version, Data: tc.data}, tc.published); got != tc.want {
+				t.Fatalf("time matches = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestAmbiguous(t *testing.T) {
-	c := social.Command{Media: social.Video{Title: "私密测试"}, Options: social.Options{Visibility: "仅自己可见"}}
+	c := publication.Post{Title: "私密测试", Visibility: "仅自己可见"}
 	now := time.Now()
-	a := post{ID: "1", Title: c.Media.Title, Published: now.In(china).Format("2006年1月2日 15:04"), Visibility: c.Visibility}
+	a := post{ID: "1", Title: c.Title, Published: now.In(china).Format("2006年1月2日 15:04"), Visibility: c.Visibility}
 	b := a
 	b.ID = "2"
 	if match(c, nil, []post{a, b}, now, now) != "" || match(c, []post{a}, []post{a}, now, now) != "" {
@@ -27,42 +75,26 @@ func TestAmbiguous(t *testing.T) {
 	}
 }
 func TestWriteRestrictions(t *testing.T) {
-	d := New(Site{Platform: "douyin"}, t.TempDir(), "missing", false)
-	c := social.Command{Op: "publish_with_video", Media: social.Video{Video: "sample.mp4"}}
-	r := d.Prepare(t.Context(), c)
-	d.Release()
-	if r.Code != "permission" || validVideo(c, true) {
-		t.Fatal(r)
-	}
-	c.Visibility = "仅自己可见"
-	if validVideo(c, false) || !validVideo(c, true) {
+	in := VideoPost{Title: "样片", Video: "sample.mp4", Visibility: "仅自己可见"}
+	if (Site{}).ValidatePost(in) == nil || (Site{Private: true}).ValidatePost(in) != nil {
 		t.Fatal("visibility")
 	}
-	c.AI = true
-	if validVideo(c, true) {
-		t.Fatal("ignored option")
+	in.Video = "sample.mov"
+	if (Site{Private: true}).ValidatePost(in) == nil {
+		t.Fatal("non-MP4")
 	}
 }
 
 func TestValidVideoMultilineHashtags(t *testing.T) {
-	c := social.Command{
-		Options: social.Options{Visibility: "公开可见"},
-		Media: social.Video{
-			Title:   "Sign4 手写签名演示 ✨",
-			Content: "第一段正文\n\n第二段体验 ✨🎉\n\n#手写签名 #签名小程序",
-			Video:   "/tmp/demo.mp4",
-		},
+	in := VideoPost{
+		Title: "Sign4 手写签名演示 ✨", Content: "第一段正文\n\n第二段体验 ✨🎉\n\n#手写签名 #签名小程序",
+		Video: "/tmp/demo.mp4", Visibility: "公开可见",
 	}
-	if !validVideo(c, false) || !validVideo(c, true) {
+	if (Site{}).ValidatePost(in) != nil || (Site{Private: true}).ValidatePost(in) != nil {
 		t.Fatal("expected multiline + emoji + inline hashtags content to be valid")
 	}
-	c.Media.Tags = []string{"手写签名"}
-	if validVideo(c, true) {
-		t.Fatal("expected explicit Tags slice to be rejected")
-	}
-	c.Media.Tags = nil
-	c.Media.Title = "第一行\n第二行"
-	if validVideo(c, true) {
+	in.Title = "第一行\n第二行"
+	if (Site{Private: true}).ValidatePost(in) == nil {
 		t.Fatal("expected multiline title to be rejected")
 	}
 }
@@ -70,12 +102,9 @@ func TestValidVideoMultilineHashtags(t *testing.T) {
 func TestMatchCollapsedMultilineAndReceiptState(t *testing.T) {
 	now := time.Now()
 	pub := now.In(china).Format("2006年1月2日 15:04")
-	c := social.Command{
-		Options: social.Options{Visibility: "公开可见"},
-		Media: social.Video{
-			Title:   "Sign4 演示",
-			Content: "第一段\n\n第二段 ✨\n\n#手写签名 #签名小程序",
-		},
+	c := publication.Post{
+		Title: "Sign4 演示", Visibility: "公开可见",
+		Content: "第一段\n\n第二段 ✨\n\n#手写签名 #签名小程序",
 	}
 	pendingRow := post{
 		ID:     "pending_123",

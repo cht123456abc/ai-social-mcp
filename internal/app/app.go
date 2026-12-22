@@ -3,29 +3,19 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms/legacyconfig"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
-
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-func sessionOpeners(compiled []social.Platform) map[string]func(string, string, bool) social.Session {
-	out := map[string]func(string, string, bool) social.Session{}
-	for _, p := range compiled {
-		if p.Open != nil {
-			out[p.Name] = p.Open
-		}
-	}
-	return out
-}
 
 // modeEnabled validates *_MODE uniformly across platforms: "" and "rod" enable
 // the browser session, "off" disables it, and any other value fails startup.
@@ -40,29 +30,9 @@ func modeEnabled(envName, mode string) (bool, error) {
 	}
 }
 
-// validExtraPlatform checks that a custom platform slug is safe for profile
-// directory names and environment variable prefixes.
-func validExtraPlatform(name string) bool {
-	if len(name) == 0 || len(name) > 32 {
-		return false
-	}
-	for i := 0; i < len(name); i++ {
-		ch := name[i]
-		isLower := ch >= 'a' && ch <= 'z'
-		isDigit := ch >= '0' && ch <= '9'
-		if i == 0 && !isLower {
-			return false
-		}
-		if !isLower && !isDigit && ch != '_' {
-			return false
-		}
-	}
-	return true
-}
-
-func isBuiltinPlatform(name string) bool {
-	_, ok := legacyconfig.LookupPlatform(name)
-	return ok
+func validSlot(slot string) bool {
+	name, alias, has := strings.Cut(slot, ":")
+	return social.ValidName(name) && (!has || alias != "default" && social.ValidName(alias))
 }
 
 // Exact slots avoid aliasing platform "demo_work" with profile "demo:work"
@@ -84,7 +54,7 @@ func parseProfiles(envName, raw string) ([]string, error) {
 		if alias == "" {
 			continue
 		}
-		if alias == "default" || !validExtraPlatform(alias) {
+		if alias == "default" || !social.ValidName(alias) {
 			return nil, fmt.Errorf("invalid %s entry %q: use lowercase letters, digits, underscore (not default)", envName, alias)
 		}
 		if seen[alias] {
@@ -96,134 +66,141 @@ func parseProfiles(envName, raw string) ([]string, error) {
 	return out, nil
 }
 
-func attachExternalCDP(d social.Session, cdpURL string) {
-	if cdpURL == "" {
-		return
+// All compiled and newly connected sites use the same profile constructor.
+func profile(root, chrome string, p social.Platform, alias string, getenv func(string) string) (*browser.ProfileSession, error) {
+	home, ok := browser.ConnectHome(p.Home)
+	if !ok || home == "" || home != p.Home || !social.ValidName(p.Name) {
+		return nil, fmt.Errorf("invalid platform %q", p.Name)
 	}
-	if attachable, ok := d.(interface{ SetExternalCDP(string) }); ok {
-		attachable.SetExternalCDP(cdpURL)
-	}
-}
-
-func applyProfile(d social.Session, alias string) {
-	if alias == "" {
-		return
-	}
-	if profiled, ok := d.(interface{ SetProfile(string) }); ok {
-		profiled.SetProfile(alias)
-	}
-}
-
-// loadSessions builds enabled built-in platform sessions, optional multi-account
-// profiles (<platform>:<profile>), and optional extra platforms configured via
-// AI_SOCIAL_EXTRA_PLATFORMS.
-func loadSessions(root, chrome string, getenv func(string) string) (map[string]social.Session, error) {
-	return openSessions(platforms.Registry(), root, chrome, getenv)
-}
-func openSessions(compiled []social.Platform, root, chrome string, getenv func(string) string) (map[string]social.Session, error) {
-	platformOpeners := sessionOpeners(compiled)
-	for name := range platformOpeners {
-		if !isBuiltinPlatform(name) {
-			return nil, fmt.Errorf("platform %q: Open is reserved for historical profiles, omit it to reuse social_connect", name)
+	d := browser.NewProfile(p.Name, root, chrome)
+	prefix := "AI_SOCIAL_" + strings.ToUpper(p.Name)
+	legacy, mapped := platforms.V2Profiles[p.Name]
+	if mapped {
+		if home != legacy.Home {
+			return nil, fmt.Errorf("existing profile origin conflict for %q", p.Name)
+		}
+		d.Profile, d.SourceName, prefix = legacy.Directory, legacy.Source, legacy.Prefix
+	} else {
+		for _, old := range platforms.V2Profiles {
+			if d.Profile == old.Directory || prefix == old.Prefix {
+				return nil, fmt.Errorf("reserved profile %q", p.Name)
+			}
 		}
 	}
-	sessions := make(map[string]social.Session, len(legacyconfig.BuiltinPlatforms))
-	for _, meta := range legacyconfig.BuiltinPlatforms {
-		open := platformOpeners[meta.Name]
-		if open == nil {
-			return nil, fmt.Errorf("built-in platform %q missing session opener", meta.Name)
-		}
-		modeEnv := meta.EnvPrefix + "_MODE"
-		enabled, err := modeEnabled(modeEnv, getenv(modeEnv))
+	enabled, err := modeEnabled(prefix+"_MODE", getenv(prefix+"_MODE"))
+	if err != nil || !enabled {
+		return nil, err
+	}
+	slot := p.Name
+	if alias != "" {
+		slot += ":" + alias
+		prefix += "_" + strings.ToUpper(alias)
+		d.SetProfile(alias)
+	}
+	d.AllowWrites = connectedWrites(getenv, slot)
+	if mapped && legacy.Writes {
+		aliases, err := parseProfiles(legacy.Prefix+"_PROFILES", getenv(legacy.Prefix+"_PROFILES"))
 		if err != nil {
 			return nil, err
 		}
-		if enabled {
-			cdpEnv := meta.EnvPrefix + "_CDP_URL"
-			cdpURL := strings.TrimSpace(getenv(cdpEnv))
-			if err := browser.ValidateLoopbackCDP(cdpURL); err != nil {
-				return nil, fmt.Errorf("invalid %s: %w", cdpEnv, err)
-			}
-			d := open(root, chrome, getenv(meta.EnvPrefix+"_WRITES") == "1")
-			attachExternalCDP(d, cdpURL)
-			sessions[meta.Name] = d
+		d.AllowWrites = (alias == "" || slices.Contains(aliases, alias)) && getenv(prefix+"_WRITES") == "1"
+	}
+	if mapped {
+		endpoint := strings.TrimSpace(getenv(prefix + "_CDP_URL"))
+		if err := browser.ValidateLoopbackCDP(endpoint); err != nil {
+			return nil, fmt.Errorf("invalid %s_CDP_URL: %w", prefix, err)
+		}
+		d.SetExternalCDP(endpoint)
+	}
+	u, _ := url.Parse(home)
+	d.Domains = append([]string{u.Hostname()}, p.Domains...)
+	return d, nil
+}
 
-			profilesEnv := meta.EnvPrefix + "_PROFILES"
-			profiles, err := parseProfiles(profilesEnv, getenv(profilesEnv))
+func openSessions(compiled []social.Platform, root, chrome string, getenv func(string) string) (map[string]social.Session, error) {
+	sessions := map[string]social.Session{}
+	for _, p := range compiled {
+		d, err := profile(root, chrome, p, "", getenv)
+		if err != nil {
+			return nil, err
+		}
+		if d == nil {
+			continue
+		}
+		sessions[p.Name] = d
+		prefix := "AI_SOCIAL_" + strings.ToUpper(p.Name)
+		if old, ok := platforms.V2Profiles[p.Name]; ok {
+			prefix = old.Prefix
+		}
+		key := prefix + "_PROFILES"
+		aliases, err := parseProfiles(key, getenv(key))
+		if err != nil {
+			return nil, err
+		}
+		for _, alias := range aliases {
+			next, err := profile(root, chrome, p, alias, getenv)
 			if err != nil {
 				return nil, err
 			}
-			for _, alias := range profiles {
-				slot := meta.Name + ":" + alias
-				profilePrefix := meta.EnvPrefix + "_" + strings.ToUpper(alias)
-				pCDPEnv := profilePrefix + "_CDP_URL"
-				pCDPURL := strings.TrimSpace(getenv(pCDPEnv))
-				if err := browser.ValidateLoopbackCDP(pCDPURL); err != nil {
-					return nil, fmt.Errorf("invalid %s: %w", pCDPEnv, err)
-				}
-				// Secondary profiles default to read-only unless explicitly opted in.
-				pd := open(root, chrome, getenv(profilePrefix+"_WRITES") == "1")
-				applyProfile(pd, alias)
-				attachExternalCDP(pd, pCDPURL)
-				sessions[slot] = pd
-			}
-		}
-	}
-	for _, raw := range strings.Split(getenv("AI_SOCIAL_EXTRA_PLATFORMS"), ",") {
-		name := strings.TrimSpace(raw)
-		if name == "" {
-			continue
-		}
-		if !validExtraPlatform(name) {
-			return nil, fmt.Errorf("invalid AI_SOCIAL_EXTRA_PLATFORMS entry %q: use lowercase letters, digits, underscore", name)
-		}
-		if legacyconfig.ReservedProfile(name) {
-			return nil, fmt.Errorf("reserved browser profile %q in AI_SOCIAL_EXTRA_PLATFORMS", name)
-		}
-		if isBuiltinPlatform(name) {
-			return nil, fmt.Errorf("built-in platform %q cannot be listed in AI_SOCIAL_EXTRA_PLATFORMS", name)
-		}
-		if sessions[name] != nil {
-			continue
-		}
-		upper := strings.ToUpper(name)
-		enabled, err := modeEnabled("AI_SOCIAL_"+upper+"_MODE", getenv("AI_SOCIAL_"+upper+"_MODE"))
-		if err != nil {
-			return nil, err
-		}
-		if !enabled {
-			continue
-		}
-		cdpEnv := "AI_SOCIAL_" + upper + "_CDP_URL"
-		cdpURL := strings.TrimSpace(getenv(cdpEnv))
-		if err := browser.ValidateLoopbackCDP(cdpURL); err != nil {
-			return nil, fmt.Errorf("invalid %s: %w", cdpEnv, err)
-		}
-		d := browser.NewProfile(name, root, chrome)
-		d.AllowWrites = connectedWrites(getenv, name)
-		attachExternalCDP(d, cdpURL)
-		sessions[name] = d
-
-		profilesEnv := "AI_SOCIAL_" + upper + "_PROFILES"
-		profiles, err := parseProfiles(profilesEnv, getenv(profilesEnv))
-		if err != nil {
-			return nil, err
-		}
-		for _, alias := range profiles {
-			slot := name + ":" + alias
-			pCDPEnv := "AI_SOCIAL_" + upper + "_" + strings.ToUpper(alias) + "_CDP_URL"
-			pCDPURL := strings.TrimSpace(getenv(pCDPEnv))
-			if err := browser.ValidateLoopbackCDP(pCDPURL); err != nil {
-				return nil, fmt.Errorf("invalid %s: %w", pCDPEnv, err)
-			}
-			pd := browser.NewProfile(name, root, chrome)
-			pd.AllowWrites = connectedWrites(getenv, slot)
-			pd.SetProfile(alias)
-			attachExternalCDP(pd, pCDPURL)
-			sessions[slot] = pd
+			sessions[p.Name+":"+alias] = next
 		}
 	}
 	return sessions, nil
+}
+
+func newService(root, chrome string, compiled []social.Platform, getenv func(string) string) (*social.Service, error) {
+	// Only pre-v3 profiles could use a capability without a saved connection.
+	// New capability packages must leave the connected account as the owner of
+	// its origin and browser directory across installation and removal.
+	byName := make(map[string]social.Platform, len(compiled))
+	var legacy []social.Platform
+	for _, p := range compiled {
+		byName[p.Name] = p
+		if _, ok := platforms.V2Profiles[p.Name]; ok {
+			legacy = append(legacy, p)
+		}
+	}
+	sessions, err := openSessions(legacy, root, chrome, getenv)
+	if err != nil {
+		return nil, err
+	}
+	s, err := social.New(filepath.Join(root, "tasks.sqlite"), sessions)
+	if err != nil {
+		return nil, err
+	}
+	s.SetBrowserFactory(func(slot, home string) social.Connector {
+		if !validSlot(slot) {
+			return nil
+		}
+		name, alias, _ := strings.Cut(slot, ":")
+		p, registered := byName[name]
+		if !registered {
+			p = social.Platform{Name: name, Home: home}
+		}
+		if p.Home != home {
+			return nil
+		}
+		d, err := profile(root, chrome, p, alias, getenv)
+		if err != nil || d == nil {
+			return nil
+		}
+		if _, historical := platforms.V2Profiles[name]; !historical {
+			// A v2 configured extra may have a browser directory but no
+			// recorded origin. Do not attach it to an arbitrary new site.
+			_, statErr := os.Lstat(filepath.Join(root, d.Profile))
+			if !os.IsNotExist(statErr) && !s.HasProfileOrigin(slot, home) {
+				return nil
+			}
+		}
+		return d
+	})
+	s.SetCDPEnabled(getenv("AI_SOCIAL_CDP") == "1")
+	s.SetRiskGuard(social.NewRiskGuard(social.DefaultRiskPolicy()))
+	if err = s.Install(compiled); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 func pathExists(p string) bool {
@@ -280,35 +257,11 @@ func Run() error {
 	if err = os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	compiled := platforms.Registry()
-	sessions, err := openSessions(compiled, root, os.Getenv("AI_SOCIAL_CHROME"), os.Getenv)
+	s, err := newService(root, os.Getenv("AI_SOCIAL_CHROME"), platforms.Registry(), os.Getenv)
 	if err != nil {
 		return err
 	}
-	s, err := social.New(filepath.Join(root, "tasks.sqlite"), sessions)
-	if err != nil {
-		return err
-	}
-	chrome := os.Getenv("AI_SOCIAL_CHROME")
-	s.SetBrowserFactory(func(name string) social.Connector {
-		if !validExtraPlatform(name) || isBuiltinPlatform(name) || legacyconfig.ReservedProfile(name) || os.Getenv("AI_SOCIAL_"+strings.ToUpper(name)+"_MODE") == "off" {
-			return nil
-		}
-		d := browser.NewProfile(name, root, chrome)
-		d.AllowWrites = connectedWrites(os.Getenv, name)
-		return d
-	})
-	s.SetCDPEnabled(os.Getenv("AI_SOCIAL_CDP") == "1")
-	s.SetRiskGuard(social.NewRiskGuard(social.DefaultRiskPolicy()))
 	defer s.Close()
-	for _, p := range compiled {
-		if home, ok := browser.ConnectHome(p.Home); !ok || home != p.Home || !validExtraPlatform(p.Name) || legacyconfig.ReservedProfile(p.Name) || browser.ValidateSmartURL(p.Name, home, false) != nil {
-			return fmt.Errorf("invalid compiled home for %q", p.Name)
-		}
-	}
-	if err = s.Install(compiled); err != nil {
-		return err
-	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	return server(s).Run(ctx, &mcp.StdioTransport{})

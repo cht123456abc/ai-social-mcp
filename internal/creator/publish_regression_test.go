@@ -200,24 +200,16 @@ func TestDouyinMultilineEmojiHashtagPublish(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "douyin"}, Op: social.Inspect})
+	ins := s.InspectAccount(ctx, "douyin")
 	if ins.Account == "" {
 		t.Fatal(ins)
 	}
 
 	videoPath := prepareTestMedia(t, root, "sign4.mp4")
 	body := "第一段正文内容在这里，稍微写长一点超过四十个字符以验证分块与空行。\n\n第二段带你体验 ✨🎉\n\n#手写签名\n#签名小程序 #签个字"
-	pub := s.Invoke(ctx, social.Command{
-		Scope:   social.Scope{Platform: "douyin", Account: ins.Account, Confirm: true, Key: "dy-multiline-1"},
-		Op:      "publish_with_video",
-		Options: social.Options{Visibility: "公开可见"},
-		Media: social.Video{
-			Platform: "douyin",
-			Account:  ins.Account,
-			Video:    videoPath,
-			Title:    "Sign4 手写签名演示 ✨",
-			Content:  body,
-		},
+	pub := s.Run(ctx, social.RunArgs{
+		Scope: social.Scope{Action: "post.publish", Platform: "douyin", Account: ins.Account, Confirm: true, Key: "dy-multiline-1"},
+		Args:  map[string]any{"video": videoPath, "title": "Sign4 手写签名演示 ✨", "content": body, "visibility": "公开可见"},
 	})
 	if pub.Submission != "verified" || pub.Receipt != "dy-101" {
 		t.Fatalf("expected verified publish with multiline+emoji+hashtags, got %+v", pub)
@@ -279,32 +271,24 @@ func TestPublishConfigureTimeoutReturnsNotSent(t *testing.T) {
 	defer srv.Close()
 	site.Origin = srv.URL
 
-	d, s := localService(t, root, site)
+	site.SetTestTiming(5*time.Second, 800*time.Millisecond, 5*time.Second, 4*time.Second, 200*time.Millisecond, 100*time.Millisecond)
+	_, s := localService(t, root, site)
 	defer s.Close()
-	d.SetTestTiming(5*time.Second, 800*time.Millisecond, 5*time.Second, 4*time.Second, 200*time.Millisecond, 100*time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "douyin"}, Op: social.Inspect})
+	ins := s.InspectAccount(ctx, "douyin")
 	if ins.Account == "" {
 		t.Fatal(ins)
 	}
 
 	videoPath := prepareTestMedia(t, root, "timeout.mp4")
-	cmd := social.Command{
-		Scope:   social.Scope{Platform: "douyin", Account: ins.Account, Confirm: true, Key: "dy-timeout-1"},
-		Op:      "publish_with_video",
-		Options: social.Options{Visibility: "公开可见"},
-		Media: social.Video{
-			Platform: "douyin",
-			Account:  ins.Account,
-			Video:    videoPath,
-			Title:    "超时恢复测试",
-			Content:  "恢复正文",
-		},
+	cmd := social.RunArgs{
+		Scope: social.Scope{Action: "post.publish", Platform: "douyin", Account: ins.Account, Confirm: true, Key: "dy-timeout-1"},
+		Args:  map[string]any{"video": videoPath, "title": "超时恢复测试", "content": "恢复正文", "visibility": "公开可见"},
 	}
 
-	res := s.Invoke(ctx, cmd)
+	res := s.Run(ctx, cmd)
 	if res.State != "failed" || res.Submission != "not_sent" || res.Code != "timeout" || res.Stage != "publish_preflight" || res.Next != "stop" || res.ID != "" {
 		t.Fatalf("expected clean not_sent preflight timeout, got %+v", res)
 	}
@@ -320,7 +304,7 @@ func TestPublishConfigureTimeoutReturnsNotSent(t *testing.T) {
 	stillUploading = false
 	mu.Unlock()
 	cmd.Key = "dy-timeout-retry"
-	res2 := s.Invoke(ctx, cmd)
+	res2 := s.Run(ctx, cmd)
 	if res2.Submission != "verified" || res2.Receipt != "dy-retry-ok" || res2.Reused {
 		t.Fatalf("expected retry after not_sent to succeed cleanly, got %+v", res2)
 	}
@@ -416,13 +400,13 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	defer srv.Close()
 	site.Origin = srv.URL
 
-	d, s := localService(t, root, site)
+	site.SetTestTiming(5*time.Second, 5*time.Second, 5*time.Second, 4*time.Second, 200*time.Millisecond, 100*time.Millisecond)
+	_, s := localService(t, root, site)
 	defer s.Close()
-	d.SetTestTiming(5*time.Second, 5*time.Second, 5*time.Second, 8*time.Second, 200*time.Millisecond, 100*time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "wechat_channels"}, Op: social.Inspect})
+	ins := s.InspectAccount(ctx, "wechat_channels")
 	if ins.Account == "" {
 		t.Fatal(ins)
 	}
@@ -431,17 +415,9 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	// and .post-title collapses \n\n to single spaces. Receipt polling waits and verifies!
 	videoPath := prepareTestMedia(t, root, "wx.mp4")
 	body := "第一段视频号正文\n\n第二段 ✨🎉\n\n#手写签名 #签名小程序"
-	pub := s.Invoke(ctx, social.Command{
-		Scope:   social.Scope{Platform: "wechat_channels", Account: ins.Account, Confirm: true, Key: "wx-pub-1"},
-		Op:      "publish_with_video",
-		Options: social.Options{Visibility: "公开可见"},
-		Media: social.Video{
-			Platform: "wechat_channels",
-			Account:  ins.Account,
-			Video:    videoPath,
-			Title:    "Sign4 短标题",
-			Content:  body,
-		},
+	pub := s.Run(ctx, social.RunArgs{
+		Scope: social.Scope{Action: "post.publish", Platform: "wechat_channels", Account: ins.Account, Confirm: true, Key: "wx-pub-1"},
+		Args:  map[string]any{"video": videoPath, "title": "Sign4 短标题", "content": body, "visibility": "公开可见"},
 	})
 	if pub.Submission != "verified" || !strings.HasPrefix(pub.Receipt, "local_") {
 		t.Fatalf("expected verified after transcoding polls, got %+v", pub)
@@ -456,18 +432,9 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	reviewBody := "复核第一段\n\n复核第二段 ✨\n\n#手写签名 #签名小程序"
 	reviewVideo := prepareTestMedia(t, root, "wx-review.mp4")
 	reviewTitle := "Sign4 复核测试"
-	d.SetTestTiming(5*time.Second, 5*time.Second, 5*time.Second, 400*time.Millisecond, 100*time.Millisecond, 100*time.Millisecond)
-	pub2 := s.Invoke(ctx, social.Command{
-		Scope:   social.Scope{Platform: "wechat_channels", Account: ins.Account, Confirm: true, Key: "wx-unknown-1"},
-		Op:      "publish_with_video",
-		Options: social.Options{Visibility: "公开可见"},
-		Media: social.Video{
-			Platform: "wechat_channels",
-			Account:  ins.Account,
-			Video:    reviewVideo,
-			Title:    reviewTitle,
-			Content:  reviewBody,
-		},
+	pub2 := s.Run(ctx, social.RunArgs{
+		Scope: social.Scope{Action: "post.publish", Platform: "wechat_channels", Account: ins.Account, Confirm: true, Key: "wx-unknown-1"},
+		Args:  map[string]any{"video": reviewVideo, "title": reviewTitle, "content": reviewBody, "visibility": "公开可见"},
 	})
 	if pub2.Submission != "unknown" || pub2.Code != "verify_first" || pub2.ID == "" {
 		t.Fatalf("expected unknown/verify_first when transcoding outlasts receipt window, got %+v", pub2)
@@ -480,12 +447,12 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 
 	q := social.Task{
 		ID: pub2.ID,
-		Verify: &social.PublicationReview{
-			Title:      reviewTitle,
-			Content:    reviewBody,
-			Video:      reviewVideo,
-			Visibility: "公开可见",
-			Published:  curPubTime,
+		Verify: map[string]any{
+			"title":      reviewTitle,
+			"content":    reviewBody,
+			"video":      reviewVideo,
+			"visibility": "公开可见",
+			"published":  curPubTime,
 		},
 	}
 	for _, wrong := range []string{"outer", "frame", "ambiguous", "broken"} {
@@ -499,6 +466,11 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	mu.Lock()
 	conflict = ""
 	mu.Unlock()
+	q.Verify["video"] = videoPath
+	if r := s.CheckTask(ctx, q); r.Submission != "unknown" || r.Receipt != "" {
+		t.Fatal("verified against a different video", r)
+	}
+	q.Verify["video"] = reviewVideo
 	checked := s.CheckTask(ctx, q)
 	if checked.Submission != "verified" || !strings.HasPrefix(checked.Receipt, "local_") {
 		t.Fatalf("expected CheckTask(verify) to verify collapsed multiline post, got %+v", checked)
@@ -518,6 +490,7 @@ func TestWeChatEditorConflict(t *testing.T) {
 	}{
 		{"hidden_position", "", `<div hidden class="position-display">不显示位置</div><div class="position-display">测试地点</div><label><input type="radio" checked>不定时</label>`, ""},
 		{"hidden_schedule", "", `<div class="position-display">不显示位置</div><label hidden><input type="radio" checked>不定时</label><label><input type="radio" checked>定时发表</label>`, ""},
+		{"hidden_schedule_conflicting_aria", "", `<div class="position-display">不显示位置</div><label><input type="radio" checked>不定时</label><label hidden aria-checked="true"><input type="radio">定时发表</label>`, ""},
 		{"duplicate_position", "", `<div class="position-display">不显示位置</div><div class="position-display">测试地点</div><label><input type="radio" checked>不定时</label>`, ""},
 		{"selected_schedule", "", `<div class="position-display">不显示位置</div><label><input type="radio" checked>不定时</label><label><input type="radio" checked>定时发表</label>`, ""},
 		{"position_replaced", "", "", "document.querySelector('.position-display').replaceWith(document.querySelector('.position-display').cloneNode(true))"},
@@ -596,12 +569,12 @@ func testWeChatPublication(t *testing.T, outerEditor, outerList, list, controls,
 	}))
 	defer srv.Close()
 	site.Origin = srv.URL
-	d, s := localService(t, root, site)
+	site.SetTestTiming(3*time.Second, 800*time.Millisecond, 2*time.Second, 2*time.Second, 100*time.Millisecond, 70*time.Millisecond)
+	_, s := localService(t, root, site)
 	defer s.Close()
-	d.SetTestTiming(3*time.Second, 800*time.Millisecond, 2*time.Second, 2*time.Second, 100*time.Millisecond, 70*time.Millisecond)
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: site.Platform}, Op: social.Inspect})
+	ins := s.InspectAccount(ctx, site.Platform)
 	if ins.Account == "" {
 		t.Fatal(ins)
 	}
@@ -611,12 +584,11 @@ func testWeChatPublication(t *testing.T, outerEditor, outerList, list, controls,
 		ctx, stop = context.WithTimeout(ctx, 3*time.Second)
 		defer stop()
 	}
-	cmd := social.Command{
-		Scope: social.Scope{Platform: site.Platform, Account: ins.Account, Key: "attempt", Confirm: true},
-		Op:    "publish_with_video", Options: social.Options{Visibility: "公开可见"},
-		Media: social.Video{Platform: site.Platform, Account: ins.Account, Title: "标题", Content: "正文", Video: prepareTestMedia(t, root, "local.mp4")},
+	cmd := social.RunArgs{
+		Scope: social.Scope{Action: "post.publish", Platform: site.Platform, Account: ins.Account, Key: "attempt", Confirm: true},
+		Args:  map[string]any{"title": "标题", "content": "正文", "video": prepareTestMedia(t, root, "local.mp4"), "visibility": "公开可见"},
 	}
-	r := s.Invoke(ctx, cmd)
+	r := s.Run(ctx, cmd)
 	switch {
 	case submit:
 		if clicks.Load() != 1 || r.Submission != "verified" || r.Receipt != "new" {

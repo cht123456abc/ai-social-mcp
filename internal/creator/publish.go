@@ -11,39 +11,11 @@ import (
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
-	"github.com/cht123456abc/ai-social-mcp/internal/media"
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 )
-
-func validVideo(c social.Command, private bool) bool {
-	opts := c.Options
-	if opts.Visibility != "公开可见" && !(private && opts.Visibility == "仅自己可见") {
-		return false
-	}
-	opts.Visibility = ""
-	return opts.Empty() && len(c.Media.Tags) == 0 && !strings.ContainsAny(c.Media.Title, "\r\n") && strings.EqualFold(filepath.Ext(c.Media.Video), ".mp4")
-}
-
-// Upload exactly the bytes bound to the task, even if the caller replaces the file.
-func (d *VideoSession) Fingerprint(ctx context.Context, c *social.Command) error {
-	if c.Op != "publish_with_video" {
-		return nil
-	}
-	tmp, err := os.CreateTemp(d.Root, "upload-*.mp4")
-	if err != nil {
-		return err
-	}
-	d.asset = tmp.Name()
-	defer tmp.Close()
-	hash, err := media.Hash(ctx, d.Root, c.Media.Video, tmp)
-	if err != nil {
-		return err
-	}
-	c.Media.Video = hash
-	return nil
-}
 
 // A separate creator-home check is required even on pages without an account
 // badge. A conflicting badge on the upload/edit page always vetoes the action.
@@ -98,25 +70,25 @@ const uploadInput = `(originURL,path,frame,owner,expected,name,size)=>{` + publi
  return el.ownerDocument.defaultView.__creatorPublish?.bind(el,name,size,()=>locate()===el,original)===true
 }`
 
-func (d *Session) input(p *rod.Page, owner publishOwner) *rod.Element {
+func (d Site) input(p *rod.Page, owner publishOwner, asset string) *rod.Element {
 	search := p.Timeout(25 * time.Second)
 	defer search.CancelTimeout()
 	el, err := search.ElementByJS(rod.Eval(uploadInput, d.Origin, d.Upload, d.Frame, owner))
 	if err != nil {
 		return nil
 	}
-	info, err := os.Stat(d.asset)
+	info, err := os.Stat(asset)
 	if err != nil {
 		return nil
 	}
-	v, err := p.Eval(uploadInput, d.Origin, d.Upload, d.Frame, owner, el.Object, filepath.Base(d.asset), info.Size())
+	v, err := p.Eval(uploadInput, d.Origin, d.Upload, d.Frame, owner, el.Object, filepath.Base(asset), info.Size())
 	if err != nil || !v.Value.Bool() {
 		return nil
 	}
 	return el.Context(p.GetContext())
 }
 
-func (d *Session) openUpload(p *rod.Page) bool {
+func (d Site) openUpload(p *rod.Page) bool {
 	if p.Navigate(d.Origin+d.Upload) != nil {
 		return false
 	}
@@ -276,7 +248,7 @@ func fillFields(p *rod.Page, field func(string) (*rod.Element, error), title, bo
 	return true
 }
 
-func (d *Session) waitFormStage(ctx context.Context, p *rod.Page, run func(string) (formState, error), stage string, timeout time.Duration) social.Result {
+func (d Site) waitFormStage(ctx context.Context, p *rod.Page, run func(string) (formState, error), stage string, timeout time.Duration) social.Result {
 	deadline := time.Now().Add(timeout)
 	lastReason := ""
 	for p.GetContext().Err() == nil && time.Now().Before(deadline) {
@@ -316,19 +288,22 @@ func (d *Session) waitFormStage(ctx context.Context, p *rod.Page, run func(strin
 	return publishFail("timeout", stage, lastReason, "")
 }
 
-func (d *VideoSession) Publish(ctx context.Context, c social.Command) social.Result {
-	before, r := d.list(ctx, c.Account)
+func (d Site) publish(ctx context.Context, v social.View, in publication.Post, submit social.Submit) social.Result {
+	before, r := d.list(ctx, v)
 	if r.Code != "" {
 		if r.Submission == "not_sent" {
 			r.Stage = "publish_preflight"
 		}
 		return r
 	}
-	p := d.Page.Context(ctx).Timeout(3 * time.Minute)
+	if hasAmbiguousPriorPost(in, before, time.Now()) {
+		return social.Fail("ambiguous_post", "publish_preflight", "已有同题作品正在处理、属于当前分钟或缺少发布时间，无法区分本次发布。")
+	}
+	p := v.Page.Context(ctx).Timeout(3 * time.Minute)
 	defer p.CancelTimeout()
 	origin, _ := json.Marshal(d.Origin)
 	button, _ := json.Marshal(d.Button)
-	remove, err := d.Page.EvalOnNewDocument("(" + publishGuard + ")(" + string(origin) + "," + string(button) + ")")
+	remove, err := p.EvalOnNewDocument("(" + publishGuard + ")(" + string(origin) + "," + string(button) + ")")
 	if err != nil {
 		return publishFail("page_changed", "open_upload", "eval_failed", "")
 	}
@@ -336,21 +311,21 @@ func (d *VideoSession) Publish(ctx context.Context, c social.Command) social.Res
 	if !d.openUpload(p) {
 		return publishFail("page_changed", "open_upload", "route_or_button_missing", "打开发布上传页超时或路由异常，尚未点击发布。")
 	}
-	handle := d.Handle()
-	if handle == "" || d.status.Account != c.Account {
+	handle, _ := v.Identity.Data["handle"].(string)
+	if handle == "" || v.Identity.Account != v.Account {
 		return publishFail("account_mismatch", "upload_input", "account_mismatch", "")
 	}
 	badge := publishOwner{d.ProfileSelector, d.HandlePattern, handle}
-	file := d.input(p, badge)
+	file := d.input(p, badge, in.Video)
 	if file == nil {
 		return publishFail("page_changed", "upload_input", "upload_input_missing", "未找到视频上传控件，尚未点击发布。")
 	}
-	if file.SetFiles([]string{d.asset}) != nil {
+	if file.SetFiles([]string{in.Video}) != nil {
 		return publishFail("page_changed", "set_files", "set_files_failed", "选择上传视频文件失败，尚未点击发布。")
 	}
 	script := strings.ReplaceAll(form, "SITE_EDITOR", d.Editor)
 	eval := func(stage string) *rod.EvalOptions {
-		return rod.Eval(script, d.Origin, d.EditPath, d.Frame, badge, c.Media.Title, c.Media.Content, c.Visibility, d.Button, stage)
+		return rod.Eval(script, d.Origin, d.EditPath, d.Frame, badge, in.Title, in.Content, in.Visibility, d.Button, stage)
 	}
 	field := func(stage string) (*rod.Element, error) { return p.ElementByJS(eval(stage)) }
 	run := func(stage string) (formState, error) {
@@ -367,7 +342,7 @@ func (d *VideoSession) Publish(ctx context.Context, c social.Command) social.Res
 	if r := d.waitFormStage(ctx, p, run, "fill", d.fillWindow()); r.Code != "" {
 		return r
 	}
-	if !fillFields(p, field, c.Media.Title, c.Media.Content) {
+	if !fillFields(p, field, in.Title, in.Content) {
 		return publishFail("page_changed", "fill_fields", "type_failed", "填写标题或正文失败，尚未点击发布。")
 	}
 	if r := d.waitFormStage(ctx, p, run, "configure", d.configureWindow()); r.Code != "" {
@@ -384,15 +359,15 @@ func (d *VideoSession) Publish(ctx context.Context, c social.Command) social.Res
 		return publishFail("page_changed", "submit_preflight", reason, "")
 	}
 	defer p.Release(commit)
-	check, err := d.Browser.Context(p.GetContext()).Page(proto.TargetCreateTarget{})
+	check, err := p.Browser().Context(p.GetContext()).Page(proto.TargetCreateTarget{})
 	if err != nil {
 		return publishFail("page_changed", "owner_check", "new_tab_failed", "发布前创建账号核验页失败，尚未点击发布。")
 	}
 	browser.Delay(p.GetContext(), browser.BeforeSubmit)
-	owner := d.readIdentity(p.GetContext(), check)
+	owner := d.Identify(p.GetContext(), check)
 	atHome, routeErr := check.Context(p.GetContext()).Eval(`(origin,path)=>location.origin===origin&&location.pathname===path`, d.Origin, d.Home)
 	check.Close()
-	if owner.Account != c.Account || owner.Data["handle"] != handle || routeErr != nil || !atHome.Value.Bool() {
+	if owner.Account != v.Account || owner.Data["handle"] != handle || routeErr != nil || !atHome.Value.Bool() {
 		if owner.Code == "verification" || owner.Code == "login_required" {
 			return publishFail(owner.Code, "owner_check", owner.Code, owner.Advice)
 		}
@@ -400,7 +375,7 @@ func (d *VideoSession) Publish(ctx context.Context, c social.Command) social.Res
 	}
 	started := time.Now()
 	attempted := false
-	if err := c.Submit(ctx, func() error {
+	if err := submit(func() error {
 		attempted = true
 		clicked, err := p.Evaluate(rod.Eval(`function(){return this()}`).This(commit).ByUser())
 		if err != nil {
@@ -423,7 +398,7 @@ func (d *VideoSession) Publish(ctx context.Context, c social.Command) social.Res
 		if browser.CheckRoute(p) == browser.RouteVerification {
 			return d.challenge(p)
 		}
-		v, err := p.Eval(`(originURL,path,frame)=>{
+		state, err := p.Eval(`(originURL,path,frame)=>{
  if(location.origin!==originURL)return ''
  if(location.pathname===path)return 'list'
  const docs=frame
@@ -433,22 +408,25 @@ func (d *VideoSession) Publish(ctx context.Context, c social.Command) social.Res
  if(/接收短信验证码|使用原设备扫码|安全验证/.test(t))return 'challenge'
  return /发布成功|发表成功/.test(t)?'done':''
  }`, d.Origin, d.List, d.Frame)
-		if err != nil || v.Value.Str() == "" {
+		if err != nil || state.Value.Str() == "" {
 			continue
 		}
-		if v.Value.Str() == "challenge" {
+		if state.Value.Str() == "challenge" {
 			return d.challenge(p)
 		}
 		deadline := time.Now().Add(d.receiptWindow())
 		for {
-			after, res := d.list(ctx, c.Account)
+			after, res := d.list(ctx, v)
 			if res.Code != "" {
+				if res.Code == "verification" {
+					return d.challenge(p)
+				}
 				return social.Uncertain("")
 			}
-			if ref := match(c, before, after, started, time.Now()); ref != "" {
-				return social.Receipt(c, ref, "verified")
+			if ref := match(in, before, after, started, time.Now()); ref != "" {
+				return social.Verified(v.Account, ref)
 			}
-			if receiptState(c, before, after) == "terminal" || time.Now().After(deadline) || ctx.Err() != nil {
+			if receiptState(in, before, after) == "terminal" || time.Now().After(deadline) || ctx.Err() != nil {
 				break
 			}
 			t := time.NewTimer(d.receiptStep())
@@ -465,7 +443,7 @@ func (d *VideoSession) Publish(ctx context.Context, c social.Command) social.Res
 }
 
 func parsePublished(raw string) (time.Time, error) {
-	return social.ParsePublishedTime(raw, nil)
+	return ParsePublishedTime(raw, nil)
 }
 
 func normalizeSpace(s string) string {
@@ -473,13 +451,13 @@ func normalizeSpace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func receiptState(c social.Command, before, after []post) string {
+func receiptState(in publication.Post, before, after []post) string {
 	seen := map[string]bool{}
 	for _, row := range before {
 		seen[row.ID] = true
 	}
 	for _, row := range after {
-		if seen[row.ID] || !titleMatches(row.Title, c.Media.Title, c.Media.Content) {
+		if seen[row.ID] || !titleMatches(row.Title, in.Title, in.Content) {
 			continue
 		}
 		if pendingStatus(row.Status) || row.Published == "" {
@@ -515,24 +493,36 @@ func titleMatches(actual, title, content string) bool {
 	return normActual == normTitle+" "+normBody || normActual == normBody
 }
 
-func match(c social.Command, before, after []post, start, end time.Time) string {
+func hasAmbiguousPriorPost(in publication.Post, before []post, now time.Time) bool {
+	for _, row := range before {
+		if titleMatches(row.Title, in.Title, in.Content) {
+			at, err := parsePublished(row.Published)
+			if err != nil || pendingStatus(row.Status) || row.Status == "审核中" || !at.Before(now.Truncate(time.Minute)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func match(in publication.Post, before, after []post, start, end time.Time) string {
 	seen := map[string]bool{}
 	for _, row := range before {
 		// A prior processing row with no platform ID may gain one on completion.
-		if strings.HasPrefix(row.ID, "pending_") && titleMatches(row.Title, c.Media.Title, c.Media.Content) {
+		if strings.HasPrefix(row.ID, "pending_") && titleMatches(row.Title, in.Title, in.Content) {
 			return ""
 		}
 		seen[row.ID] = true
 	}
 	var ref string
 	for _, row := range after {
-		if seen[row.ID] || !titleMatches(row.Title, c.Media.Title, c.Media.Content) {
+		if seen[row.ID] || !titleMatches(row.Title, in.Title, in.Content) {
 			continue
 		}
 		if ref != "" || row.Status != "" || row.ID == "" {
 			return ""
 		}
-		if row.Visibility != c.Visibility && (row.Visibility != "" || c.Visibility == "仅自己可见") {
+		if row.Visibility != in.Visibility && (row.Visibility != "" || in.Visibility == "仅自己可见") {
 			return ""
 		}
 		at, e := parsePublished(row.Published)

@@ -64,7 +64,7 @@ func (f *creatorSite) serve(h *rod.Hijack) {
 	}
 	if u.Hostname() == "www.xiaohongshu.com" {
 		switch path {
-		case "/explore":
+		case "/", "/explore":
 			doc := f.home
 			if len(f.posts) > 0 {
 				posts, _ := json.Marshal(f.posts)
@@ -102,7 +102,7 @@ func TestRodOfflineCreator(t *testing.T) {
 	defer cancel()
 	root := t.TempDir()
 	site := loadCreatorSite(t)
-	d := newRodSession(root, os.Getenv("AI_SOCIAL_CHROME"), true)
+	d := fixtureSession(root, os.Getenv("AI_SOCIAL_CHROME"), true)
 	profile := filepath.Join(root, "chrome")
 	if err := os.Mkdir(profile, 0700); err != nil {
 		t.Fatal(err)
@@ -216,15 +216,11 @@ func TestRodOfflineCreator(t *testing.T) {
 	d.Page = p
 	d.Chrome = "/invalid/offline-only"
 	s := actionService(t, d)
-	invoke := func(t *testing.T, c social.Command) social.Result {
+	run := func(t *testing.T, in social.RunArgs) social.Result {
 		t.Helper()
-		c.Platform = "xiaohongshu"
-		c.Account = fixtureAccount
-		c.Confirm = true
-		c.Key = c.Op
-		r := s.Invoke(ctx, c)
-		if r.Code != "" || r.Source != "xhs-rod" || r.Action != c.Op {
-			t.Fatalf("%s state=%s code=%s stage=%s", c.Op, r.State, r.Code, r.Stage)
+		r := s.Run(ctx, in)
+		if r.Code != "" || r.Source != "xhs-rod" || r.Action != "post.publish" {
+			t.Fatalf("post.publish state=%s code=%s stage=%s", r.State, r.Code, r.Stage)
 		}
 		return r
 	}
@@ -235,9 +231,9 @@ func TestRodOfflineCreator(t *testing.T) {
 		site.mu.Unlock()
 		defer func() { site.mu.Lock(); site.home = home; site.mu.Unlock() }()
 
-		c := social.Command{Scope: social.Scope{Platform: "xiaohongshu", Account: fixtureAccount, Key: "wrong-account", Confirm: true}, Op: "publish_content", Options: social.Options{Images: []string{"fixture.png"}}, Media: social.Video{Title: "错号"}}
-		r := s.Invoke(ctx, c)
-		if r.Code != "account_mismatch" || r.Submission != "not_sent" || d.owner != "other-user" || r.ID != "" {
+		in := publishRequest("wrong-account", map[string]any{"title": "错号", "images": []any{"fixture.png"}})
+		r := s.Run(ctx, in)
+		if r.Code != "account_mismatch" || r.Submission != "not_sent" || r.ID != "" {
 			t.Fatalf("account change not handled: %+v", r)
 		}
 		site.mu.Lock()
@@ -252,8 +248,8 @@ func TestRodOfflineCreator(t *testing.T) {
 		site.home = `<!doctype html><div class="login-container"></div>`
 		site.mu.Unlock()
 		defer func() { site.mu.Lock(); site.home = home; site.mu.Unlock() }()
-		r := invoke(t, social.Command{Op: social.Inspect})
-		if r.Account != "" || r.Data["logged_in"] != false || d.owner != "" {
+		r := s.InspectAccount(ctx, "xiaohongshu")
+		if r.Account != "" || r.Code != "login_required" {
 			t.Fatal("previous identity survived logout")
 		}
 	})
@@ -267,8 +263,8 @@ func TestRodOfflineCreator(t *testing.T) {
           },100)</script>`
 		site.mu.Unlock()
 		defer func() { site.mu.Lock(); site.home = home; site.mu.Unlock() }()
-		r := invoke(t, social.Command{Op: "check_login_status"})
-		if r.Account != fixtureAccount || r.Data["logged_in"] != true {
+		r := s.InspectAccount(ctx, "xiaohongshu")
+		if r.Account != fixtureAccount || r.Code != "" {
 			t.Fatal("delayed login was missed")
 		}
 	})
@@ -276,35 +272,34 @@ func TestRodOfflineCreator(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, spec := range []struct{ op, kind, file string }{{"publish_content", "normal", "sample.png"}, {"publish_with_video", "video", "sample.mp4"}} {
-		t.Run(spec.op, func(t *testing.T) {
+	for _, spec := range []struct{ kind, file string }{{"normal", "sample.png"}, {"video", "sample.mp4"}} {
+		t.Run(spec.kind, func(t *testing.T) {
 			path := filepath.Join(dir, spec.file)
 			if err := os.WriteFile(path, []byte("offline-only:"+spec.kind), 0600); err != nil {
 				t.Fatal(err)
 			}
-			c := social.Command{Op: spec.op, Media: social.Video{Title: "样例" + spec.kind, Content: "离线正文"}}
+			args := map[string]any{"title": "样例" + spec.kind, "content": "离线正文"}
 			if spec.kind == "video" {
-				c.Media.Video = path
+				args["video"] = path
 			} else {
-				c.Images = []string{path}
-				c.Visibility = "仅自己可见"
+				args["images"], args["visibility"] = []any{path}, "仅自己可见"
 			}
-			r := invoke(t, c)
-			if r.Receipt != "created-"+spec.kind || r.Submission != "verified" || r.ID == "" || s.TaskStatus(r.ID).Receipt != r.Receipt {
+			in := publishRequest(spec.kind, args)
+			r := run(t, in)
+			if r.Receipt != "created-"+spec.kind || r.Submission != "verified" || r.ID == "" || s.CheckTask(ctx, social.Task{ID: r.ID}).Receipt != r.Receipt {
 				t.Fatal(r)
 			}
 			if spec.kind == "video" {
-				c.Visibility = "公开可见"
-				c.Platform = "xiaohongshu"
-				c.Account = fixtureAccount
-				c.Confirm = true
-				c.Key = "alternate"
-				if dup := s.Invoke(ctx, c); !dup.Reused || dup.ID != r.ID {
+				in.Args["visibility"] = "公开可见"
+				in.Key = "alternate"
+				if dup := run(t, in); !dup.Reused || dup.ID != r.ID {
 					t.Fatal("public alias bypassed reservation", dup)
 				}
+				delete(in.Args, "visibility")
+				in.Key = spec.kind
 			}
-			if dup := invoke(t, c); !dup.Reused || dup.ID != r.ID {
-				t.Fatal("duplicate")
+			if dup := run(t, in); !dup.Reused || dup.ID != r.ID {
+				t.Fatal("duplicate", dup)
 			}
 		})
 	}

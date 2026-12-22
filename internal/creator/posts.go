@@ -3,10 +3,12 @@ package creator
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/media"
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
@@ -23,12 +25,13 @@ func pendingStatus(status string) bool {
 	}
 }
 
-func (d *Session) list(ctx context.Context, account string) ([]post, social.Result) {
-	handle := d.Handle()
-	if handle == "" || d.status.Account != account {
+func (d Site) list(ctx context.Context, v social.View) ([]post, social.Result) {
+	handle, _ := v.Identity.Data["handle"].(string)
+	account := v.Account
+	if handle == "" || v.Identity.Account != account {
 		return nil, social.Fail("identity_unknown", "account", "缺少本人标识。")
 	}
-	p := d.Page.Context(ctx).Timeout(18 * time.Second)
+	p := v.Page.Context(ctx).Timeout(18 * time.Second)
 	defer p.CancelTimeout()
 	if p.Navigate(d.Origin+d.List) != nil {
 		return nil, social.PageError()
@@ -70,7 +73,7 @@ func (d *Session) list(ctx context.Context, account string) ([]post, social.Resu
 				r.Visibility = "公开可见"
 			}
 		}
-		if current := d.Identify(ctx, d.Page); current.Code != "" {
+		if current := d.Identify(ctx, v.Page); current.Code != "" {
 			return nil, current
 		} else if current.Account != account {
 			return nil, social.Fail("account_mismatch", "account", "重新核对账号。")
@@ -82,35 +85,65 @@ func (d *Session) list(ctx context.Context, account string) ([]post, social.Resu
 
 // Review only reads the original file and the authenticated management list.
 // Reconstruct the same content-addressed intent used by social.Service.
-func (d *VideoSession) Review(ctx context.Context, id string, q social.PublicationReview) string {
-	at, e := parsePublished(q.Published)
-	if e != nil || at.After(time.Now()) || !social.Valid(q.Title, 300) || len(q.Content) > 8000 {
+func (d Site) review(ctx context.Context, v social.View, old social.Result, verify map[string]any) string {
+	if old.Action != "publish_with_video" {
 		return ""
 	}
-	hash, e := media.Hash(ctx, d.Root, q.Video, nil)
-	if e != nil {
+	var in VideoPost
+	var published string
+	for k, value := range verify {
+		field, ok := value.(string)
+		if !ok {
+			return ""
+		}
+		switch k {
+		case "title":
+			in.Title = field
+		case "content":
+			in.Content = field
+		case "video":
+			in.Video = field
+		case "visibility":
+			in.Visibility = field
+		case "published":
+			published = field
+		default:
+			return ""
+		}
+	}
+	at, err := parsePublished(published)
+	if err != nil || at.After(time.Now()) || d.ValidatePost(in) != nil {
 		return ""
 	}
-	slot := d.slot
-	if slot == "" {
-		slot = d.Platform
-	}
-	defer d.Release()
-	r := d.Prepare(ctx, social.Command{Op: social.Inspect, Scope: social.Scope{Platform: slot}})
-	if r.Code != "" || r.Account == "" {
+	if !reviewTimeMatches(old, at) {
 		return ""
 	}
-	c := social.Command{Op: "publish_with_video", Scope: social.Scope{Platform: slot, Account: r.Account, Confirm: true}, Options: social.Options{Visibility: q.Visibility}, Media: social.Video{Platform: slot, Account: r.Account, Title: q.Title, Content: q.Content, Video: q.Video}}
-	if !validVideo(c, d.Private) {
+	hash, err := media.Hash(ctx, v.Root, in.Video, nil)
+	if err != nil {
 		return ""
 	}
-	c.Media.Video = hash
-	if social.OperationID("platform", c) != id {
+	post := publication.Post{Title: in.Title, Content: in.Content, Video: hash, Visibility: in.Visibility, Account: v.Account}
+	if publication.Fingerprint(v, post).ID != old.ID {
 		return ""
 	}
-	rows, res := d.list(ctx, r.Account)
+	rows, res := d.list(ctx, v)
 	if res.Code != "" {
 		return ""
 	}
-	return match(c, nil, rows, at, at)
+	return match(post, nil, rows, at, at)
+}
+
+func reviewTimeMatches(old social.Result, published time.Time) bool {
+	start, _ := old.Data["started_at"].(string)
+	started, err := time.Parse(time.RFC3339, start)
+	if err != nil || published.After(started.Add(25*time.Minute)) {
+		return false
+	}
+	sent, hasSent := old.Data["sent_at"]
+	if !hasSent {
+		return strings.HasPrefix(old.AdapterVersion, "2.") && published.Truncate(time.Minute).After(started.Truncate(time.Minute))
+	}
+	value, _ := sent.(string)
+	issued, err := time.Parse(time.RFC3339, value)
+	return err == nil && !issued.Before(started) && !published.Before(issued.Truncate(time.Minute))
 }

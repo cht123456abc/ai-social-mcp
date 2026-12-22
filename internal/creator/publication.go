@@ -1,13 +1,14 @@
 package creator
 
 import (
+	"context"
 	"errors"
+	"path/filepath"
+	"strings"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
-
-// Only platforms with a video editor opt in to publishing and read-only review.
-type VideoSession struct{ *Session }
 
 type VideoPost struct {
 	Title      string `json:"title"`
@@ -17,13 +18,25 @@ type VideoPost struct {
 }
 
 func (s Site) ValidatePost(in VideoPost) error {
-	video, options := NormalizePost(in)
-	if !validVideo(social.Command{Media: video, Options: options}, s.Private) {
-		return errors.New("invalid video or visibility")
+	if !social.Valid(in.Title, 300) || strings.ContainsAny(in.Title, "\r\n") || len(in.Content) > 8000 ||
+		!strings.EqualFold(filepath.Ext(in.Video), ".mp4") {
+		return errors.New("invalid title, content or video")
+	}
+	if in.Visibility != "公开可见" && !(s.Private && in.Visibility == "仅自己可见") {
+		return errors.New("invalid visibility")
 	}
 	return nil
 }
 
-func NormalizePost(in VideoPost) (social.Video, social.Options) {
-	return social.Video{Title: in.Title, Content: in.Content, Video: in.Video}, social.Options{Visibility: in.Visibility}
+func (s Site) prepare(ctx context.Context, v social.View, in VideoPost) (social.Intent, social.Result) {
+	post := publication.Post{Title: in.Title, Content: in.Content, Video: in.Video, Visibility: in.Visibility}
+	return publication.Prepare(ctx, v, post, s.publish)
+}
+
+func (s Site) Registration(summary string, domains []string) social.Platform {
+	return social.Platform{
+		Name: s.Platform, Home: s.Origin + "/", Identify: s.Identify, QR: s.loginQR,
+		Domains: domains, Review: s.review,
+		Capabilities: []social.Capability{social.Write("post.publish", summary, s.ValidatePost, s.prepare)},
+	}
 }

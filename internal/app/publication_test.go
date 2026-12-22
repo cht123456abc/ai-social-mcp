@@ -4,53 +4,51 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms"
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/cht123456abc/ai-social-mcp/internal/testutil"
+	"github.com/go-rod/rod"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // All uploads and clicks are simulated. The service, registry, MCP, SQLite transactions and submit grants are real.
+const fixtureAccount = "fixture"
+
 type publicationFixture struct {
-	*fixtureDriver
-	clicks atomic.Int32
-	mode   string
-	saved  social.Command
+	clicks             atomic.Int32
+	mode, video, image string
+	saved              social.Submit
+	entered, resume    chan struct{}
+	cancel             context.CancelFunc
 }
 
-func (*publicationFixture) Legacy() social.Legacy { return nil }
-
-func (f *publicationFixture) Prepare(ctx context.Context, c social.Command) social.Result {
-	if c.Media.Video == "fixture://renamed.mp4" {
-		c.Media.Video = sampleVideo
+func (f *publicationFixture) execute(ctx context.Context, v social.View, c publication.Post, submit social.Submit) social.Result {
+	f.saved = submit
+	if f.entered != nil && v.Key == "first" {
+		close(f.entered)
+		<-f.resume
+		return social.Fail("verification", "preflight", "challenge")
 	}
-	return f.fixtureDriver.Prepare(ctx, c)
-}
-
-func (f *publicationFixture) Fingerprint(_ context.Context, c *social.Command) error {
-	if c.Media.Video != "" {
-		c.Media.Video = social.Digest("video")
+	if f.mode == "cancel-before" {
+		f.cancel()
 	}
-	if len(c.Images) > 0 {
-		c.Images = []string{social.Digest("image")}
-	}
-	return nil
-}
-func (f *publicationFixture) Publish(ctx context.Context, c social.Command) social.Result {
-	f.saved = c
 	switch f.mode {
 	case "before":
 		panic("before click")
 	case "preflight":
 		return social.Fail("target_changed", "publish_preflight", "stop")
 	case "fabricated":
-		return social.Receipt(c, "no-click", "verified")
+		return social.Verified(c.Account, "no-click")
 	}
-	err := c.Submit(ctx, func() error {
+	err := submit(func() error {
 		f.clicks.Add(1)
 		if f.mode == "after" {
 			panic("lost response")
@@ -69,24 +67,55 @@ func (f *publicationFixture) Publish(ctx context.Context, c social.Command) soci
 	if f.mode == "wrong-receipt" {
 		c.Account = "other"
 	}
-	return social.Receipt(c, "offline", "verified")
+	if f.mode == "cancel-after" {
+		f.cancel()
+	}
+	if submit(func() error { f.clicks.Add(1); return nil }) == nil {
+		panic("duplicate grant")
+	}
+	return social.Verified(c.Account, "offline")
 }
 
 func publicationService(t *testing.T, path, slot string, f *publicationFixture) *social.Service {
 	t.Helper()
-	s, err := social.New(path, map[string]social.Session{slot: f})
+	root, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Install(platforms.Registry()); err != nil {
+	media := filepath.Join(root, "media")
+	if err = os.MkdirAll(media, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.video, f.image = filepath.Join(media, "demo.mp4"), filepath.Join(media, "cover.png")
+	for _, file := range []string{f.video, f.image, filepath.Join(media, "copy.mp4")} {
+		if err = os.WriteFile(file, []byte("sample"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		if files, _ := filepath.Glob(filepath.Join(root, "upload-*")); len(files) != 0 {
+			t.Errorf("snapshot leaked %v", files)
+		}
+	})
+	name, _, _ := strings.Cut(slot, ":")
+	const home = "https://demo.example/"
+	d := browser.NewProfile(name, root, "unused")
+	d.Page = testutil.NewRodTarget(t.Context(), home).Page
+	d.AllowWrites = true
+	s, err := social.New(path, map[string]social.Session{slot: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cap := social.Write("post.publish", "fixture", func(publication.Post) error { return nil }, func(ctx context.Context, v social.View, in publication.Post) (social.Intent, social.Result) {
+		return publication.Prepare(ctx, v, in, f.execute)
+	})
+	if err = s.Install([]social.Platform{{Name: name, Home: home, Identify: func(context.Context, *rod.Page) social.Result { return social.DataResult(fixtureAccount, nil) }, Capabilities: []social.Capability{cap}}}); err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
-
-func publicationClient(t *testing.T, s *social.Service, mode string) *mcp.ClientSession {
+func publicationClient(t *testing.T, s *social.Service) *mcp.ClientSession {
 	t.Helper()
-	t.Setenv("AI_SOCIAL_TOOLS", mode)
 	a, b := mcp.NewInMemoryTransports()
 	srv, err := server(s).Connect(t.Context(), a, nil)
 	if err != nil {
@@ -105,10 +134,10 @@ func publicationClient(t *testing.T, s *social.Service, mode string) *mcp.Client
 func TestPublicationConcurrentReplay(t *testing.T) {
 	for _, slot := range []string{"douyin:work", "xiaohongshu"} {
 		t.Run(slot, func(t *testing.T) {
-			f := &publicationFixture{fixtureDriver: newFixture()}
+			f := &publicationFixture{}
 			s := publicationService(t, filepath.Join(t.TempDir(), "tasks.sqlite"), slot, f)
 			t.Cleanup(func() { s.Close() })
-			client := publicationClient(t, s, "5")
+			client := publicationClient(t, s)
 			var group sync.WaitGroup
 			results := make(chan social.Result, 8)
 			for i := range cap(results) {
@@ -116,11 +145,11 @@ func TestPublicationConcurrentReplay(t *testing.T) {
 					tool := "social_run"
 					fields := map[string]any{"title": "demo", "visibility": "仅自己可见", "content": "test"}
 					if slot == "xiaohongshu" {
-						fields["images"] = []string{"fixture://cover.png"}
+						fields["images"] = []string{f.image}
 						fields["is_ai_generated"] = true
 						fields["tags"] = []string{"demo"}
 					} else {
-						fields["video"] = sampleVideo
+						fields["video"] = f.video
 					}
 					args := map[string]any{"platform": slot, "account": fixtureAccount, "confirm": true, "key": string(rune('a' + i))}
 					args["action"] = "post.publish"
@@ -158,35 +187,35 @@ func TestPublicationConcurrentReplay(t *testing.T) {
 			if fresh != 1 || f.clicks.Load() != 1 {
 				t.Fatalf("fresh %d clicks %d", fresh, f.clicks.Load())
 			}
-			if stored := s.TaskStatus(id); stored.Action != f.saved.Op || stored.Action == "post.publish" || stored.Source != f.Source() {
+			if stored := s.TaskStatus(id); stored.Source == "" || (stored.Action != "publish_with_video" && stored.Action != "publish_content") {
 				t.Fatal(stored)
-			}
-			if f.saved.Action != "" || f.saved.Media.Platform != slot || f.saved.Media.Account != fixtureAccount || f.saved.Visibility != "仅自己可见" {
-				t.Fatal("lost v2 parameters")
 			}
 		})
 	}
 }
 
 func TestPublicationBoundary(t *testing.T) {
-	for _, mode := range []string{"before", "after", "late", "unknown", "transport", "fabricated", "wrong-receipt", "preflight"} {
+	for _, mode := range []string{"before", "after", "late", "unknown", "transport", "fabricated", "wrong-receipt", "preflight", "cancel-before", "cancel-after"} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "tasks.sqlite")
-			f := &publicationFixture{fixtureDriver: newFixture(), mode: mode}
+			f := &publicationFixture{mode: mode}
 			s := publicationService(t, path, "xiaohongshu", f)
-			in := social.RunArgs{Scope: social.Scope{Platform: "xiaohongshu", Action: "post.publish", Account: fixtureAccount, Key: "one", Confirm: true}, Args: map[string]any{"title": "demo", "video": sampleVideo}}
-			r := s.Run(t.Context(), in)
+			in := social.RunArgs{Scope: social.Scope{Platform: "xiaohongshu", Action: "post.publish", Account: fixtureAccount, Key: "one", Confirm: true}, Args: map[string]any{"title": "demo", "video": f.video}}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f.cancel = cancel
+			r := s.Run(ctx, in)
 			s.Close()
-			if f.saved.Submit(t.Context(), func() error { t.Fatal("stale grant"); return nil }) == nil {
+			if f.saved(func() error { t.Fatal("stale grant"); return nil }) == nil {
 				t.Fatal("closed grant accepted")
 			}
 			f.mode = ""
 			s = publicationService(t, path, "xiaohongshu", f)
 			defer s.Close()
 			in.Key = "another"
-			in.Args["video"] = "fixture://renamed.mp4"
+			in.Args["video"] = filepath.Join(filepath.Dir(f.video), "copy.mp4")
 			old := s.Run(t.Context(), in)
-			if mode == "preflight" {
+			if mode == "preflight" || mode == "cancel-before" {
 				if r.Submission != "not_sent" || r.ID != "" || old.Submission != "verified" || old.Reused || f.clicks.Load() != 1 {
 					t.Fatal(r, old)
 				}
@@ -202,10 +231,10 @@ func TestPublicationBoundary(t *testing.T) {
 func TestPublicationEquivalentInputs(t *testing.T) {
 	for _, initial := range []string{"", "公开可见"} {
 		for _, mode := range []string{"preflight", "unknown", "verified"} {
-			f := &publicationFixture{fixtureDriver: newFixture(), mode: mode}
+			f := &publicationFixture{mode: mode}
 			s := publicationService(t, filepath.Join(t.TempDir(), "tasks.sqlite"), "xiaohongshu", f)
 			in := social.RunArgs{Scope: social.Scope{Platform: "xiaohongshu", Account: fixtureAccount, Action: "post.publish", Key: "first", Confirm: true}, Args: map[string]any{
-				"title": "test", "content": "a\r\nb", "tags": []any{"#topic"}, "video": sampleVideo, "visibility": initial,
+				"title": "test", "content": "a\r\nb", "tags": []any{"#topic"}, "video": f.video, "visibility": initial,
 			}}
 			r := s.Run(t.Context(), in)
 			f.mode = ""
@@ -232,33 +261,13 @@ func TestPublicationEquivalentInputs(t *testing.T) {
 	}
 }
 
-type cooldownFixture struct {
-	*publicationFixture
-	entered, resume chan struct{}
-}
-
-func (f *cooldownFixture) Publish(ctx context.Context, c social.Command) social.Result {
-	if c.Key == "first" {
-		close(f.entered)
-		<-f.resume
-		return social.Fail("verification", "publish_preflight", "challenge")
-	}
-	return f.publicationFixture.Publish(ctx, c)
-}
-
 func TestPublicationConcurrentCooldown(t *testing.T) {
-	f := &cooldownFixture{&publicationFixture{fixtureDriver: newFixture()}, make(chan struct{}), make(chan struct{})}
-	s, err := social.New(filepath.Join(t.TempDir(), "tasks.sqlite"), map[string]social.Session{"xiaohongshu": f})
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := &publicationFixture{entered: make(chan struct{}), resume: make(chan struct{})}
+	s := publicationService(t, filepath.Join(t.TempDir(), "tasks.sqlite"), "xiaohongshu", f)
 	defer s.Close()
-	if err := s.Install(platforms.Registry()); err != nil {
-		t.Fatal(err)
-	}
 	s.SetRiskGuard(social.NewRiskGuard(social.DefaultRiskPolicy()))
 	run := func(key string) social.Result {
-		return s.Run(t.Context(), social.RunArgs{Scope: social.Scope{Platform: "xiaohongshu", Account: fixtureAccount, Action: "post.publish", Key: key, Confirm: true}, Args: map[string]any{"title": key, "video": sampleVideo}})
+		return s.Run(t.Context(), social.RunArgs{Scope: social.Scope{Platform: "xiaohongshu", Account: fixtureAccount, Action: "post.publish", Key: key, Confirm: true}, Args: map[string]any{"title": key, "video": f.video}})
 	}
 	first, second := make(chan social.Result, 1), make(chan social.Result, 1)
 	go func() { first <- run("first") }()
@@ -271,4 +280,44 @@ func TestPublicationConcurrentCooldown(t *testing.T) {
 	}
 }
 
-func (*publicationFixture) WritesEnabled() bool { return true }
+func TestV3PublicationRoundTrip(t *testing.T) {
+	for _, slot := range []string{"xiaohongshu", "xiaohongshu:album", "douyin", "wechat_channels"} {
+		t.Run(slot, func(t *testing.T) {
+			f := &publicationFixture{mode: "unknown"}
+			s := publicationService(t, filepath.Join(t.TempDir(), "tasks.sqlite"), slot, f)
+			defer s.Close()
+			in := social.RunArgs{Scope: social.Scope{Platform: slot, Account: fixtureAccount, Confirm: true, Key: "same", Action: "post.publish"}, Args: map[string]any{"title": "first", "video": f.video}}
+			if slot == "xiaohongshu:album" {
+				delete(in.Args, "video")
+				in.Args["images"] = []any{f.image}
+			}
+			if r := s.Run(t.Context(), in); r.Submission != "unknown" {
+				t.Fatal(r)
+			}
+			in.Args["title"] = "different"
+			if r := s.Run(t.Context(), in); r.Code != "key_conflict" || f.clicks.Load() != 1 {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
+func TestMediaKeyConflict(t *testing.T) {
+	for _, first := range []string{"video", "images"} {
+		f := &publicationFixture{mode: "unknown"}
+		s := publicationService(t, filepath.Join(t.TempDir(), "tasks.sqlite"), "xiaohongshu", f)
+		defer s.Close()
+		a, b := map[string]any{"title": "demo", "video": f.video}, map[string]any{"title": "demo", "images": []any{f.image}}
+		if first == "images" {
+			a, b = b, a
+		}
+		in := social.RunArgs{Scope: social.Scope{Platform: "xiaohongshu", Account: fixtureAccount, Confirm: true, Key: "cross-media", Action: "post.publish"}, Args: a}
+		if got := s.Run(t.Context(), in); got.Submission != "unknown" {
+			t.Fatal(got)
+		}
+		in.Args = b
+		if got := s.Run(t.Context(), in); got.Code != "key_conflict" || f.clicks.Load() != 1 {
+			t.Error(first, got, f.clicks.Load())
+		}
+	}
+}

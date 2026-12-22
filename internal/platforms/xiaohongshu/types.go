@@ -7,11 +7,6 @@ var (
 	errLoginRequired        = errors.New("login required")
 )
 
-type currentUserInfo struct {
-	Nickname string `json:"nickname"`
-	UserID   string `json:"userId"`
-}
-
 type feed struct {
 	ID        string   `json:"id"`
 	ModelType string   `json:"modelType"`

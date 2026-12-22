@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
-
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
@@ -19,7 +17,7 @@ func TestRodOffline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
 	defer cancel()
 	tmp := t.TempDir()
-	d := newRodSession(tmp, os.Getenv("AI_SOCIAL_CHROME"), true)
+	d := fixtureSession(tmp, os.Getenv("AI_SOCIAL_CHROME"), false)
 	l := launcher.New().Context(ctx).Bin(d.Chrome).Headless(true).Leakless(false).UserDataDir(tmp).
 		Set("remote-debugging-port", "0").Set("disable-extensions").Set("disable-component-update").Set("host-resolver-rules", "MAP * ~NOTFOUND").Set("proxy-server", "http://127.0.0.1:1").Env("HOME="+tmp, "TMPDIR="+tmp, "PATH=/usr/bin:/bin")
 	endpoint, err := l.Launch()
@@ -58,7 +56,7 @@ func TestRodOffline(t *testing.T) {
 		u := h.Request.URL()
 		if u.Scheme == "https" && u.Host == "www.xiaohongshu.com" && h.Request.Method() == "GET" {
 			switch u.Path {
-			case "/explore":
+			case "/", "/explore":
 				navigates++
 				h.Response.SetHeader("Content-Type", "text/html; charset=utf-8", "Cache-Control", "no-store").SetBody(document)
 				return
@@ -91,19 +89,7 @@ func TestRodOffline(t *testing.T) {
 	d.Chrome = "/invalid/offline-only"
 	d.Page = p
 	s := actionService(t, d)
-	invoke := func(c social.Command) social.Result {
-		t.Helper()
-		c.Platform = "xiaohongshu"
-		c.Account = fixtureAccount
-		c.Confirm = true
-		c.Key = c.Op
-		r := s.Invoke(ctx, c)
-		if r.Code != "" || r.Source != "xhs-rod" || r.Action != c.Op {
-			t.Fatalf("%s: %+v", c.Op, r)
-		}
-		return r
-	}
-	if r := invoke(social.Command{Op: "check_login_status"}); r.Account != fixtureAccount {
+	if r := s.InspectAccount(ctx, "xiaohongshu"); r.Code != "" || r.Account != fixtureAccount {
 		t.Fatal(r)
 	}
 	mu.Lock()
@@ -111,24 +97,10 @@ func TestRodOffline(t *testing.T) {
     <div class="login-container"><img class="qrcode-img" src="data:image/png;base64,AA=="></div>`
 	mu.Unlock()
 	beforeNav := navCount()
-	if r := invoke(social.Command{Op: "get_login_qrcode"}); r.Data["image"] == nil {
+	if r := s.SessionAction(ctx, "xiaohongshu", "qr", false); r.Code != "" || r.Data["image"] != "data:image/png;base64,AA==" || d.AllowWrites {
 		t.Fatal(r)
 	}
-	if got := navCount() - beforeNav; got != 1 {
-		t.Fatalf("get_login_qrcode navigated %d times, want 1", got)
-	}
-}
-
-func TestReadOnlyLogin(t *testing.T) {
-	d := newRodSession(t.TempDir(), "/invalid/offline-only", false)
-	if d.writes {
-		t.Fatal("QR login must retain read-only mode")
-	}
-	for _, op := range []string{"publish_content", "publish_with_video"} {
-		r := d.Prepare(t.Context(), social.Command{Op: op})
-		d.Release()
-		if r.Code != "permission" || r.Stage != "preflight" || r.Submission != "not_sent" {
-			t.Errorf("%s was not blocked before browser startup", op)
-		}
+	if navCount() <= beforeNav {
+		t.Fatal("QR did not load a fresh login page")
 	}
 }

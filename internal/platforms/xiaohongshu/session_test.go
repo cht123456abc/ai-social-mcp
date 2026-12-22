@@ -1,15 +1,16 @@
 package xiaohongshu
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
 func TestPublishMatching(t *testing.T) {
-	c := social.Command{Scope: social.Scope{Account: fixtureAccount}, Op: "publish_with_video", Media: social.Video{Title: "title"}}
+	c := publication.Post{Account: fixtureAccount, Video: "sample.mp4", Title: "title"}
 	n := feed{ID: "new", NoteCard: noteCard{Type: "video", DisplayTitle: "title", User: xhsUser{UserID: fixtureAccount}}}
 	one := []feed{n}
 	if newPostID(nil, one, c) != "new" || newPostID(one, one, c) != "" {
@@ -25,27 +26,24 @@ func TestPublishMatching(t *testing.T) {
 	}
 }
 func TestRodRestrictions(t *testing.T) {
-	c := social.Command{Scope: social.Scope{Platform: "xiaohongshu", Account: fixtureAccount, Confirm: true, Key: "v"},
-		Op: "publish_with_video", Media: social.Video{Video: "fixture://sample.mp4", Title: "视频"}}
-	d := newRodSession(t.TempDir(), "/not-a-browser", false)
-	s := actionService(t, d)
-	if r := s.Invoke(t.Context(), c); r.Code != "permission" || r.Next != "user" {
+	s := actionService(t, fixtureSession(t.TempDir(), "/not-a-browser", false))
+	in := publishRequest("video", map[string]any{"title": "视频", "video": "sample.mp4"})
+	if r := s.Run(t.Context(), in); r.Code != "permission" || r.Submission != "not_sent" || r.ID != "" {
 		t.Fatal(r)
 	}
-	dir := filepath.Join(d.Root, "media")
-	if err := os.Mkdir(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(d.Root, "test.mp4")
-	if err := os.WriteFile(file, []byte("test"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	shortcut := filepath.Join(dir, "link.mp4")
-	if err := os.Symlink(file, shortcut); err != nil {
-		t.Fatal(err)
-	}
-	if d.asset(shortcut) || d.asset(file) {
-		t.Fatal("allowed outside root")
+}
+
+func fixtureSession(root, chrome string, writes bool) *browser.ProfileSession {
+	d := browser.NewProfile("xiaohongshu", root, chrome)
+	d.AllowWrites = writes
+	d.SourceName = "xhs-rod"
+	return d
+}
+
+func publishRequest(key string, args map[string]any) social.RunArgs {
+	return social.RunArgs{
+		Scope: social.Scope{Platform: "xiaohongshu", Action: "post.publish", Account: fixtureAccount, Key: key, Confirm: true},
+		Args:  args,
 	}
 }
 
@@ -63,14 +61,3 @@ func actionService(t *testing.T, d social.Session) *social.Service {
 }
 
 const fixtureAccount = "test-xhs"
-
-func TestHistoricalProfilePath(t *testing.T) {
-	d := newRodSession(t.TempDir(), "unused", false)
-	if d.Profile != "xhs-profile" || d.writes || d.Browser != nil {
-		t.Fatal("default profile changed")
-	}
-	d.SetProfile("work")
-	if d.Profile != "xhs-profile-work" || d.Source() != "xhs-rod" {
-		t.Fatal("alias or source changed")
-	}
-}

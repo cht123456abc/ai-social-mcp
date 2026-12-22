@@ -10,79 +10,112 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/media"
-	"github.com/cht123456abc/ai-social-mcp/internal/platforms"
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/creator"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
+	"github.com/cht123456abc/ai-social-mcp/internal/platforms/xiaohongshu"
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/cht123456abc/ai-social-mcp/internal/testutil"
+	"github.com/go-rod/rod"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Only the platform side of publication and review is simulated. The real
-// capabilities, submit reservation, and review persistence remain in use.
+const costXHSSubmitOrigin = "https://creator.xiaohongshu.com/"
+
 type costPublicationFixture struct {
+	target       *testutil.RodTarget
+	home         string
 	workload     costWorkload
-	root         string
 	mu           sync.Mutex
 	submissions  int
-	observations map[string]social.Command
+	observations map[string]publication.Post
 }
 
-func (f *costPublicationFixture) Source() string    { return f.workload.platform + "-rod" }
-func (*costPublicationFixture) Close()              {}
-func (*costPublicationFixture) Release()            {}
-func (*costPublicationFixture) WritesEnabled() bool { return true }
-
-func (f *costPublicationFixture) Prepare(_ context.Context, c social.Command) social.Result {
-	want := f.workload.inputs(f.root, c.Key)
-	wrongAsset := c.Media.Video != "" || !slices.Equal(c.Images, []string{filepath.Join(f.root, "media", f.workload.asset)})
+func (f *costPublicationFixture) prepare(ctx context.Context, v social.View, in publication.Post) (social.Intent, social.Result) {
+	want := f.workload.inputs(v.Root, v.Key)
+	wrongAsset := in.Video != "" || !slices.Equal(in.Images, []string{filepath.Join(v.Root, "media", f.workload.asset)})
 	if f.workload.asset == "video.mp4" {
-		wrongAsset = c.Media.Video != want["video"] || len(c.Images) != 0
+		wrongAsset = in.Video != want["video"] || len(in.Images) != 0
 	}
-	if c.Platform != f.workload.platform || !c.Confirm || c.Account != costAccount ||
-		c.Media.Title != want["title"] || c.Media.Content != costContent || c.Visibility != f.workload.visibility ||
-		wrongAsset || len(c.Media.Tags) != 0 || c.Original || c.AI {
-		return social.Fail("fixture_scope", "preflight", "Unexpected offline publication intent.")
+	if v.Platform != f.workload.platform || v.Account != costAccount ||
+		in.Title != want["title"] || in.Content != costContent || in.Visibility != f.workload.visibility ||
+		wrongAsset || len(in.Tags) != 0 || in.Original || in.AI {
+		return social.Intent{}, social.Fail("fixture_scope", "preflight", "Unexpected offline publication intent.")
 	}
-	return social.DataResult(costAccount, nil)
+	return publication.Prepare(ctx, v, in, func(_ context.Context, v social.View, snapshot publication.Post, submit social.Submit) social.Result {
+		if (in.Video != "" && snapshot.Video == in.Video) || (len(in.Images) != 0 && slices.Equal(in.Images, snapshot.Images)) {
+			return social.Fail("fixture_snapshot", "preflight", "Expected a separate asset snapshot.")
+		}
+		if f.workload.platform == "xiaohongshu" {
+			f.target.SetURL(costXHSSubmitOrigin)
+			defer f.target.SetURL(f.home)
+		}
+		err := submit(func() error {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.submissions++
+			f.observations[in.Title] = in
+			return nil
+		})
+		if err != nil || f.workload.review {
+			return social.Uncertain("")
+		}
+		return social.Verified(v.Account, costReceipt)
+	})
 }
 
-func (f *costPublicationFixture) Fingerprint(ctx context.Context, c *social.Command) error {
-	path := c.Media.Video
-	if len(c.Images) == 1 {
-		path = c.Images[0]
-	}
-	hash, err := media.Hash(ctx, f.root, path, nil)
-	if err != nil {
-		return err
-	}
-	if len(c.Images) == 1 {
-		c.Images = []string{hash}
-	} else {
-		c.Media.Video = hash
-	}
-	return nil
-}
-
-func (f *costPublicationFixture) Publish(ctx context.Context, c social.Command) social.Result {
-	if err := c.Submit(ctx, func() error {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.submissions++
-		f.observations[c.Media.Title] = c
-		return nil
-	}); err != nil || f.workload.review {
-		return social.Uncertain("")
-	}
-	return social.Receipt(c, costReceipt, "verified")
-}
-
-func (f *costPublicationFixture) Review(_ context.Context, _ string, q social.PublicationReview) string {
+func (f *costPublicationFixture) review(_ context.Context, v social.View, old social.Result, args map[string]any) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, ok := f.observations[q.Title]
-	if !ok || q.Video != c.Media.Video || q.Visibility != c.Visibility || q.Content != c.Media.Content {
+	title, _ := args["title"].(string)
+	in, ok := f.observations[title]
+	if !ok || old.Action != "publish_with_video" || v.Account != costAccount ||
+		args["video"] != in.Video || args["content"] != in.Content || args["visibility"] != in.Visibility ||
+		args["published"] == nil || args["published"] != old.Data["started_at"] {
 		return ""
 	}
 	return costReceipt
+}
+
+// The production platform and input schema are mirrored at the single
+// callback boundary where the browser submit and observation are simulated.
+func (f *costPublicationFixture) platform() social.Platform {
+	var platform social.Platform
+	writeVideo := func(site creator.Site, summary string) social.Capability {
+		return social.Write("post.publish", summary, site.ValidatePost,
+			func(ctx context.Context, v social.View, in creator.VideoPost) (social.Intent, social.Result) {
+				return f.prepare(ctx, v, publication.Post{Title: in.Title, Content: in.Content, Video: in.Video, Visibility: in.Visibility})
+			})
+	}
+	var publish social.Capability
+	switch f.workload.platform {
+	case "xiaohongshu":
+		platform = xiaohongshu.Platform()
+		publish = social.Write("post.publish", "发布本人图文或视频，保留可见范围、原创与 AI 声明。",
+			func(in publication.Post) error {
+				if (in.Video != "") == (len(in.Images) > 0) {
+					return fmt.Errorf("choose images or video")
+				}
+				return nil
+			}, f.prepare).WithSubmitOrigin(costXHSSubmitOrigin)
+	case "douyin":
+		platform = douyin.Platform()
+		publish = writeVideo(douyin.Site(), "发布本人 MP4 视频。必须指定公开可见或仅自己可见。")
+	case "wechat_channels":
+		platform = wechat_channels.Platform()
+		publish = writeVideo(wechat_channels.Site(), "发布本人 MP4 视频。必须指定公开可见，设为不显示位置并立即发表。")
+	}
+	platform.Capabilities = []social.Capability{publish}
+	platform.Identify = func(context.Context, *rod.Page) social.Result {
+		return social.DataResult(costAccount, nil)
+	}
+	platform.Review = nil
+	if f.workload.review {
+		platform.Review = f.review
+	}
+	return platform
 }
 
 // TestCostFixtureMCP is a subprocess entry point. Its stdout is reserved for MCP.
@@ -105,13 +138,20 @@ func runCostFixtureMCP(ctx context.Context) error {
 	}
 	root := os.Getenv("AI_SOCIAL_DATA_DIR")
 	w := costWorkloads[i]
-	site := &costPublicationFixture{workload: w, root: root, observations: map[string]social.Command{}}
-	s, err := social.New(filepath.Join(root, "tasks.sqlite"), map[string]social.Session{w.platform: site})
+	site := &costPublicationFixture{workload: w, observations: map[string]publication.Post{}}
+	platform := site.platform()
+	session := browser.NewProfile(w.platform, root, "unused")
+	session.AllowWrites = true
+	site.home = platform.Home
+	site.target = testutil.NewRodTarget(ctx, site.home)
+	session.Page = site.target.Page
+	session.SourceName = w.platform + "-rod"
+	s, err := social.New(filepath.Join(root, "tasks.sqlite"), map[string]social.Session{w.platform: session})
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	if err := s.Install(platforms.Registry()); err != nil {
+	if err := s.Install([]social.Platform{platform}); err != nil {
 		return err
 	}
 	policy := social.DefaultRiskPolicy()
@@ -122,5 +162,8 @@ func runCostFixtureMCP(ctx context.Context) error {
 	}
 	site.mu.Lock()
 	defer site.mu.Unlock()
+	if site.submissions != len(site.observations) {
+		return fmt.Errorf("a publication intent triggered multiple simulated clicks")
+	}
 	return os.WriteFile(filepath.Join(root, "submissions"), []byte(strconv.Itoa(site.submissions)), 0600)
 }

@@ -12,10 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/creator"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/douyin"
 	"github.com/cht123456abc/ai-social-mcp/internal/platforms/wechat_channels"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
 )
 
 var sites = map[string]creator.Site{"douyin": douyin.Site(), "wechat_channels": wechat_channels.Site()}
@@ -24,22 +27,49 @@ var platforms = map[string]social.Platform{
 	"douyin": douyin.Platform(), "wechat_channels": wechat_channels.Platform(),
 }
 
-func testSession(session social.Session) *creator.Session {
-	return session.(interface{ TestSession() *creator.Session }).TestSession()
-}
-
-func localService(t *testing.T, root string, site creator.Site) (*creator.Session, *social.Service) {
+func localService(t *testing.T, root string, site creator.Site) (*browser.ProfileSession, *social.Service) {
 	t.Helper()
-	p := platforms[site.Platform]
-	opened := p.Open(root, os.Getenv("AI_SOCIAL_CHROME"), true)
-	d := testSession(opened)
-	d.Site = site
 	target, err := url.Parse(site.Origin)
-	if err != nil || target.Hostname() != "127.0.0.1" {
+	if err != nil || target.Scheme != "http" || target.Hostname() != "127.0.0.1" {
 		t.Fatal("expected loopback fixture")
 	}
-	p.Identify = site.Identify
-	s, err := social.New(filepath.Join(root, "db"), map[string]social.Session{p.Name: opened})
+	site.Origin = sites[site.Platform].Origin
+	origin, err := url.Parse(site.Origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := site.Registration("offline video fixture", []string{origin.Hostname()})
+	d := browser.NewProfile(p.Name, root, os.Getenv("AI_SOCIAL_CHROME"))
+	d.AllowWrites, d.SourceName = true, p.Name+"-rod"
+	var routed *rod.Browser
+	p.Identify = func(ctx context.Context, page *rod.Page) social.Result {
+		// Fulfill every browser tab, including the independent owner check and list iframes.
+		b := page.Browser()
+		if routed != d.Browser {
+			router := b.Context(t.Context()).HijackRequests()
+			client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			if err := router.Add("*", "", func(h *rod.Hijack) {
+				u := h.Request.URL()
+				if u.Scheme != origin.Scheme || u.Host != origin.Host {
+					h.Response.Fail(proto.NetworkErrorReasonBlockedByClient)
+					return
+				}
+				req := h.Request.Req()
+				req.URL.Scheme, req.URL.Host, req.Host = target.Scheme, target.Host, target.Host
+				if err := h.LoadResponse(client, true); err != nil {
+					h.Response.Fail(proto.NetworkErrorReasonBlockedByClient)
+					return
+				}
+				h.Response.SetHeader("Cache-Control", "no-store")
+			}); err != nil {
+				t.Fatal(err)
+			}
+			go router.Run()
+			routed = d.Browser
+		}
+		return site.Identify(ctx, page)
+	}
+	s, err := social.New(filepath.Join(root, "db"), map[string]social.Session{p.Name: d})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,11 +130,7 @@ func TestLocalWorkflow(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 			defer cancel()
 			r := s.InspectAccount(ctx, platform)
-			wantName := "测试抖音"
-			if site.Frame {
-				wantName = "测试视频号"
-			}
-			if r.Account == "" || r.Data["handle"] != "test_123" || r.Data["nickname"] != wantName || r.Data["writes_enabled"] != true {
+			if r.Account != platform+"_"+social.Digest("test_123")[:24] || r.Data["handle"] != nil || r.Data["nickname"] != nil || r.Data["writes_enabled"] != true {
 				t.Fatal(r)
 			}
 			visibility := "公开可见"
@@ -119,6 +145,11 @@ func TestLocalWorkflow(t *testing.T) {
 				t.Fatal(got)
 			}
 			req.Confirm = true
+			d.AllowWrites = false
+			if got := s.Run(ctx, req); got.Code != "permission" {
+				t.Fatal(got)
+			}
+			d.AllowWrites = true
 			req.Account = "wrong"
 			if got := s.Run(ctx, req); got.Code != "account_mismatch" {
 				t.Fatal(got)
@@ -146,14 +177,52 @@ func TestLocalWorkflow(t *testing.T) {
 					t.Fatal(got)
 				}
 			}
-			release := social.Command{Scope: social.Scope{Platform: platform}, Op: "release_session"}
 			for range 2 {
-				if got := s.Invoke(ctx, release); got.Data["released"] != true || d.Browser != nil || d.Page != nil {
+				if got := s.SessionAction(ctx, platform, "release", false); got.Data["released"] != true || d.Browser != nil || d.Page != nil {
 					t.Fatal(got)
 				}
 			}
-			if got := s.Invoke(ctx, social.Command{Scope: release.Scope, Op: social.Inspect}); got.Account != r.Account {
+			if got := s.InspectAccount(ctx, platform); got.Account != r.Account {
 				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestCreatorLoginQR(t *testing.T) {
+	t.Parallel()
+	for platform, site := range sites {
+		t.Run(platform, func(t *testing.T) {
+			t.Parallel()
+			const pattern = "width:158px;height:158px;background:repeating-conic-gradient(#000 0% 25%, #fff 0% 50%) 0 0/12px 12px"
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				switch r.URL.Path {
+				case site.Home:
+					fmt.Fprint(w, "<header>扫码登录</header>")
+					if site.Frame {
+						fmt.Fprint(w, `<div class="login-qrcode-wrap"><div class="qrcode-wrap"><iframe title="二维码" style="width:158px;height:158px;border:0" src="/qr"></iframe></div></div>`)
+					} else {
+						fmt.Fprintf(w, `<div style="%s">如何扫码</div>`, pattern)
+					}
+				case "/qr":
+					fmt.Fprintf(w, `<body style="margin:0;%s"></body>`, pattern)
+				}
+			}))
+			defer srv.Close()
+			site.Origin = srv.URL
+			_, s := localService(t, t.TempDir(), site)
+			defer s.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			guest := s.InspectAccount(ctx, platform)
+			if guest.Account != "" || guest.Code != "login_required" {
+				t.Fatal(guest)
+			}
+			res := s.SessionAction(ctx, platform, "qr", false)
+			image, _ := res.Data["image"].(string)
+			if res.Code != "" || res.Account != "" || !strings.HasPrefix(image, "data:image/png;base64,") {
+				t.Fatalf("QR unavailable: %s %s", res.Stage, res.Code)
 			}
 		})
 	}

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/input"
@@ -29,7 +29,7 @@ const (
 	aiDeclarationOption = "笔记含AI合成内容"
 )
 
-func prepareNote(ctx context.Context, page *rod.Page, c social.Command, badge creatorBadge) (*proto.RuntimeRemoteObject, error) {
+func prepareNote(ctx context.Context, page *rod.Page, in publication.Post, badge creatorBadge) (*proto.RuntimeRemoteObject, error) {
 	setup := page.Timeout(20 * time.Second)
 	defer setup.CancelTimeout()
 	if err := setup.Navigate(creatorPublishURL); err != nil {
@@ -38,31 +38,31 @@ func prepareNote(ctx context.Context, page *rod.Page, c social.Command, badge cr
 	if err := waitCreatorPublishPage(setup); err != nil {
 		return nil, err
 	}
-	if c.Visibility == "仅自己可见" {
+	if in.Visibility == "仅自己可见" {
 		if err := requirePrivateGuard(page); err != nil {
 			return nil, err
 		}
 	}
-	video := c.Op == "publish_with_video"
-	tab, paths := "上传图文", c.Images
+	video := in.Video != ""
+	tab, paths := "上传图文", in.Images
 	if video {
-		tab, paths = "上传视频", []string{c.Media.Video}
+		tab, paths = "上传视频", []string{in.Video}
 	}
-	visibility := c.Visibility
+	visibility := in.Visibility
 	if visibility == "" {
 		visibility = "公开可见"
 	}
-	tags := make([]string, len(c.Media.Tags))
-	for i, raw := range c.Media.Tags {
+	tags := make([]string, len(in.Tags))
+	for i, raw := range in.Tags {
 		tags[i] = strings.TrimSpace(strings.TrimLeft(raw, "#"))
 		if tags[i] == "" {
 			return nil, errors.New("empty topic")
 		}
 	}
 	expected := map[string]any{
-		"account": c.Account, "badge": badge, "tab": tab, "video": video, "count": len(paths),
-		"title": c.Media.Title, "body": strings.ReplaceAll(strings.ReplaceAll(c.Media.Content, "\r\n", "\n"), "\r", "\n"),
-		"tags": tags, "visibility": visibility, "original": c.Original, "ai": c.AI,
+		"account": in.Account, "badge": badge, "tab": tab, "video": video, "count": len(paths),
+		"title": in.Title, "body": strings.ReplaceAll(strings.ReplaceAll(in.Content, "\r\n", "\n"), "\r", "\n"),
+		"tags": tags, "visibility": visibility, "original": in.Original, "ai": in.AI,
 	}
 	v, err := setup.Eval(`expected => window.__socialPublish("start",expected)`, expected)
 	if err != nil || !v.Value.Bool() {
@@ -102,7 +102,7 @@ func prepareNote(ctx context.Context, page *rod.Page, c social.Command, badge cr
 	if err != nil || !v.Value.Bool() {
 		return nil, errors.New("unexpected editor or media")
 	}
-	if err := fillPublish(ctx, page, c); err != nil {
+	if err := fillPublish(ctx, page, in); err != nil {
 		return nil, err
 	}
 	ready := page.Timeout(15 * time.Second)
@@ -203,12 +203,12 @@ func waitImageUploadCount(ctx context.Context, page *rod.Page, want int) error {
 	return fmt.Errorf("image upload %d timed out", want)
 }
 
-func fillPublish(ctx context.Context, page *rod.Page, c social.Command) error {
+func fillPublish(ctx context.Context, page *rod.Page, in publication.Post) error {
 	titleEl, err := page.Element("div.d-input input")
 	if err != nil {
 		return err
 	}
-	if err := browser.Type(ctx, titleEl, c.Media.Title); err != nil {
+	if err := browser.Type(ctx, titleEl, in.Title); err != nil {
 		return err
 	}
 	browser.Delay(ctx, browser.AfterType)
@@ -220,14 +220,14 @@ func fillPublish(ctx context.Context, page *rod.Page, c social.Command) error {
 	if err != nil {
 		return err
 	}
-	if err := browser.TypeContent(ctx, contentEl, c.Media.Content); err != nil {
+	if err := browser.TypeContent(ctx, contentEl, in.Content); err != nil {
 		return err
 	}
 	closeFeatureGuide(page)
 	tryRefocusTitle(ctx, page)
 
-	if len(c.Media.Tags) > 0 {
-		if err := appendPublishTags(ctx, contentEl, c.Media.Tags); err != nil {
+	if len(in.Tags) > 0 {
+		if err := appendPublishTags(ctx, contentEl, in.Tags); err != nil {
 			return err
 		}
 	}
@@ -236,15 +236,15 @@ func fillPublish(ctx context.Context, page *rod.Page, c social.Command) error {
 		return errors.New("content exceeds maximum length")
 	}
 
-	if err := setVisibility(ctx, page, c.Visibility); err != nil {
+	if err := setVisibility(ctx, page, in.Visibility); err != nil {
 		return err
 	}
-	if c.Original {
+	if in.Original {
 		if err := setOriginal(ctx, page); err != nil {
 			return err
 		}
 	}
-	if c.AI {
+	if in.AI {
 		if err := setAIDeclaration(page); err != nil {
 			return err
 		}

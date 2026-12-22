@@ -13,20 +13,20 @@ func TestRiskGuardCooldownAndRecovery(t *testing.T) {
 	g.now = func() time.Time { return now }
 
 	// Verification triggers cooldown for that platform only.
-	g.After("douyin", "publish_with_video", Fail("verification", "account", "需要验证"))
+	g.After("douyin", "write", Fail("verification", "account", "需要验证"))
 
-	if r := g.Before(t.Context(), "douyin", "publish_with_video"); r.Code != "verification" || r.Stage != "cooldown" {
+	if r := g.Before(t.Context(), "douyin", "write"); r.Code != "verification" || r.Stage != "cooldown" {
 		t.Fatalf("expected cooldown block, got %+v", r)
 	}
-	if r := g.Before(t.Context(), "douyin", "search_feeds"); r.Code != "verification" || r.Stage != "cooldown" {
+	if r := g.Before(t.Context(), "douyin", "demo.read"); r.Code != "verification" || r.Stage != "cooldown" {
 		t.Fatalf("expected search blocked during cooldown, got %+v", r)
 	}
 	// Other platforms remain unaffected.
-	if r := g.Before(t.Context(), "xiaohongshu", "publish_content"); r.Code != "" {
+	if r := g.Before(t.Context(), "xiaohongshu", "write"); r.Code != "" {
 		t.Fatalf("other platform should not be blocked: %+v", r)
 	}
 	// Recovery ops are allowed during cooldown.
-	for _, op := range []string{Inspect, "check_login_status", "release_session", "browser_cdp", "list_feeds"} {
+	for _, op := range []string{Inspect, "qr", "review", "connect"} {
 		if r := g.Before(t.Context(), "douyin", op); r.Code != "" {
 			t.Fatalf("recovery op %s should be allowed, got %+v", op, r)
 		}
@@ -34,38 +34,37 @@ func TestRiskGuardCooldownAndRecovery(t *testing.T) {
 
 	// Successful inspect with account clears cooldown.
 	g.After("douyin", Inspect, DataResult("douyin_abc", map[string]any{"logged_in": true}))
-	if r := g.Before(t.Context(), "douyin", "publish_with_video"); r.Code != "" {
+	if r := g.Before(t.Context(), "douyin", "write"); r.Code != "" {
 		t.Fatalf("expected cooldown cleared after inspect, got %+v", r)
 	}
 
-	// Trigger again and verify release_session clears cooldown.
-	g.TriggerCooldown("douyin")
-	if r := g.Before(t.Context(), "douyin", "delete_post"); r.Code != "verification" {
+	// Trigger again and verify release clears cooldown.
+	g.After("douyin", "write", Fail("verification", "preflight", ""))
+	if r := g.Before(t.Context(), "douyin", "write"); r.Code != "verification" {
 		t.Fatalf("expected cooldown block, got %+v", r)
 	}
-	g.After("douyin", "release_session", DataResult("", map[string]any{"released": true}))
-	if r := g.Before(t.Context(), "douyin", "delete_post"); r.Code != "" {
-		t.Fatalf("expected cooldown cleared after release_session, got %+v", r)
+	g.After("douyin", "release", DataResult("", map[string]any{"released": true}))
+	if r := g.Before(t.Context(), "douyin", "write"); r.Code != "" {
+		t.Fatalf("expected cooldown cleared after release, got %+v", r)
 	}
 
 	// Trigger again and verify expiry works.
-	g.TriggerCooldown("douyin")
+	g.After("douyin", "write", Fail("verification", "preflight", ""))
 	now = now.Add(6 * time.Minute)
-	if r := g.Before(t.Context(), "douyin", "publish_with_video"); r.Code != "" {
+	if r := g.Before(t.Context(), "douyin", "write"); r.Code != "" {
 		t.Fatalf("expected cooldown expired, got %+v", r)
 	}
 }
 
 func TestRiskGuardPacing(t *testing.T) {
 	g := NewRiskGuard(RiskPolicy{
-		WriteMin:    80 * time.Millisecond,
-		InteractMin: 40 * time.Millisecond,
-		SearchMin:   40 * time.Millisecond,
+		WriteMin: 80 * time.Millisecond,
+		ReadMin:  40 * time.Millisecond,
 	})
-	g.After("xiaohongshu", "publish_content", DataResult("u1", nil))
+	g.After("xiaohongshu", "write", DataResult("u1", nil))
 
 	start := time.Now()
-	if r := g.Before(t.Context(), "xiaohongshu", "delete_post"); r.Code != "" {
+	if r := g.Before(t.Context(), "xiaohongshu", "write"); r.Code != "" {
 		t.Fatalf("unexpected error: %+v", r)
 	}
 	if elapsed := time.Since(start); elapsed < 60*time.Millisecond {
@@ -73,10 +72,10 @@ func TestRiskGuardPacing(t *testing.T) {
 	}
 
 	// Cancelled context aborts pacing wait immediately.
-	g.After("xiaohongshu", "publish_content", DataResult("u1", nil))
+	g.After("xiaohongshu", "write", DataResult("u1", nil))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if r := g.Before(ctx, "xiaohongshu", "delete_post"); r.Code != "cancelled" {
+	if r := g.Before(ctx, "xiaohongshu", "write"); r.Code != "cancelled" {
 		t.Fatalf("expected cancelled, got %+v", r)
 	}
 }
@@ -94,8 +93,8 @@ func TestRiskGuardPersistenceAcrossRestarts(t *testing.T) {
 	s1.SetRiskGuard(g1)
 
 	// Trigger cooldown on douyin and write pacing on xiaohongshu:work.
-	g1.After("douyin", "publish_with_video", Fail("verification", "account", "需要验证"))
-	g1.After("xiaohongshu:work", "publish_content", DataResult("u1", nil))
+	g1.After("douyin", "write", Fail("verification", "account", "需要验证"))
+	g1.After("xiaohongshu:work", "write", DataResult("u1", nil))
 	if err := s1.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -111,23 +110,23 @@ func TestRiskGuardPersistenceAcrossRestarts(t *testing.T) {
 	s2.SetRiskGuard(g2)
 
 	// Cooldown on douyin must survive restart.
-	if r := g2.Before(t.Context(), "douyin", "publish_with_video"); r.Code != "verification" || r.Stage != "cooldown" {
+	if r := g2.Before(t.Context(), "douyin", "write"); r.Code != "verification" || r.Stage != "cooldown" {
 		t.Fatalf("expected persisted cooldown after restart, got %+v", r)
 	}
 	// Separate profile slot douyin:brand is isolated from douyin.
-	if r := g2.Before(t.Context(), "douyin:brand", "publish_with_video"); r.Code != "" {
+	if r := g2.Before(t.Context(), "douyin:brand", "write"); r.Code != "" {
 		t.Fatalf("expected douyin:brand isolated from douyin cooldown, got %+v", r)
 	}
 	// Pacing on xiaohongshu:work must survive restart (cancelled context triggers immediately).
 	g2.now = func() time.Time { return now.Add(5 * time.Second) }
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if r := g2.Before(ctx, "xiaohongshu:work", "delete_post"); r.Code != "cancelled" {
+	if r := g2.Before(ctx, "xiaohongshu:work", "write"); r.Code != "cancelled" {
 		t.Fatalf("expected persisted pacing delay on xiaohongshu:work, got %+v", r)
 	}
 
 	// Clearing cooldown via release persists across yet another restart.
-	g2.After("douyin", "release_session", DataResult("", map[string]any{"released": true}))
+	g2.After("douyin", "release", DataResult("", map[string]any{"released": true}))
 	if err := s2.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +139,7 @@ func TestRiskGuardPersistenceAcrossRestarts(t *testing.T) {
 	g3 := NewRiskGuard(RiskPolicy{Cooldown: 10 * time.Minute})
 	g3.now = func() time.Time { return now.Add(3 * time.Minute) }
 	s3.SetRiskGuard(g3)
-	if r := g3.Before(t.Context(), "douyin", "publish_with_video"); r.Code != "" {
+	if r := g3.Before(t.Context(), "douyin", "write"); r.Code != "" {
 		t.Fatalf("expected cleared cooldown to persist, got %+v", r)
 	}
 }

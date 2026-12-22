@@ -9,7 +9,7 @@ const runSmartSnapshot = (limit) => {
     if (!raw || raw.startsWith('javascript:')) return ''
     try {
       const u = new URL(raw, location.href)
-      const p = u.origin === location.origin ? u.pathname + u.search : u.origin + u.pathname
+      const p = u.origin === location.origin ? u.pathname : u.origin + u.pathname
       return clip(p, 120)
     } catch {
       return clip(raw, 120)
@@ -37,12 +37,6 @@ const runSmartSnapshot = (limit) => {
         w: Math.round(r.width),
         h: Math.round(r.height),
       })
-    }
-  }
-
-  for (const entry of docs) {
-    for (const old of entry.doc.querySelectorAll('[data-ai-social-ref]')) {
-      old.removeAttribute('data-ai-social-ref')
     }
   }
 
@@ -78,10 +72,7 @@ const runSmartSnapshot = (limit) => {
       if (!visible && !isFileInput) continue
       if (tag === 'input' && inputType === 'hidden') continue
 
-      const ref = 'e' + (elements.length + 1)
-      el.setAttribute('data-ai-social-ref', ref)
-
-      const item = { ref, tag }
+      const item = { tag }
       if (entry.frame > 0) item.frame = entry.frame
       if (inputType) item.type = inputType
       const role = el.getAttribute('role')
@@ -105,15 +96,6 @@ const runSmartSnapshot = (limit) => {
       if (tag === 'a') {
         const href = safeHref(el.getAttribute('href'))
         if (href) item.href = href
-      }
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') {
-        if (inputType === 'password') {
-          if (el.value) item.value = '***'
-        } else if (inputType === 'checkbox' || inputType === 'radio') {
-          item.checked = !!el.checked
-        } else if (!isFileInput && el.value) {
-          item.value = clip(el.value, 80)
-        }
       }
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') item.disabled = true
       if (isFileInput && !visible) item.hidden = true
@@ -139,7 +121,7 @@ const runSmartSnapshot = (limit) => {
   }
 
   const out = {
-    url: location.href,
+    url: location.origin + location.pathname,
     title: clip(document.title || '', 120),
     text: textParts.join('\n---\n'),
     elements,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -16,20 +17,27 @@ type Connector interface {
 
 // SetBrowserFactory is installed once at startup. Built-ins and configured
 // profiles always take precedence over the local registry.
-func (s *Service) SetBrowserFactory(f func(string) Connector) { s.newBrowser = f }
+func (s *Service) SetBrowserFactory(f func(string, string) Connector) { s.newBrowser = f }
+
+// HasProfileOrigin reports an exact local binding, including an interrupted
+// connection that has already initialized the browser directory.
+func (s *Service) HasProfileOrigin(slot, home string) bool {
+	var bound bool
+	return s.store.QueryRow("SELECT EXISTS(SELECT 1 FROM connected_platforms WHERE platform=? AND home=?)", slot, home).Scan(&bound) == nil && bound
+}
 
 func (s *Service) session(name string) Session {
-	if d := s.sessions[name]; d != nil || s.newBrowser == nil || s.preconfigured(name) {
+	if d := s.sessions[name]; d != nil || s.newBrowser == nil {
 		return d
 	}
 	if d, ok := s.dynamic.Load(name); ok {
 		return d.(Session)
 	}
-	var registered int
-	if s.store.QueryRow("SELECT 1 FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&registered) != nil {
+	var home string
+	if s.store.QueryRow("SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&home) != nil {
 		return nil
 	}
-	d := s.newBrowser(name)
+	d := s.newBrowser(name, home)
 	if d == nil {
 		return nil
 	}
@@ -37,10 +45,9 @@ func (s *Service) session(name string) Session {
 	return entry.(Session)
 }
 
-// ConnectedPlatforms supplies a bounded hint for tool discovery. Never send
-// the stored URLs, account aliases, or pending registrations to the client.
+// ConnectedPlatforms lists the confirmed slots for static discovery.
 func (s *Service) ConnectedPlatforms(ctx context.Context) []string {
-	rows, err := s.store.QueryContext(ctx, "SELECT platform FROM connected_platforms WHERE ready=1 ORDER BY rowid DESC LIMIT 12")
+	rows, err := s.store.QueryContext(ctx, "SELECT platform FROM connected_platforms WHERE ready=1 ORDER BY platform")
 	if err != nil {
 		return nil
 	}
@@ -48,7 +55,7 @@ func (s *Service) ConnectedPlatforms(ctx context.Context) []string {
 	var names []string
 	for rows.Next() {
 		var name string
-		if rows.Scan(&name) == nil && !s.preconfigured(name) {
+		if rows.Scan(&name) == nil {
 			names = append(names, name)
 		}
 	}
@@ -73,7 +80,7 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 		s.store.record(name, "connect", out.Source, out, ms)
 		delete(out.Data, "started_at_ms")
 	}()
-	if s.newBrowser == nil || s.preconfigured(name) {
+	if s.newBrowser == nil && s.sessions[name] == nil {
 		return Unsupported()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -84,8 +91,15 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 	if relogin && home != "" {
 		return Fail("invalid_input", "connect", "重新登录只使用已登记的官网，请省略 url。")
 	}
+	p := s.platform(name)
+	platform, _, _ := strings.Cut(name, ":")
 	if home == "" {
-		err := s.store.QueryRowContext(ctx, "SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&home)
+		home = p.Home
+	}
+	if home == "" {
+		err := s.store.QueryRowContext(ctx, `SELECT home FROM connected_platforms
+ WHERE ready=1 AND (platform=? OR substr(platform,1,length(?))=?)
+ ORDER BY platform=? DESC LIMIT 1`, platform, platform+":", platform+":", name).Scan(&home)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Fail("invalid_input", "connect", "首次接入请补充 url（官方 HTTPS 首页，仅域名）。")
 		}
@@ -93,12 +107,17 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 			return dbFailure()
 		}
 	}
-	if p := s.platform(name); p.Home != "" && home != p.Home {
+	if p.Home != "" && home != p.Home {
 		return Fail("platform_conflict", "connect", "官网与编译来源不同，请核对登记。")
 	}
+	if p.Name != "" {
+		if r := s.checkHome(ctx, p, name); r.Code != "" {
+			return r
+		}
+	}
 	d := s.session(name)
-	if d == nil {
-		d = s.newBrowser(name)
+	if d == nil && s.newBrowser != nil {
+		d = s.newBrowser(name, home)
 	}
 	driver, ok := d.(Connector)
 	if !ok {
@@ -107,9 +126,12 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 	now := time.Now().UnixMilli()
 	lease := now + int64(6*time.Minute/time.Millisecond)
 	var registered bool
-	err := s.store.QueryRowContext(ctx, `INSERT INTO connected_platforms(platform,home,busy_until) VALUES(?,?,?)
+	const differentHome = `SELECT 1 FROM connected_platforms WHERE
+ (platform=? OR substr(platform,1,length(?))=?) AND home<>?`
+	err := s.store.QueryRowContext(ctx, `INSERT INTO connected_platforms(platform,home,busy_until)
+ SELECT ?,?,? WHERE NOT EXISTS (`+differentHome+`)
  ON CONFLICT(platform) DO UPDATE SET busy_until=excluded.busy_until,home=excluded.home
- WHERE busy_until<=? AND (ready=0 OR home=excluded.home) RETURNING ready`, name, home, lease, now).Scan(&registered)
+ WHERE busy_until<=? RETURNING ready`, name, home, lease, platform, platform+":", platform+":", home, now).Scan(&registered)
 	if err != nil && ctx.Err() != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return Fail("timeout", "connect", "接入等待超时，请勿自动重试。")
@@ -117,8 +139,8 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 		return Fail("call_cancelled", "connect", "接入调用已中断，请勿自动重试。")
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		var bound string
-		if s.store.QueryRow("SELECT home FROM connected_platforms WHERE platform=? AND ready=1", name).Scan(&bound) == nil && bound != home {
+		var conflict bool
+		if s.store.QueryRow("SELECT EXISTS("+differentHome+")", platform, platform+":", platform+":", home).Scan(&conflict) == nil && conflict {
 			return Fail("platform_conflict", "connect", "平台已绑定其他官网，请停止并核对平台标识和域名。")
 		}
 		return Fail("busy", "connect", "该平台正在接入，请勿重复启动。")
@@ -160,27 +182,4 @@ func (s *Service) Connect(ctx context.Context, name, home string, relogin bool) 
 		s.guard.After(name, "connect", out)
 	}()
 	return driver.Connect(ctx, home, registered && !relogin)
-}
-
-// Reconnect an existing built-in profile without creating a second dynamic
-// registration. Never let an incoming URL change its compiled destination.
-func (s *Service) Reconnect(ctx context.Context, slot string) (out Result) {
-	p := s.platform(slot)
-	d, ok := s.sessions[slot].(Connector)
-	if !ok || !s.preconfigured(p.Name) {
-		return Unsupported()
-	}
-	if r := s.checkHome(ctx, p); r.Code != "" {
-		return r
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	started := time.Now()
-	if r := s.guard.Before(ctx, slot, "connect"); r.Code != "" {
-		return r
-	}
-	out = guidance(d.Connect(ctx, p.Home, false))
-	out.Platform, out.Action, out.Source, out.AdapterVersion = slot, "connect", d.Source(), Version
-	s.store.record(slot, "connect", out.Source, out, time.Since(started).Milliseconds())
-	return out
 }

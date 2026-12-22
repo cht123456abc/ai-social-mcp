@@ -11,8 +11,7 @@ import (
 	"github.com/go-rod/rod"
 )
 
-// A new write on a connected profile needs no changes to legacy actions,
-// video options, or the central dispatcher. No network or page clicks.
+// A new write on a connected profile. No network or page clicks.
 func TestConnectedWrite(t *testing.T) {
 	endpoint := startCostChrome(t)
 	root := t.TempDir()
@@ -32,14 +31,14 @@ func TestConnectedWrite(t *testing.T) {
 		if v.Account != costReadAccount {
 			t.Fatal("wrong account")
 		}
-		return social.Intent{Target: i.Target, Parameters: i.Body, Execute: func(_ context.Context, submit social.Submit) (string, error) {
+		return social.Intent{Target: i.Target, Parameters: i.Body, Execute: func(_ context.Context, submit social.Submit) social.Result {
 			expired = submit
 			if i.Target == "fake" {
-				return "fabricated", nil
+				return social.Verified(v.Account, "fabricated")
 			}
 			click := func() error { calls++; return nil }
 			if err := submit(click); err != nil {
-				return "", err
+				return social.Uncertain("")
 			}
 			if submit(click) == nil {
 				t.Fatal("grant reused")
@@ -47,7 +46,7 @@ func TestConnectedWrite(t *testing.T) {
 			if i.Target == "lost" {
 				panic("lost response")
 			}
-			return "proof", nil
+			return social.Verified(v.Account, "proof")
 		}}, social.Success()
 	})
 	p := social.Platform{Name: "demo", Home: home, Capabilities: []social.Capability{capability}}
@@ -69,7 +68,7 @@ func TestConnectedWrite(t *testing.T) {
 		if page.Navigate(home+"explore") != nil || page.WaitLoad() != nil {
 			return social.PageError()
 		}
-		id, err := page.Eval("() => window.__INITIAL_STATE__.user.userInfo.value.userId")
+		id, err := page.Eval("() => document.body.dataset.owner")
 		if err != nil || id.Value.Str() != costReadAccount {
 			return social.PageError()
 		}

@@ -115,21 +115,20 @@ func TestDouyinPublishGuards(t *testing.T) {
 			}))
 			defer srv.Close()
 			site.Origin = srv.URL
-			d, s := localService(t, root, site)
+			site.SetTestTiming(3*time.Second, 1200*time.Millisecond, time.Second, time.Second, 100*time.Millisecond, 70*time.Millisecond)
+			_, s := localService(t, root, site)
 			defer s.Close()
-			d.SetTestTiming(3*time.Second, 1200*time.Millisecond, time.Second, time.Second, 100*time.Millisecond, 70*time.Millisecond)
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
-			ins := s.Invoke(ctx, social.Command{Scope: social.Scope{Platform: "douyin"}, Op: social.Inspect})
+			ins := s.InspectAccount(ctx, "douyin")
 			if ins.Account == "" {
 				t.Fatal(ins)
 			}
-			cmd := social.Command{
-				Scope: social.Scope{Platform: "douyin", Account: ins.Account, Key: "attempt", Confirm: true},
-				Op:    "publish_with_video", Options: social.Options{Visibility: "仅自己可见"},
-				Media: social.Video{Platform: "douyin", Account: ins.Account, Title: "标题", Content: "正文", Video: prepareTestMedia(t, root, "local.mp4")},
+			cmd := social.RunArgs{
+				Scope: social.Scope{Action: "post.publish", Platform: "douyin", Account: ins.Account, Key: "attempt", Confirm: true},
+				Args:  map[string]any{"title": "标题", "content": "正文", "video": prepareTestMedia(t, root, "local.mp4"), "visibility": "仅自己可见"},
 			}
-			r := s.Invoke(ctx, cmd)
+			r := s.Run(ctx, cmd)
 			if clicks.Load() != tc.clicks {
 				t.Fatalf("unexpected submit count %d, result %+v", clicks.Load(), r)
 			}
@@ -150,7 +149,7 @@ func TestDouyinPublishGuards(t *testing.T) {
 				t.Fatalf("expected one captured attempt with frozen outcome, got %+v, captures=%d", r, captures.Load())
 			}
 			cmd.Key = "changed-key"
-			if again := s.Invoke(ctx, cmd); again.ID != r.ID || !again.Reused || again.Submission != "unknown" || captures.Load() != wantCaptures || clicks.Load() != tc.clicks {
+			if again := s.Run(ctx, cmd); again.ID != r.ID || !again.Reused || again.Submission != "unknown" || captures.Load() != wantCaptures || clicks.Load() != tc.clicks {
 				t.Fatalf("attempt was not frozen: %+v", again)
 			}
 		})

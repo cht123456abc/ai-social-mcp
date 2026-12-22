@@ -10,33 +10,28 @@ import (
 
 // RiskPolicy controls per-platform pacing and automatic cooldown after a verification challenge.
 type RiskPolicy struct {
-	WriteMin     time.Duration
-	WriteJitter  time.Duration
-	InteractMin  time.Duration
-	InteractJit  time.Duration
-	SearchMin    time.Duration
-	SearchJitter time.Duration
-	Cooldown     time.Duration
+	WriteMin    time.Duration
+	WriteJitter time.Duration
+	ReadMin     time.Duration
+	ReadJitter  time.Duration
+	Cooldown    time.Duration
 }
 
 // DefaultRiskPolicy returns conservative defaults for daily single-account operations.
 func DefaultRiskPolicy() RiskPolicy {
 	return RiskPolicy{
-		WriteMin:     12 * time.Second,
-		WriteJitter:  5 * time.Second,
-		InteractMin:  4 * time.Second,
-		InteractJit:  3 * time.Second,
-		SearchMin:    2 * time.Second,
-		SearchJitter: 2 * time.Second,
-		Cooldown:     10 * time.Minute,
+		WriteMin:    12 * time.Second,
+		WriteJitter: 5 * time.Second,
+		ReadMin:     2 * time.Second,
+		ReadJitter:  2 * time.Second,
+		Cooldown:    10 * time.Minute,
 	}
 }
 
 type platformState struct {
 	cooldownUntil time.Time
 	lastWrite     time.Time
-	lastInteract  time.Time
-	lastSearch    time.Time
+	lastRead      time.Time
 }
 
 type riskStateStore interface {
@@ -92,43 +87,27 @@ func (g *RiskGuard) state(platform string) *platformState {
 	return st
 }
 
-// recoveryOp reports operations allowed while a platform is in verification cooldown
-// so the user can check status, complete verification, or reset the session.
 func recoveryOp(op string) bool {
-	switch op {
-	case "release_session", "browser_cdp", "browser_open", "browser_snapshot", "browser_screenshot", "browser_wait", "browser_close",
-		Inspect, "check_login_status", "get_login_qrcode",
-		"list_feeds", "get_feed_detail", "get_my_profile", "get_unread_count":
-		return true
-	}
-	return false
+	return op == Inspect || op == "qr" || op == "review" || op == "connect"
 }
 
 type paceClass int
 
 const (
 	paceNone paceClass = iota
-	paceSearch
-	paceInteract
+	paceRead
 	paceWrite
 )
 
 func opPaceClass(op string) paceClass {
-	// Public capability reads share the existing search pacing budget.
-	if actionID.MatchString(op) {
-		return paceSearch
-	}
-	switch op {
-	case "capability_write", "publish_content", "publish_with_video", "delete_post":
+	if op == "write" {
 		return paceWrite
-	case "like_feed", "favorite_feed", "post_comment_to_feed", "reply_comment_in_feed":
-		return paceInteract
-	case "search_feeds", "get_feed_detail":
-		return paceSearch
+	}
+	if actionID.MatchString(op) || op == "review" {
+		return paceRead
 	}
 	return paceNone
 }
-
 func (g *RiskGuard) interval(class paceClass) time.Duration {
 	jitter := func(d time.Duration) time.Duration {
 		if d <= 0 {
@@ -139,10 +118,8 @@ func (g *RiskGuard) interval(class paceClass) time.Duration {
 	switch class {
 	case paceWrite:
 		return g.policy.WriteMin + jitter(g.policy.WriteJitter)
-	case paceInteract:
-		return g.policy.InteractMin + jitter(g.policy.InteractJit)
-	case paceSearch:
-		return g.policy.SearchMin + jitter(g.policy.SearchJitter)
+	case paceRead:
+		return g.policy.ReadMin + jitter(g.policy.ReadJitter)
 	default:
 		return 0
 	}
@@ -161,7 +138,7 @@ func (g *RiskGuard) Before(ctx context.Context, platform, op string) Result {
 			rem := st.cooldownUntil.Sub(now).Round(time.Second)
 			g.mu.Unlock()
 			return Fail("verification", "cooldown",
-				fmt.Sprintf("该平台刚触发安全验证，自动冷却中（剩余 %s）。完成验证后请先执行 inspect/status 确认恢复，或 release 释放会话。", rem))
+				fmt.Sprintf("该平台刚触发安全验证，自动冷却中（剩余 %s）。完成验证后请先执行 social_inspect(live=true) 确认恢复，或 release 释放会话。", rem))
 		}
 		if !now.Before(st.cooldownUntil) {
 			st.cooldownUntil = time.Time{}
@@ -175,10 +152,8 @@ func (g *RiskGuard) Before(ctx context.Context, platform, op string) Result {
 		switch class {
 		case paceWrite:
 			last = st.lastWrite
-		case paceInteract:
-			last = st.lastInteract
-		case paceSearch:
-			last = st.lastSearch
+		case paceRead:
+			last = st.lastRead
 		}
 		if !last.IsZero() {
 			if target := last.Add(g.interval(class)); now.Before(target) {
@@ -198,18 +173,6 @@ func (g *RiskGuard) Before(ctx context.Context, platform, op string) Result {
 		}
 	}
 	return Success()
-}
-
-// TriggerCooldown immediately puts platform into verification cooldown.
-func (g *RiskGuard) TriggerCooldown(platform string) {
-	if g == nil || g.policy.Cooldown <= 0 {
-		return
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	st := g.state(platform)
-	st.cooldownUntil = g.now().Add(g.policy.Cooldown)
-	g.persistLocked(platform, st)
 }
 
 // After updates pacing timestamps, enters cooldown on verification challenges,
@@ -232,14 +195,14 @@ func (g *RiskGuard) After(platform, op string, r Result) {
 		return
 	}
 
-	if op == "release_session" && r.Code == "" {
+	if op == "release" && r.Code == "" {
 		if !st.cooldownUntil.IsZero() {
 			st.cooldownUntil = time.Time{}
 			g.persistLocked(platform, st)
 		}
 		return
 	}
-	if (op == Inspect || op == "check_login_status") && r.Code == "" && r.Account != "" {
+	if (op == Inspect) && r.Code == "" && r.Account != "" {
 		if !st.cooldownUntil.IsZero() {
 			st.cooldownUntil = time.Time{}
 			dirty = true
@@ -251,11 +214,8 @@ func (g *RiskGuard) After(platform, op string, r Result) {
 		case paceWrite:
 			st.lastWrite = now
 			dirty = true
-		case paceInteract:
-			st.lastInteract = now
-			dirty = true
-		case paceSearch:
-			st.lastSearch = now
+		case paceRead:
+			st.lastRead = now
 			dirty = true
 		}
 	}

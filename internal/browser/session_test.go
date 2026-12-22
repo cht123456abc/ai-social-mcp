@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
 func TestValidateLoopbackCDP(t *testing.T) {
@@ -184,14 +182,11 @@ func TestCDPHandoffAndExternalAttach(t *testing.T) {
 }
 
 func TestProfileSessionLifecycle(t *testing.T) {
-	d := NewProfile("bilibili", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
+	d := NewProfile("example", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 	defer d.Close()
 
-	// Prepare (inspect) must not launch Chrome.
-	r := d.Prepare(t.Context(), social.Command{Op: social.Inspect})
-	d.Release()
-	if r.Code != "" || r.Data["mode"] != "browser_only" || d.Browser != nil {
-		t.Fatalf("expected lazy inspect without Chrome, got %+v browser=%v", r, d.Browser)
+	if d.Browser != nil || d.WritesEnabled() {
+		t.Fatal("new profile must be lazy and read-only")
 	}
 
 	// OpenCDP launches an isolated Chrome profile on loopback.
@@ -277,12 +272,6 @@ func TestResolveChromeCrossPlatform(t *testing.T) {
 	if d.Profile != "weibo-profile-work" {
 		t.Fatalf("unexpected profile dir: %q", d.Profile)
 	}
-	ins := d.Prepare(t.Context(), social.Command{Op: social.Inspect})
-	d.Release()
-	if ins.Data["profile"] != "work" {
-		t.Fatalf("expected profile=work in inspect data, got %+v", ins.Data)
-	}
-
 	// isolatedEnv keeps TMPDIR short even for deeply nested profile paths so Linux
 	// Chromium SingletonSocket never exceeds the 108-byte sun_path limit.
 	deepProfile := "/tmp/TestWeChatChannelsTranscodingAndVerify1234567890/001/wechat_channels-profile"

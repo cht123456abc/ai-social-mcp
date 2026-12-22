@@ -1,60 +1,10 @@
 package xiaohongshu
 
 import (
-	"crypto/sha256"
-	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/go-rod/rod"
 )
-
-func TestPublishSnapshots(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := newRodSession(root, "unused", true)
-	d.Acquire(time.Second)
-	defer d.Release()
-	c := social.Command{Op: "publish_content"}
-	for _, key := range []string{"a", "b"} {
-		dir := filepath.Join(root, "media", key)
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(dir, "same.jpg")
-		if err := os.WriteFile(path, []byte(key), 0600); err != nil {
-			t.Fatal(err)
-		}
-		c.Images = append(c.Images, path)
-	}
-	fp := c
-	if err := d.Fingerprint(t.Context(), &fp); err != nil {
-		t.Fatal(err)
-	}
-	dir := d.uploadDir
-	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0700 || len(d.uploads) != 2 {
-		t.Fatal("missing private upload directory")
-	}
-	for i, key := range []string{"a", "b"} {
-		if err := os.WriteFile(c.Images[i], []byte("changed"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		b, e := os.ReadFile(d.uploads[i])
-		if e != nil || string(b) != key || filepath.Base(d.uploads[i]) != "same.jpg" || fp.Images[i] != fmt.Sprintf("%x", sha256.Sum256(b)) {
-			t.Fatal("snapshot mismatch")
-		}
-	}
-	d.Release()
-	d.Acquire(time.Second)
-	if _, err := os.Stat(dir); !os.IsNotExist(err) || len(d.uploads) > 0 {
-		t.Fatal("release retained snapshot")
-	}
-}
 
 func TestPublishRoute(t *testing.T) {
 	if ok, _ := creatorPublishRoute(creatorPublishURL); !ok {

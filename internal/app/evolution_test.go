@@ -31,14 +31,14 @@ func TestUnlistedBusinessLifecycle(t *testing.T) {
 	}
 	closeTab := func(s *social.Service, name, key string, want bool) {
 		t.Helper()
-		r := s.Invoke(t.Context(), social.Command{Scope: social.Scope{Platform: slot, Key: key}, Op: "browser_close", Browser: social.Browser{Business: name}})
+		r := s.RunBrowser(t.Context(), social.BrowserArgs{Platform: slot, Key: key, Action: "close", Business: name})
 		if r.Code != "" || (r.Data["evolution"] != nil) != want {
 			t.Fatalf("%s: %+v", key, r)
 		}
 	}
 	s := open(false)
 	for _, bad := range []string{"one", "private message", "a.b.c.d.e", "name.123", "@account", "https://test.example", "a..b", "one.TWO"} {
-		if r := s.Invoke(t.Context(), social.Command{Scope: social.Scope{Platform: slot}, Op: "browser_close", Browser: social.Browser{Business: bad}}); r.Code != "invalid_input" {
+		if r := s.RunBrowser(t.Context(), social.BrowserArgs{Platform: slot, Action: "close", Key: "key", Business: bad}); r.Code != "invalid_input" {
 			t.Fatal(bad, r)
 		}
 	}

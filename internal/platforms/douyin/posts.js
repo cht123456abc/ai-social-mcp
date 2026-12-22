@@ -1,5 +1,5 @@
 (origin, path, handle) => {
-  if (location.origin !== origin || location.pathname !== path) return null
+  if (location.href !== origin + path) return null
   if (document.readyState !== 'complete') return null
   const visible = el => el.getClientRects().length && el.checkVisibility({visibilityProperty:true,opacityProperty:true})
   // The home check remains mandatory. A conflicting account visible here

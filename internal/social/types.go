@@ -9,46 +9,9 @@ import (
 
 const Inspect = "inspect"
 
-type Target struct {
-	Platform string `json:"platform" jsonschema:"platform or platform:profile"`
-}
-type Search struct {
-	Platform string  `json:"platform"`
-	Account  string  `json:"account"`
-	Keyword  string  `json:"keyword"`
-	Filters  Filters `json:"filters,omitempty"`
-}
-
-// Video holds publication content for both video and image posts.
-// Field names and JSON tags remain stable to preserve tasks.sqlite OperationID hashes.
-type Video struct {
-	Platform string   `json:"platform"`
-	Account  string   `json:"account" jsonschema:"Exact ID from social_inspect"`
-	Video    string   `json:"video,omitempty"`
-	Title    string   `json:"title"`
-	Content  string   `json:"content,omitempty"`
-	Tags     []string `json:"tags,omitempty"`
-	Key      string   `json:"key" jsonschema:"Stable idempotency key for this intent"`
-}
-
-// Avoid shadowing the JSON video field during embedded schema inference.
-type VideoInput = Video
-type PublishRequest struct {
-	Options
-	VideoInput
-	Confirm bool `json:"confirm" jsonschema:"Explicit authorization for this publication"`
-}
 type Task struct {
-	Verify *PublicationReview `json:"verify,omitempty"`
-	ID     string             `json:"task_id"`
-}
-type Item struct {
-	ID         string            `json:"id"`
-	Title      string            `json:"title"`
-	Published  string            `json:"published,omitempty"`
-	Visibility string            `json:"visibility,omitempty"`
-	Kind       string            `json:"kind,omitempty"`
-	Metrics    map[string]string `json:"metrics,omitempty"`
+	ID     string         `json:"task_id"`
+	Verify map[string]any `json:"verify,omitempty"`
 }
 type Result struct {
 	Data           map[string]any `json:"data,omitempty"`
@@ -62,13 +25,13 @@ type Result struct {
 	Source       string   `json:"source,omitempty"`
 	Account      string   `json:"account,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
-	Items        []Item   `json:"items,omitempty"`
-	ID           string   `json:"task_id,omitempty"`
-	Receipt      string   `json:"receipt,omitempty"`
-	Code         string   `json:"code,omitempty"`
-	Stage        string   `json:"stage,omitempty"`
-	Advice       string   `json:"advice,omitempty"`
-	Reused       bool     `json:"reused,omitempty"`
+
+	ID      string `json:"task_id,omitempty"`
+	Receipt string `json:"receipt,omitempty"`
+	Code    string `json:"code,omitempty"`
+	Stage   string `json:"stage,omitempty"`
+	Advice  string `json:"advice,omitempty"`
+	Reused  bool   `json:"reused,omitempty"`
 }
 
 func Fail(code, stage, advice string) Result {
@@ -91,8 +54,8 @@ func DataResult(account string, data map[string]any) Result {
 	r.Data = data
 	return r
 }
-func Receipt(c Command, ref, state string) Result {
-	return Result{State: state, Submission: state, Receipt: ref, Action: c.Op, Account: c.Account}
+func Verified(account, ref string) Result {
+	return Result{State: "verified", Submission: "verified", Account: account, Receipt: ref}
 }
 func PageError() Result {
 	return Fail("page_changed", "read", "页面结构或响应不符合预期。停止操作，检查网页适配器。")
