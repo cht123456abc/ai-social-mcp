@@ -1,60 +1,50 @@
-# 配置与操作指南
+# v3 配置与迁移
 
-[中文首页](../README.md) · [English](configuration-en.md)
+[English](configuration-en.md) · [使用入口](../README.md) · [离线验收](operations.md)
 
-把下表中需要的变量放进 MCP 服务的 `env`，保存后重启服务。花括号表示可选前缀，例如 `AI_SOCIAL_DOUYIN_MODE`。升级或换模式时保持数据目录不变。
+## 账号和配置
 
-| 环境变量 | 说明 | 默认值 |
-|---|---|---|
-| `AI_SOCIAL_TOOLS` | 设为 `5` 启用五工具，移除后恢复默认兼容入口 | 11 个兼容工具 |
-| `AI_SOCIAL_DATA_DIR` | 指定运行数据目录（存放隔离 Chrome Profile、SQLite 账本与 `media/` 素材目录，支持 `~/`） | 仓库内 `bin/` 为 `.local/data`，独立二进制为 `~/.ai-social-mcp` |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE}_MODE` | 内置平台开关：未设或 `rod` 开启只读，`off` 禁用并返回 `offline`，其他值启动报错 | `rod`（只读） |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | 设为 `1` 开启对应平台确定层写入，仍须当次授权、`confirm=true` 与唯一 `key` | 禁用 |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE}_PROFILES` | 逗号分隔的副账号 Profile 别名（如 `work,brand`），以 `<platform>:<profile>` 挂载（如 `xiaohongshu:work`），独立隔离 Chrome 目录、会话引用、风控状态与账本，支持 `AI_SOCIAL_<PREFIX>_<PROFILE>_WRITES=1`（默认只读）与 `*_CDP_URL`（额外平台同理支持 `AI_SOCIAL_<PLATFORM>_PROFILES`） | 未启用 |
-| `AI_SOCIAL_CONNECTED_WRITES` | 仅用于额外平台已编译的写入能力。用逗号分隔完整配置名，如 `demo:work` 仅授权该副配置。仍须核验账号及当次确认。保留 `xhs` 给历史浏览器目录 | 禁用 |
-| `AI_SOCIAL_EXTRA_PLATFORMS` | 逗号分隔的新平台标识（小写字母/数字/下划线，≤32 字符，不可与内置重名），自动以内置智能层探索态挂载隔离会话 | 未启用 |
-| `AI_SOCIAL_CDP` | 设为 `1` 开启对外 CDP 借出（五工具用 `social_inspect(session="cdp")`，兼容模式用 `social_account(action="cdp")`，仅监听 `127.0.0.1`），普通用户无需开启 | 关闭 |
-| `AI_SOCIAL_<PLATFORM>_CDP_URL` | 反向附着外部常驻 Chrome（支持内置 `XHS`/`DOUYIN`/`CHANNELS`/`BILIBILI`/`X`/`YOUTUBE` 及额外平台大写名，仅允许回环 `http`/`ws`） | 未启用 |
-| `AI_SOCIAL_TZ` | 事后复核与无偏移时间戳的默认时区（IANA 时区名如 `Asia/Shanghai`/`UTC`/`America/New_York`、`Local` 或 `+08:00`，带显式偏移的 RFC3339 自动按自身偏移解析） | `CST (+08:00)` |
-| `AI_SOCIAL_FULL_TEXT` | 设为 `1` 时在文本内容中输出完整 JSON 并保留 `image` Data URI，兼容仅读文本或依赖完整输出模式的客户端 | 关闭（仅摘要，图片仅附带 `ImageContent`） |
-| `AI_SOCIAL_CHROME` | 指定本机 Chrome 可执行文件路径 | 自动探测（macOS / Linux / Windows） |
+程序通过 stdio 服务支持结构化结果的 MCP 客户端。优先使用 `AI_SOCIAL_DATA_DIR`。仓库 `bin/` 下的程序沿用项目 `.local/data`，独立程序默认使用 `~/.ai-social-mcp`。试验程序务必显式指定隔离目录。目录含 `tasks.sqlite`、独立 Chrome 配置和 `media/`。必要时用 `AI_SOCIAL_CHROME` 指定 Chrome 可执行文件。
 
-## 账号与登录
+| 标识 | 官网 | 旧目录 | 配置前缀 |
+|---|---|---|---|
+| xiaohongshu | www.xiaohongshu.com | xhs-profile | AI_SOCIAL_XHS |
+| wechat_channels | channels.weixin.qq.com | wechat_channels-profile | AI_SOCIAL_CHANNELS |
+| douyin | creator.douyin.com | douyin-profile | AI_SOCIAL_DOUYIN |
+
+- 首次接入只调一次 `social_connect`。新站使用小写标识和规范 HTTPS 首页，例如 `{"platform":"community","url":"https://community.example/"}`，请替换示例域名。只有官方主机名，无路径、查询串、认证信息或自定义端口。登录后关闭本次打开的所有窗口，放弃时取消调用。成功后停止，不验证业务。
+- 副账号用 `platform:profile`，账号标识和配置名使用小写字母开头的字母、数字和下划线，各至多 32 个字符，副配置名不能为 `default`。同一平台的所有配置绑定同一官网。独立目录追加 `-profile名`，例如 `xhs-profile-work`。
+- 前缀后加 `_MODE`，空值或 `rod` 启用，`off` 禁用。主配置 `_WRITES=1` 只开启主账号。旧三站副配置列入 `_PROFILES`，用逗号分隔，另设副账号开关。如 `AI_SOCIAL_XHS_PROFILES=work` 和 `AI_SOCIAL_XHS_WORK_WRITES=1`。其他站点未来固化写入时，仅按 `AI_SOCIAL_CONNECTED_WRITES` 的逗号分隔完整槽位授权，例如 `community:work`。开关不能替代当次用户授权。
+- `social_inspect` 传 `platform` 和 `live=true` 核对账号，二维码登录用 `session="qr"`。掉线时先用 `session="release"` 释放，再调 `social_connect` 传原槽位和 `relogin=true`，省略网址。接入超时或中断不自动重试。
+- `AI_SOCIAL_TZ` 用于无时区的管理页时间，默认 UTC+8，可传 IANA 地区名或偏移。外接 CDP 默认关闭。仅受信开发者可显式启用 `AI_SOCIAL_CDP=1` 后使用 `session="cdp"`。历史 `_CDP_URL` 必须为本机回环 HTTP 或 WS 地址，外接配置不能用于登录接入。调试端点能控制整个浏览器，不得用于替代写入。
+
+## 发布和核实
+
+先取得用户对具体平台、账号、文案、素材和可见范围的明确授权。只有授权后才可构造如下 `social_run` 输入，替换所有占位值。同一意图使用同一键。仅使用数据目录 `media/` 下非空普通文件的规范绝对路径，不接受符号链接。
 
 ```json
 {
-  "AI_SOCIAL_TOOLS": "5",
-  "AI_SOCIAL_XHS_PROFILES": "work,brand"
+  "platform": "douyin:work",
+  "action": "post.publish",
+  "account": "<已核对的本人账号>",
+  "key": "<本次唯一稳定键>",
+  "confirm": true,
+  "args": {
+    "title": "<已批准标题>",
+    "content": "<已批准正文>",
+    "video": "/absolute/data/media/video.mp4",
+    "visibility": "仅自己可见"
+  }
 }
 ```
 
-以上配置创建两个独立副账号入口。`xiaohongshu`、`xiaohongshu:work` 和 `xiaohongshu:brand` 使用不同浏览器目录。使用时明确指定配置，写入前核对实际账号。
+小红书 `images` 数组与 `video` 二选一。可传 `tags`、`is_original`、`is_ai_generated`。可见范围为 `公开可见`（默认）、`仅自己可见` 或 `仅互关好友可见`。视频号和抖音必须指定范围，视频号只支持 `公开可见`，抖音还支持 `仅自己可见`。
 
-| 目的 | 五工具模式 | 默认兼容模式 |
-|---|---|---|
-| 检查内置平台账号 | `social_inspect(platform, live=true)` | `social_inspect(platform)` |
-| 请求二维码（支持的平台） | `social_inspect(platform, session="qr")` | `social_account(platform, action="qr")` |
-| 释放浏览器 | `social_inspect(platform, session="release")` | `social_account(platform, action="release")` |
-| 额外平台重新登录 | 先释放，再用 `social_connect(platform, relogin=true)` | 先释放，再用 `social_account(platform, action="connect", relogin=true)` |
+按 `submission` 判断结果。`verified` 结束，`not_sent` 查清失败原因后再决定，`unknown`、断线或证据冲突立即冻结。用 `social_task` 传 `task_id` 查状态。抖音和视频号可另传 `verify` 对象，字段为原 `title`、`content`、`video`、`visibility` 和作品实际显示的 `published` 时间。复核会核对本人、素材摘要、时间、编辑器成功信息的作品 ID 摘要和新作品。缺少提交关联证据的历史记录、自动跳回列表、站点未展示 ID、范围或完整文案时保持未知。小红书仅查原账本。查不到任务也不得自动重发。
 
-释放保留登录资料，临时标签页和会话引用会失效。额外平台首次接入需官方 HTTPS 首页。再次接入同一标识可以省略网址。登录后关闭本次全部窗口，放弃请取消调用。接入最长等待五分钟。绑定冲突时先核对官网，不覆盖已有配置。
+## 从 v2.17.0 切换及回退
 
-## 写入与回执
-
-素材放入 `<data_dir>/media/`。内置发布需开启对应配置的写入开关，核对账号、素材、可见范围和目标，获得当次授权后传 `confirm=true` 与唯一 `key`。出现 `unknown`、`verify_first` 或提交中断时保留任务号，使用 `social_task` 查询并只读核实。不要换键、账号、工具或渠道重发。升级和回退均保留最新 `tasks.sqlite`。
-
-### 删除本人作品
-
-仅默认兼容模式支持此操作。
-
-小红书、抖音和微信视频号通过 `social_posts` 的 `action=delete` 逐条删除。先核对账号和作品详情，获得本次明确授权后传 `platform`、`account`、`feed_id`、完整 `title`、`confirm=true` 和唯一 `key`。沿用各平台的写入开关，未开启时拒绝操作。删除可能无法恢复，不支持批量删除。
-
-只处理创作者管理页当前可见、唯一匹配且有直接删除按钮的作品。页面要求额外验证或菜单无法识别时在 `delete_preflight` 停止（不点击控件或弹窗）。成功提示（或弹窗关闭且当前列表目标消失）后，再经重新加载后的列表核对无残留才返回 `verified`。如返回 `unknown`，按原任务号查回执并人工核对，不再提交。v2.16.0 正式版发布前，三平台均完成过真实管理页与单条实删验证。
-
-## 浏览器与高频提醒
-
-`social_browser` 支持打开临时标签页、读取快照、截图、操作控件、等待与关闭。网页交互可能改变账号状态。上传须传 `confirm=true`，限素材目录内的普通文件。不要使用浏览器替代被阻止的写入。
-
-AI 按用户目标归类，未内置任务完整成功后仅在最后一次 `social_browser(action="close", business="channel_analytics")` 上报一次（例为频道或多条作品数据）。失败、部分结果和中途关页省略 `business`。同一任务跨标签页重试复用唯一 `key`。兼容历史类别，新业务可用受限的点分标识，如 `repository.releases`。只有精确覆盖才跳过统计，部分覆盖用细分名。本地 SQLite 按平台配置和业务类别统计近 30 天，保留完成时间、提醒和拒绝时间及可选 key 摘要。无需后台扫描或额外查询。
-
-满足提醒条件时，MCP 返回 `data.evolution.suggest=true` 和次数。提醒后 30 天内不重复询问。明确拒绝时调用 `social_browser(action="decline", platform=原平台, business=原类别)`，从拒绝起静默 30 天。旧客户端省略业务类别时不计数。
+1. 当前候选版只在隔离目录验收。正式切换获批后，停止旧进程，记录原程序及客户端配置，保留原目录和最新账本。禁止两个版本同时操作同一账号。
+2. 让新入口显式指向同一原目录。删除 `AI_SOCIAL_TOOLS`、`AI_SOCIAL_FULL_TEXT` 和 `AI_SOCIAL_EXTRA_PLATFORMS`。已接入账号按原官网和配置复用。退出的旧站点不再注册能力，原目录的来源仍受保护。无官网登记的旧额外目录拒绝自动接管，保留原目录并手动核对，不能借换槽位重发历史任务。
+3. 移除客户端旧十一工具调用和旧业务名。接入、会话和发布分别改用 `social_connect`、`social_inspect` 和 `social_run`。独立作品查询、资料、搜索、互动、删除、通知等没有兼容入口。探索仅用于只读需求。验证未决任务号和账号后才考虑启用写入。
+4. 回退时停止 v3，恢复已验证的 v2.17.0 程序及原客户端配置，沿用最新数据目录和账本。禁止恢复旧库快照、删除冻结记录或重复提交。v2 不认识新扩展的语义，切换期间只读核实。

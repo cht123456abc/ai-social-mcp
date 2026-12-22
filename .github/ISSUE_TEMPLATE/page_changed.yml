@@ -1,5 +1,5 @@
 name: 平台页面改版 / 选择器失效 (Page Changed)
-description: 反馈内置平台返回 page_changed、delete_unavailable 或字段解析异常
+description: 反馈内置平台返回 page_changed 或字段解析异常
 labels: ["bug", "page-changed"]
 body:
   - type: markdown
@@ -14,16 +14,14 @@ body:
         - xiaohongshu (小红书)
         - douyin (抖音)
         - wechat_channels (微信视频号)
-        - bilibili (B站)
-        - x (X / Twitter)
-        - 其他 (AI_SOCIAL_EXTRA_PLATFORMS)
+        - 其他已接入站点
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: 版本与操作系统
-      placeholder: "例如：v1.5.0 / macOS arm64"
+      placeholder: "例如：v3.0.0 / macOS arm64"
     validations:
       required: true
   - type: textarea
@@ -31,7 +29,7 @@ body:
     attributes:
       label: 脱敏现象与错误码
       description: 贴入脱敏后的 code、stage、action 与最小复现步骤
-      placeholder: "例如：social_posts(action=delete) 在 delete_preflight 返回 delete_unavailable..."
+      placeholder: "例如：social_run 在 publish_preflight 返回 page_changed..."
     validations:
       required: true
   - type: textarea

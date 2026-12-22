@@ -1,43 +1,29 @@
-# Configuration
+# v3 configuration and migration
 
-[English overview](../README_EN.md) · [中文](configuration.md)
+[中文](configuration.md) · [Setup](../README_EN.md)
 
-Set variables under the MCP server’s `env` and restart it. Braces denote alternatives, for example `AI_SOCIAL_XHS_MODE`. Keep the same data directory when upgrading or changing modes.
+Set `AI_SOCIAL_DATA_DIR` explicitly. A repo binary under `bin/` uses the project's `.local/data` by default. Standalone builds fall back to `~/.ai-social-mcp`. Use an isolated directory for trials. The directory contains Chrome profiles, `media/` and `tasks.sqlite`. Use `AI_SOCIAL_CHROME` to select Chrome. `AI_SOCIAL_TZ` sets the time zone for creator timestamps without offsets, default UTC+8.
 
-| Variable | Description | Default |
-|---|---|---|
-| `AI_SOCIAL_TOOLS` | Set to `5` to enable the five-tool interface. Unset it to restore the compatibility tools. | 11 compatibility tools |
-| `AI_SOCIAL_DATA_DIR` | Data directory for isolated Chrome profiles, `tasks.sqlite`, and `media/` (supports `~/`) | `.local/data` inside repo `bin/`; `~/.ai-social-mcp` for standalone binaries |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS,BILIBILI,X,YOUTUBE}_MODE` | Built-in platform toggle: `rod` (enabled, read-only) or `off` | `rod` |
-| `AI_SOCIAL_{XHS,DOUYIN,CHANNELS}_WRITES` | Set `1` to unlock deterministic write operations (still requires `confirm=true` and unique `key`) | Disabled |
-| `AI_SOCIAL_<PREFIX>_PROFILES` | Comma-separated secondary account aliases (e.g. `work,brand` → `xiaohongshu:work`) with separate browser profiles and account-scoped task records | Unset |
-| `AI_SOCIAL_CONNECTED_WRITES` | For compiled writes on extra platforms only. Comma-separated exact slots such as `demo:work`. Account verification and per-operation confirmation still apply. The slug `xhs` is reserved for the historical browser directory. | Disabled |
-| `AI_SOCIAL_EXTRA_PLATFORMS` | Comma-separated slugs for zero-code extra platforms via `social_browser` | Unset |
-| `AI_SOCIAL_CDP` | Set `1` to enable loopback-only (`127.0.0.1`) external CDP handoff for developer debugging (`cmd/platform-probe`) | Off |
-| `AI_SOCIAL_TZ` | Default timezone for naive timestamps (IANA name, `Local`, or `+08:00`) | `CST (+08:00)` |
-| `AI_SOCIAL_CHROME` | Custom Chrome/Chromium executable path | Auto-detected |
-| `AI_SOCIAL_FULL_TEXT` | Set to `1` for clients that need full JSON in text responses | Off |
-| `AI_SOCIAL_<PLATFORM>_CDP_URL` | Attach to an existing local Chrome over loopback HTTP or WebSocket | Unset |
+| Platform | Official host | Historical directory | Environment prefix |
+|---|---|---|---|
+| xiaohongshu | www.xiaohongshu.com | xhs-profile | AI_SOCIAL_XHS |
+| wechat_channels | channels.weixin.qq.com | wechat_channels-profile | AI_SOCIAL_CHANNELS |
+| douyin | creator.douyin.com | douyin-profile | AI_SOCIAL_DOUYIN |
 
-## Accounts and sessions
+Call `social_connect` once. New sites require a lowercase slug and a public HTTPS homepage without a path or query. Close all windows opened by the call after login. Cancel to abandon. Connection success ends the task. Verify identity when a subsequent task needs it.
 
-Set `AI_SOCIAL_XHS_PROFILES=work,brand` to add `xiaohongshu:work` and `xiaohongshu:brand` alongside the main account. Each has its own Chrome profile. Always verify the selected account before writing.
+A secondary profile uses `platform:alias` and a separate directory with the alias appended. All profiles for a site share the same registered origin. Set the prefix's `_MODE` to `off` to disable a site. Empty and `rod` enable it. Writes require `_WRITES=1` for that profile. For example, a secondary account needs both `AI_SOCIAL_XHS_PROFILES=work` and `AI_SOCIAL_XHS_WORK_WRITES=1`. The primary account's switch never authorizes a secondary account. For new compiled writes, `AI_SOCIAL_CONNECTED_WRITES` lists exact comma-separated slots.
 
-| Task | Five tools | Default compatibility mode |
-|---|---|---|
-| Check a built-in account | `social_inspect(platform, live=true)` | `social_inspect(platform)` |
-| Request a QR code where supported | `social_inspect(platform, session="qr")` | `social_account(platform, action="qr")` |
-| Release Chrome | `social_inspect(platform, session="release")` | `social_account(platform, action="release")` |
-| Sign in again on an additional site | Release first, then `social_connect(platform, relogin=true)` | Release first, then `social_account(platform, action="connect", relogin=true)` |
+Use `social_inspect` with `live=true` to check identity, or `session="qr"` for supported QR sign-in. On logout, release the profile with `session="release"` and call `social_connect` with the same slot and `relogin=true` without a URL. Developer handoff via `session="cdp"` requires explicit `AI_SOCIAL_CDP=1`. Historical `_CDP_URL` settings accept only loopback HTTP/WS endpoints. Do not use CDP to bypass writes.
 
-Releasing a session preserves the local profile and invalidates temporary tabs and references. For a new site, supply the official HTTPS homepage once. Close all sign-in windows opened for that connection to finish, or cancel the call to abandon it. The timeout is five minutes. Check any homepage conflict before proceeding.
+## Publication
 
-## Publishing and receipts
+Only after explicit approval, pass `platform`, `action="post.publish"`, the precise `account`, a stable `key`, `confirm=true` and `args` to `social_run`. Query the platform schema with `social_inspect`. Use absolute canonical paths to regular, nonempty files under `media/`. Xiaohongshu accepts either `images` or `video` with optional topics and declarations. Specify `visibility` explicitly for both MP4 platforms. WeChat Channels requires `公开可见`. Douyin also accepts `仅自己可见`.
 
-Place media under `<data_dir>/media/`. Verify the account, target, files and visibility before authorizing a write. Enable only the intended profile and supply `confirm=true` and a unique `key`. For `unknown`, `verify_first` or an interrupted submission, keep the task ID and use `social_task` for read-only verification. Never resubmit through another key, account, tool or channel. Keep the latest `tasks.sqlite` even when rolling back.
+Stop after `verified`. If the submission is uncertain, disconnected or contradictory, use `social_task` with the original `task_id`. For WeChat Channels and Douyin, optional `verify` takes the original title, content, video path, visibility and the actual displayed publication time in `published`. The editor success message must identify the same new work as the management list. Missing evidence, including a historical record without a linked receipt, keeps the task frozen. Never retry through a different channel, key or account.
 
-The compatibility interface supports single-post deletion on Xiaohongshu, Douyin and WeChat Channels. Verify the full title, account and post ID before authorizing `social_posts(action="delete")`. Deletion may be permanent.
+## Migration and rollback
 
-## Frequent tasks
+Keep the production executable unchanged until approval. Stop the running service before any switch. Retain the original directory and latest ledger. Remove `AI_SOCIAL_TOOLS`, `AI_SOCIAL_FULL_TEXT` and `AI_SOCIAL_EXTRA_PLATFORMS` from v3 configuration. Update the client to the five tools. Other built-in platforms and separate list, profile, search, interaction, notification and delete actions have been removed. Historical browser directories remain protected. An existing custom directory without a recorded origin requires manual review.
 
-Report a completed browser task once on the final `social_browser(action="close", business="repository.releases")` call, using the relevant category. Skip failed or partial work. Reuse the same key for one task across tabs. After three reported successes in 30 days, check `data.evolution.suggest` and ask the user before developing a reusable action. Use `social_browser(action="decline", platform=…, business=…)` for a decline. Suggestions stay quiet for 30 days after a prompt or decline.
+For rollback, stop v3 and restore the v2.17.0 executable and client settings. Keep the latest ledger. Never restore an old database snapshot, discard pending guards, or resend unresolved work.

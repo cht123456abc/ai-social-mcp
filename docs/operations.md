@@ -1,159 +1,122 @@
-# 脱敏验证记录
+# v3.0.0 候选版离线验收
 
-只保留可复用结论、适用版本和限制。历史实现查 Git。
+基线为 [v2.17.0](https://github.com/cht123456abc/ai-social-mcp/tree/v2.17.0) 的五工具模式，候选为 `codex/v3-publish-only` 的 `15cf479` 代码。两者均在 macOS 27.2.1 arm64、Go 1.27.5 上实测。候选程序只放在 `.local/`。未使用日常 Chrome 配置或原账本，未切换正式入口，未实站验登或发布。正式切换、合并和打标签留待决定。
 
-## v2.17.0 · 能力重构与五工具模式
+**结论**　首次普通发布的通信 Token 中位数下降 31.8%，已知参数下降 7.6%，工具调用次数持平。已知参数的本地处理慢了约 0.57 ms。空闲内存接近但超过 20 MB，首次启动有超标样本。实际平台耗时、模型推理及总费用尚无实测结论。
 
-[正式版本](https://github.com/cht123456abc/ai-social-mcp/releases/tag/v2.17.0) 支持通过 `AI_SOCIAL_TOOLS=5` 启用五工具模式，默认保留 11 个兼容工具。正式入口通过 MCP 初始化和两种工具列表检查。五工具模式使用 `social_inspect` 静态查询小红书，返回 8 个动作。静态发现无需登录。
+## 代码和程序
 
-[独立复审](capability-audit.md) 记录了 43 项平台能力的分布、实站抽查范围和模拟测试。[阶段记录](capability-refactor.md) 保留各候选构建当时的结论。下文旧版本的工具名称及接入方式以当时版本为准。
+统计 `main.go`、`internal/`、`cmd/` 中的生产 Go 和嵌入 JS，计入注释、空行及跨系统文件，排除 `*_test.go`、`testutil` 和 `testdata`。核心含 MCP 入口、调度、账本、浏览器，即 `internal/{app,social,browser}`。共享发布实现、素材和平台包计入服务总量。
 
-## v2.12.0 · 独立接入工具与启动耗时对照计划
-
-常规接入只调一次 `social_connect`。旧客户端仍可调用 `social_account(action="connect")`，两者共用接入程序。掉线重登仍走账号工具。
-
-| 从用户请求到启动接入 | v2.11.0 | v2.12.0 |
-|---|---|---|
-| 客户端准备上下文、工具说明并请求模型 | 10 个工具，可按需发现 | 11 个工具，可按需发现 |
-| 选择入口 | social_account，指定 action=connect | social_connect，无需 action |
-| 生成参数 | 7 个字段中选 2 或 3 个 | 已登记仅 platform，首次加 url |
-| 调度、传输、校验 | 进入共享 Service.Connect | 同左 |
-
-以上为接口流程，客户端可能预加载工具。不能从耗时推断模型内部思考步骤。沿用下节四个模拟平台和分词口径，比较两个版本的默认 stdio 返回值。
-
-| o200k_base 计数 | v2.11.0 | v2.12.0 |
+| 范围 | v2.17.0 | v3 |
 |---|---:|---:|
-| 接入工具定义（含输入 Schema） | 194 | 111 |
-| 其中输入 Schema | 77 | 31 |
-| 首次 / 复用参数 JSON | 18 / 10 | 14 / 6 |
-| 复用结果 | 40 | 40 |
-| 工具列表数组 | 1919 | 1980 |
+| 全部生产代码 | 13,469 行 / 82 文件 | 7,202 行 / 57 文件 |
+| 服务及其内部包 | 12,459 / 78 | 6,784 / 53 |
+| 开发探针 | 1,010 / 4 | 418 / 4 |
+| 核心 | 5,417 / 30 | 3,520 / 23 |
+| 其中 social | 2,609 / 15 | 1,580 / 11 |
+| go.mod 直接 / 间接模块 | 4 / 20 | 4 / 20 |
+| 主程序引入的第三方模块 | 24 | 24 |
+| `go list -deps .` 全部包 | 327 | 322 |
+| 主程序字节 | 18,985,154 | 18,238,738 |
 
-1. 用同一客户端、模型、推理强度、提示语和登记清单，分别在两个版本的新会话中交替测试。首次接入用临时空目录，复用用临时已登记环境。每组至少 5 次，不清理真实账号。
-2. 主指标为本机接入程序开始时间减用户回合开始时间。新版读取本地 `diagnostics.connect_timing.started_at_ms`，旧版用 `ts × 1000 − elapsed_ms` 估算，留意秒级舍入。若客户端有工具调用开始时间，可再拆分调用前与传输调度耗时。
-3. 分组比较中位数、范围、成功率和额外调用次数。单列工具调用后到最终回复的时间。排除人工等待，中断单列。记录实际输入、缓存及输出用量（如可得），区分按需发现与全量注入。目标仍为一次接入、零预查、零额外读卡，整轮扣除 MCP 后 ≤5 秒。
+生产代码减少 46.5%，核心减少 35.0%。依赖模块数量没有下降，MCP、浏览器和 SQLite 仍在使用。无需额外常驻进程。
 
-## v2.11.0 · 通用接入的 Agent 成本
+### 每版 10 次独立进程
 
-用临时 SQLite 登记 `alpha`、`bravo`、`charlie`、`demo_site`，模拟本地环境存在。用 stdio 协议 2025-06-18 对比默认模式下的 `tools/list` 单个工具和一次 `connect(platform="demo_site")` 复用结果。对紧凑 JSON（UTF-8，中文不转义）用 `o200k_base` 计数，排除 JSON-RPC 外层。实际登记名、客户端封装、缓存和计费方式会影响成本。
+下表各格依次为首轮 / 中位数 / 最大值。每次用空数据目录启动至完成初始化和工具发现，空闲采样一秒，不启动 Chrome，未清系统文件缓存。MB 按十进制计算。
 
-| 项目 | v2.10.0 | v2.11.0 |
+| 指标 | v2.17.0 | v3 |
 |---|---:|---:|
-| social_account 说明 | 152 | 85 |
-| 输入 Schema | 137 | 77 |
-| 完整工具定义（含上述两项） | 321 | 194 |
-| 复用成功回执（文本和结构化内容） | 98 | 40 |
+| 启动 ms | 14.840 / 31.018 / 34.914 | 12.670 / 30.762 / 34.112 |
+| 空闲 RSS 字节 | 24,084,480 / 24,240,128 / 24,379,392 | 20,283,392 / 20,144,128 / 20,332,544 |
+| 空闲 CPU % | 0.0051 / 0.00475 / 0.0074 | 0.0037 / 0.00475 / 0.0054 |
 
-运行 `. ./env.sh && go test ./internal/app -run '^TestConnectMCP$' -v` 可离线检查未登记平台时的工具定义大小、首次和复用回执字节数、兼容模式及失败提示。字节数单独统计。
+程序满足 30 MB 目标，CPU 接近零。v3 空闲中位数为 19.21 MiB，超出 20 MB 目标 144,128 字节。另一次与其他验证并行的 10 轮测试，启动分别为 196.696 / 33.622 / 196.696 ms 和 505.678 / 21.799 / 505.678 ms。该批 RSS 中位数分别为 24,256,512 和 20,291,584 字节，CPU 中位数为 0.00365% 和 0.00440%。保留首轮异常值，无法保证所有冷启动都低于 200 ms。
 
-新会话验收时分别记录首次与复用。目标为一次账号调用、零额外读卡及终端命令、已知官网零搜索。Agent 侧额外耗时按完整会话时长减 MCP 调用时长估算（目标 ≤5 秒），端到端扣除 `wait_ms` 后目标 ≤10 秒。中断会话单列。协议计数不能替代实测会话耗时和计费数据。
+## MCP 发现和任务成本
 
-## 2026-12-18 · v2.4.0 架构回退至 v1.8.0 极简直写驱动架构
+| 指标 | v2.17.0 | v3 |
+|---|---:|---:|
+| 初始化和发现总通信字节 | 5,809 | 3,250 |
+| 其中 tools/list 响应字节 | 4,797 | 2,458 |
+| 初始化、通知和发现通信 Token | 1,397 | 806 |
+| 普通发布结构化结果平均 / 最大 Token | 86.75 / 95 | 69.75 / 77 |
+| 普通发布完整 MCP 结果平均 / 最大 Token，不含 JSON-RPC 外壳 | 102.08 / 111 | 85.08 / 93 |
 
-- **回退范围**：保留 `v2.0.0–v2.3.2` 提交历史不强推，将代码库完整恢复至 `v1.8.0` 极简直写驱动架构（移除 `internal/onboard/`、`internal/sites/`、`sites/` 及声明式运行时引擎，保留当时的七个平台驱动与 `AI_SOCIAL_EXTRA_PLATFORMS` 零代码扩展）。
-- **离线回归与入口复验**（`bin/ai-social-mcp` `v2.4.0`，18 MB，10 工具）：
-  - `go vet ./...` 与全量 `go test -race -count=1 ./...` 全部通过（33s）。
-  - stdio 实测 `initialize` 返回 `version=2.4.0`、`tools/list` 返回 10 个共享工具。
+工具说明和完整定义分别按 description 和紧凑 JSON 计数，后者包含参数与结果约束。五项说明均低于 150 Token，浏览器完整定义仍有 158 Token。三张操作卡接入、维护、业务分别为 141、180、202 Token，常规任务未加载卡片。
 
-## 2026-12-18 · v1.7.1 新平台适配极致提速（单趟 Web Components 探路、契约测试复用与并行回归）
+| 工具 | 说明 Token 旧 → 新 | 完整定义 Token 旧 → 新 |
+|---|---:|---:|
+| social_browser | 109 → 36 | 568 → 158 |
+| social_connect | 31 → 23 | 123 → 106 |
+| social_inspect | 32 → 32 | 112 → 103 |
+| social_run | 17 → 20 | 135 → 109 |
+| social_task | 24 → 18 | 153 → 79 |
 
-- **适配速度量化与五项提速改造**：
-  - [VISION.md](../VISION.md) 正式将“新平台适配速度”纳入量化目标（阶段一 ≤1 分钟零代码；阶段二固化只读驱动总耗时 ≤5 分钟、纯工程 ≤3 分钟、单次 `probe` 采全、引擎 0 侵入、改动 ≤8 文件）。
-  - [probe.js](../cmd/platform-probe/probe.js) 与 [probe.go](../cmd/platform-probe/probe.go) 过滤不可见进度条并在列表页等待可见进度条结束（上限 8s），新增 Web Components 自定义元素分布、`table_headers` 表头、空状态脱敏采样，统一处理路径和链接中的标识符。
-  - [driver_test.go](https://github.com/cht123456abc/ai-social-mcp/blob/v1.7.1/internal/creator/driver_test.go) 抽取共享 `runReadOnlySiteContract`，重构 X 只读工作流用例（后续新只读平台仅补 HTML fixture 与期望值，测试样板减约 75%）。
-  - [tools.go](../internal/app/tools.go) 与两份 `SKILL.md` 去平台枚举化，[维护卡](../.agents/skills/ai-social-maintenance/SKILL.md) 固化 `. ./env.sh` 提示、“先弹窗登录再并行读最小参考”人机流水线与按改动范围分层 `-race` 策略。
-  - `internal/platforms/xiaohongshu` 4 个隔离浏览器离线用例与 `cmd/platform-probe` 用例补齐 `t.Parallel()`：`xiaohongshu` `-race` 由 47.87s 降至 **28.79s**（-40%），`cmd/platform-probe` `-race` 由 8.20s 降至 **2.95s**（-64%），全仓 `-race` 由 51s 降至 **33s**（-35%）。
-- **离线回归与线上复验**（`bin/ai-social-mcp` `v1.7.1`，18 MB，10 工具）：
-  - 离线：`go vet ./...` 与全量 `go test -race -count=1 ./...`（含新增 `TestProbeWebComponentsAndHiddenProgressbar` 与 `runReadOnlySiteContract`）全部通过。
+### 真实 stdio 通信，合成任务
 
-## 2026-12-18 · v1.6.1 新平台适配流程提速与单一元数据注册表
+两版各跑三轮，每轮四条正常路径（小红书图文、视频，视频号和抖音视频），另有视频号和抖音两条提交未知后复核路径。每条依次执行首次、已知参数的新意图、原键重放，累计只允许两次模拟提交。108 个阶段全部通过。下表为各组中位数。首次含启动、发现、按需查参和执行，已知参数与重放复用进程。调用栏为两版相同的工具调用数 / 有响应的 RPC 数。
 
-- **架构与工具链收口**：
-  - [types.go](../internal/social/types.go) 新增 `BuiltinPlatforms` 单一元数据注册表（`Name`/`EnvPrefix`/`Source`/`VerifyHome`/`AllowedDomains`/`HasWrites`），[app.go](../internal/app/app.go)、[smart_url.go](../internal/browser/smart_url.go)、[verify.go](../cmd/platform-probe/verify.go) 与多模式/冒烟测试统一自动派生，新增内置平台不再需要散改多处列表。
-  - [probe.go](../cmd/platform-probe/probe.go) 与 [probe.js](../cmd/platform-probe/probe.js) 新增 `-list-selector`（自动解析同源动态个人主页并脱敏路径）、首页 `feed_cards` 脱敏采样与空列表 `empty_diagnostics`（同步脱敏 `UserAvatar-Container-*` 与长数字 ID），单条命令一次采齐首页与动态主页线索。
-  - [driver_test.go](https://github.com/cht123456abc/ai-social-mcp/blob/v1.7.0/internal/creator/driver_test.go) 与 [publish_regression_test.go](../internal/creator/publish_regression_test.go) 隔离浏览器用例启用 `t.Parallel()`，`internal/creator` `-race` 回归由 48.35s 降至 **18.52s**（全套 `-race` + 编译总耗时 30s）。
-  - [维护卡](../.agents/skills/ai-social-maintenance/SKILL.md) 固化“零技术术语默认路径”：新平台默认按只读确定层 + 内置 `social_browser` 推进，未登录时直接弹窗并以通俗白话引导，不再向用户抛出晦涩架构选择题。
-- **离线回归与线上复验**（`bin/ai-social-mcp` `v1.6.1`，18 MB，10 工具）：
-  - 离线：`go vet ./...` 与 `go test -race -count=1 ./internal/creator ./internal/app ./internal/browser ./internal/social ./cmd/platform-probe`（含 `TestProbeDynamicListSelectorAndEmptyDiagnostics`）全部通过。
-  - 线上：单次 `platform-probe probe -platform x -builtin -home https://x.com/home -list-selector 'a[data-testid="AppTabBar_Profile_Link"]' -cookie twid` 一次采全首页卡片与动态空主页诊断且零 PII 泄漏；`platform-probe verify -platform x -extra weibo`（`version=1.6.1`、`tools=10`、`x.inspect` 1.62s、`x.list` 4.33s、`x.unread` 0.83s、内置 `social_browser` 与 `AI_SOCIAL_CDP=1`）全部通过。
+| 场景 | 调用 | 双向字节 旧 → 新 | 通信 Token 旧 → 新 | 耗时 ms 旧 → 新 |
+|---|---:|---:|---:|---:|
+| 普通首次 | 3 / 5 | 7,820.5 → 5,149 | 1,935 → 1,319 | 15.724 → 14.261 |
+| 已知参数新发布 | 1 / 1 | 772.5 → 718.5 | 222.5 → 205.5 | 1.489 → 2.056 |
+| 原键重放 | 1 / 1 | 793.5 → 739.5 | 228.5 → 211.5 | 0.536 → 1.020 |
+| 首次含未知复核 | 5 / 7 | 9,414.5 → 6,747 | 2,462.5 → 1,846 | 15.970 → 15.150 |
+| 已知参数含未知复核 | 3 / 3 | 2,548.5 → 2,493 | 778 → 762 | 1.722 → 3.037 |
+| 复核后重放 | 1 / 1 | 763 → 709.5 | 217.5 → 201.5 | 0.552 → 1.003 |
 
-## 2026-12-18 · v1.6.0 X (Twitter) 平台两阶段接入与探路工具国际化修复
+采用本地 tiktoken 0.14.0 的 `o200k_base` 逐帧计算。运行真实工具、素材处理和 SQLite，模拟页面、账号和提交，两版均去除人工和节流等待。正式默认写间隔 12–17 秒，读间隔 2–4 秒。脚本未包含模型上下文、隐藏推理、缓存计费、实站网络、上传和转码。成本下降主要来自发现及回执缩短。新路径会复制并校验素材、查询历史配置并绑定等价键。保留这些保护，接受本地热调用耗时增加。大账本和大视频的开销需另测。
 
-- **两阶段平滑接入实证**：
-  - **阶段一探路与工具修复**：首次用 `platform-probe` 探路 `https://x.com/home` 暴露出无头模式未剥离 `HeadlessChrome/` UA 导致 Cloudflare 403，以及中文限定登录正则/根路径重定向误判；同步修复 [probe.go](../cmd/platform-probe/probe.go) 与 [probe.js](../cmd/platform-probe/probe.js)（自动清洗无头 UA、支持根路径跳回与 `data-testid` 脱敏采集），随后以 `-headed` 完成隔离目录登录并提取脱敏 DOM 线索。
-  - **引擎通用扩展（`internal/creator` + `internal/browser`）**：新增可选 `LoginAdvice` 与按 `QRSelector` 决定是否声明 `get_login_qrcode`（无扫码登录平台明确返回 `unsupported`）；支持 `List: "/{handle}"` 动态主页路径解析；[process_unix.go](../internal/browser/process_unix.go) 透传标准代理环境变量以兼容 Linux 代理环境；[smart_url.go](../internal/browser/smart_url.go) 为 `x` 配置官方域名白名单（`x.com`/`twitter.com`/`twimg.com`/`t.co`）。
-  - **阶段二（内置 `x-rod` 驱动）**：新建 `internal/platforms/x`（`driver.go` 76 行 + [posts.js](../internal/platforms/x/posts.js) 59 行，共 135 行），保持 **10 个共享工具、3 个直接依赖、18 MB 单二进制**不变；覆盖身份核验（`twid` + `AppTabBar_Profile_Link` + `SideNav_AccountSwitcher_Button`）、空主页与发帖主页解析（置顶重复 ID 去重、纯媒体帖兜底标题、滚动计数首值提取、跳过无状态链接推广卡）与侧栏未读标，登录与写入动作统一交内置 `social_browser`。
-- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.6.0`，18 MB，10 工具）：
-  - 离线：`go vet ./...` 与 `go test -race -count=1 ./internal/creator ./internal/app ./internal/browser ./internal/social ./cmd/platform-probe`（含 `TestXWorkflow`、域名白名单、多模式与冲突拦截）全部通过。
-  - 线上（`go run ./cmd/platform-probe verify -platform x -extra weibo`）：`collision_guard (x): PASS`、`version=1.6.0`、`tools=10`、`weibo.inspect`（0s）、`x.inspect`（3.17s，`source=x-rod`、`logged_in=true`、`writes=false`、`has_handle=true`、`has_nickname=true`、`caps=14`）、`x.me`（0.61s）、`x.list`（5.53s，0 帖空主页正常返回 `count=0`）、`x.unread`（1.21s）、`x.write_guard`（`unsupported`/`not_sent`）、`x.cdp_default_off`（`permission`）、`social_browser` 实机 `open`（2.37s）/`screenshot`（0.08s，`attached=true`、`bytes=48325`）/`close`（0.01s）、`x.release`（0.11s）与 `AI_SOCIAL_CDP=1` 借出校验（0.40s）全部通过。
+## 自我进化和扩展
 
-## 2026-12-18 · v1.5.1 修复 Linux 深路径下 Chrome `SingletonSocket` 超过 108 字节限制
+临时构建移除三站包、共享编辑器、发布和素材包，注册表置空。v2.17.0 的原入口仍依赖小红书会话，v3 原入口可编译启动，返回五工具和空平台，拒绝未注册动作。随后仅替换浏览器为离线实现，通过真实服务、stdio 和同一份临时 SQLite 做生命周期测试。旧版的扩展对照使用相同的模拟接入和读取任务。
 
-- **根因与修复**：[process_unix.go](../internal/browser/process_unix.go) 原将 `TMPDIR` 指向隔离 Profile 目录，在 Linux 上当 Profile 路径超过 ~60 字符时，Chromium 创建的 `$TMPDIR/.org.chromium.Chromium.XXXXXX/SingletonSocket` 超过 Unix `sun_path`（108 字节）上限导致启动失败；改为保持短 `TMPDIR`（超 40 字节回落 `/tmp`），`HOME`/`XDG_*` 仍保持目录隔离，并在 [session_test.go](../internal/browser/session_test.go) 补回归断言。
-- **验证**：`go vet ./...`、`go test -race -count=1 ./internal/browser ./internal/app` 与 `go run ./cmd/platform-probe verify -platform bilibili -extra weibo`（`version=1.5.1`、`tools=10`）全部通过。
+| 合成任务 | 两版工具调用 | 双向字节 旧 → 新 | 耗时 ms 旧 → 新 | v3 通信 Token |
+|---|---:|---:|---:|---:|
+| 陌生站点接入 | 1 | 330 → 330 | 1.664 → 3.058 | 87 |
+| 探索并关闭 | 2 | 886 → 679 | 1.655 → 1.244 | 182 |
+| 发现并读取新能力 | 2 | 832 → 776 | 2.126 → 2.963 | 200 |
+| 已知参数读取 | 1 | 410 → 354 | 1.058 → 1.370 | 92 |
 
-## 2026-12-18 · v1.5.0 开源发布基线（独立数据目录、标准模块路径、Apache-2.0 与 CI/Release）
+首次固化两版均改 2 文件，站点包加 24 行，注册处分别净增 2 和 3 行，脚本编辑至构建耗时 1.006 → 0.751 秒。第二项均只改站点包 1 文件，加 9 行，耗时 0.760 → 0.648 秒。核心改动均为 0。单次热缓存样本，不含实际登录、AI 探索、开发和审查，尚不能确认实站接入 30 秒和完整固化 5 分钟目标。
 
-- **数据目录三档解析与启动诊断**：新增 `AI_SOCIAL_DATA_DIR`（支持 `~/` 展开），未设时仓库内 `bin/ai-social-mcp` 继续沿用 `.local/data`（向后兼容本机登录态），独立预编译二进制自动回落至 `~/.ai-social-mcp`；[main.go](../main.go) 输出具体启动失败原因。
-- **开源工程与合规基线**：`go.mod` 模块路径切换为 `github.com/cht123456abc/ai-social-mcp`（支持 `go install`）；新增根目录 Apache-2.0 `LICENSE` 并清理历史遗留协议文件；新增 CI / 四端 Release 自动构建工作流、Issue 模板、`CONTRIBUTING.md`、`SECURITY.md` 与 `README_EN.md`，保持 `.agents/skills/*` 与平台参数文档零干扰。
-- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.5.0`，18 MB，10 工具）：
-  - 离线：`go vet ./...`、四端 `CGO_ENABLED=0` 交叉编译（`darwin/arm64`、`darwin/amd64`、`linux/amd64`、`windows/amd64`）与全量 `go test -race -count=1 ./...`（含 `TestResolveDataDir` 与 `TestStdio` `AI_SOCIAL_DATA_DIR` 隔离）全部通过。
-  - 线上（`go run ./cmd/platform-probe verify -platform bilibili -extra weibo`）：`version=1.5.0`、`tools=10`、`weibo.inspect`（0s）、B站只读/分析/写保护、`cdp_default_off`、`social_browser` 实机 `open`（0.69s）/`screenshot`（0.08s，`attached=true`、`bytes=76583`）/`close`（0.01s）、`release`（0.11s）与 `AI_SOCIAL_CDP=1` 借出校验（0.43s）全部通过。
+- 接入成功即停。下一进程执行未覆盖查询，只有成功关闭并报告业务与稳定键才计数。30 天内第三个不同任务提示一次，拒绝后静默 30 天。未完成、重复和已覆盖任务不触发提示。
+- 模拟用户同意后编译并重启，注册第一项再追加第二项。另一次回归在原处修改第一项的返回值，第二项继续通过。移除第一项后第二项可用。清空平台包后仍可探索，恢复注册后无需重登。记录为一次接入、六个不同上报和一次拒绝。将合成记录移前 31 天后再次达到提示门槛。
+- 预置包和新包均使用相同的注册、会话、读写与发现接口。`TestConnectedWrite` 另测普通新写入。固化须用户同意及代码审查，未引入后台学习、自动改码或插件服务。详见[开发卡](add-capability.md)。
 
-## 2026-12-18 · v1.4.0 图片 Base64 去冗余、跨平台/多账号隔离与风控状态持久化
+## 发布、回退和独立复审
 
-- **图片附件 Token 轻量化**：[tools.go](../internal/app/tools.go) 在默认模式（`AI_SOCIAL_FULL_TEXT!=1`）提取 `ImageContent` 后，从 `structuredContent` 剔除原始 `data:image/...;base64,...` 仅保留 `image_attached`/`image_mime`/`image_bytes`；`AI_SOCIAL_FULL_TEXT=1` 仍保留完整 Data URI 兼容纯文本客户端。
-- **跨平台、多账号与持久风控**：
-  - `RiskGuard` 冷却与分档节流状态持久化至 `tasks.sqlite`（`risk_states` 表），stdio 进程重启后自动继承，且按 `platform[:profile]` 槽位隔离。
-  - 移除 macOS/POSIX 硬编码：新增 macOS / Linux / Windows Chrome 自动探测与按平台构建标签隔离的进程存活检查及浏览器环境变量（`GOOS=linux`/`GOOS=windows` 交叉编译通过）。
-  - 统一 `social.ParsePublishedTime`（支持 RFC3339/ISO/中英文格式与 `AI_SOCIAL_TZ` 默认时区，默认仍为 `CST +08:00`）。
-  - 新增多账号隔离（`AI_SOCIAL_<PREFIX>_PROFILES` 与额外平台 `AI_SOCIAL_<PLATFORM>_PROFILES`），以 `<platform>:<profile>` 挂载独立 Chrome 数据目录、会话引用、写开关（副账号默认只读，需 `AI_SOCIAL_<PREFIX>_<PROFILE>_WRITES=1` 单独开启）、风控冷却与任务账本，并继承内置平台官方域名白名单。
-- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.4.0`，18 MB，10 工具）：
-  - 离线：`go vet ./...`、`GOOS=linux GOARCH=amd64 go build ./...`、`GOOS=windows GOARCH=amd64 go build ./...` 与全量 `go test -race -count=1 ./...` 全部通过。
-  - 线上（`go run ./cmd/platform-probe verify -platform bilibili -extra weibo`）：`version=1.4.0`、`tools=10`、`weibo.inspect`（0s）、B站全套只读/分析/写保护、`cdp_default_off`、`social_browser` 实机 `open`（0.69s）/`screenshot`（0.07s，`attached=true`、`bytes=77236`、无 Base64 泄漏）/`close`（0.01s）、`release`（0.11s）与 `AI_SOCIAL_CDP=1` 借出校验（0.40s）全部通过。
+| 检查 | 离线证据与边界 |
+|---|---|
+| 小红书 | 图文顺序和视频预览、首页与创作页分别核验身份和来源，校对成功作品 ID 与本人新增记录。证据不足冻结，只查账本。 |
+| 视频号 | 仅公开 MP4，核对立即发布、不显示位置及唯一可见控件。隐藏节点与可见范围冲突、账号冲突时零点击。 |
+| 抖音 | 公开或仅自己可见 MP4。范围回跳、目标替换、账号变化拒绝提交。 |
+| 回执 | 视频号和抖音要求编辑器成功信息里的稳定作品 ID 与新列表行一致，核对完整文案、范围、状态和时间。复核还要匹配账号、原意图、素材及提交证据。同文案的另一作品不能解冻。 |
+| 通用保护 | 写入开关、当次确认、账号、来源、独占会话和素材快照齐备才预留。仅一次提交授权。明确未发送才可释放，点击异常、取消或无法证实结果保持冻结。浏览器无点击、输入、执行脚本或上传入口。探索页限制文档主机和请求方法，模拟页 POST 和 beacon 到达数从 2 降至 0。 |
+| 旧账本 | 使用同一最新合成库跨进程跑 v2.17 → v3 → v2.17 和反向，以及 v2.16 兼容用例，37 次跨进程测试通过。核对旧 ID、回执、未决保护、已撤销业务历史、改名、换键、跨媒体、换配置、话题与换行等价写法。已核实和未决任务均无二次点击。 |
 
-## 2026-12-18 · v1.3.0 内置极简智能层 `social_browser` 与 CDP 一键开关
+独立架构、冗余、写入安全和从零复审后，删除了旧调度、平台会话分支、重复登录标记与冗长工具输出。复审发现跨媒体换键、同账号跨配置重放、同文案误认回执等问题。新增反例验证修复，同账号主副、两个副配置之间重放均只提交一次，回退旧版后从已知另一配置重放也复用原任务。
 
-- **单二进制开箱即用智能层**：新增第 10 个共享工具 `social_browser`（`open`/`snapshot`/`screenshot`/`act`/`wait`/`close`），直接复用各平台独立隔离 Chrome（专用临时标签页，不污染确定层主页面，零新增外部依赖、单文件约 18 MB）。支持去噪快照（同源 `iframe` 穿透、编号 `[e1..eN]`、密码自动脱敏）、会话内 JPEG 截图、拟人化交互（`click`/`type`/`press`/`scroll`/`select`/`upload`）；不开放任意 JS `eval`；内置四平台强制官方域名白名单，额外平台屏蔽 `file://`、凭据与私网/回环 SSRF（跳转后二次校验）；`upload` 强制 `confirm=true` 且限 `.local/data/media`。
-- **外部 CDP 借出改为默认关闭一键开关**：`AI_SOCIAL_CDP` 未设或非 `1` 时，`social_inspect` 不声明 `browser_cdp`、`social_account(action=cdp)` 返回 `permission`，默认不对外暴露调试端口；开发者设 `AI_SOCIAL_CDP=1` 一键开启（`cmd/platform-probe` 自动注入）。新平台探索态（`AI_SOCIAL_EXTRA_PLATFORMS`）升级为 `source=<slug>-browser`、`mode=browser_only`，默认开箱可用 `social_browser`。
-- **离线回归与线上只读复验**（`bin/ai-social-mcp` `v1.3.0`，`AI_SOCIAL_*_WRITES=0`，10 工具）：
-  - 离线：`go vet ./...` 与全量 `-race` 回归（`internal/social`、`internal/browser`、`internal/app`、`internal/creator`、`internal/media`、`internal/platforms/xiaohongshu`、`cmd/platform-probe`）全部通过，含 `TestValidateSmartURL`（域名白名单/SSRF）、`TestSmartBrowserOfflineWorkflow`（主文档+同源 `iframe` 快照/密码脱敏/输入/下拉/点击/等待/滚动/按键/上传护栏/截图/关闭不干扰主标签页）。
-  - 线上（`go run ./cmd/platform-probe verify -platform bilibili -extra weibo`）：`version=1.3.0`、`tools=10`、`weibo.inspect`（0s，`weibo-browser`/`browser_only`）、B站全套只读与写入拦截、`cdp_default_off`（`code=permission`）、`social_browser` 实机 `open`（0.67s）/`screenshot`（0.08s）/`close`（0.01s）、`release`（0.11s）以及 `AI_SOCIAL_CDP=1` 按需借出 `127.0.0.1` `/json/version`（0.43s）全部通过。
+**保留项和剩余风险**
 
-## 2026-12-18 · v1.2.0 B站两阶段接入与高扩展性端到端验收
+- `internal/platforms/profiles.go` 仍保留六个历史目录和官网映射，保护原有账号和旧权限边界。三个已退出站点没有驱动。旧指纹位于 `internal/publication/v2_fingerprint.go`，账本为旧版保存等价 ID 与键。移除这些数据会破坏回退保护。未发现可以安全直接去掉的第二套业务执行路径。
+- 历史配置查询随账本增长，别名行会占用额外空间。旧程序无法预知回退后首次出现的新配置。切换期间停止写入，沿用最新账本，禁止换账号、配置、工具或渠道补发。按[迁移步骤](configuration.md)操作。
+- 实站可能跳转过快，或缺少编辑器 ID、完整正文、可见范围等证据。即使实际已发布，仍可能返回未知。缺少关联证据的旧任务也不会自动解冻。浏览器只允许只读探索，仍需避开会以 GET 改变状态的链接。未对实站行为作保证。
 
-- **两阶段平滑升级闭环实证**：
-  - **阶段一（零代码 CDP 探索态）**：以 `AI_SOCIAL_EXTRA_PLATFORMS=bilibili` 启动现网 `v1.1.0`，`social_inspect` 不启 Chrome 返回 `bilibili-cdp`（`mode=cdp_only`）、非 CDP 动作拦截为 `unsupported`、`social_account(action=cdp, headed=true)` 分配隔离目录 `.local/data/bilibili-profile` 完成扫码登录并只读提取 `member.bilibili.com` 与 `passport.bilibili.com` 页面脱敏线索。
-  - **引擎通用扩展升级（`internal/creator`）**：依据实测发现的 4 类跨平台共性需求，补充可选 `LoginOrigin`（兼容独立 `passport.*` 跨域登录与二维码捕获）、可选 `Identity` 自定义异步身份探针、按 `Site` 配置渐进声明 `publish_with_video`/`delete_post` 能力（`writes_enabled` 与实际支持写入对齐），以及多格式中文/标准时间戳解析（支持秒级 `2006年1月2日 15:04:05`）。
-  - **阶段二（内置 `bilibili-rod` 驱动）**：新建 `internal/platforms/bilibili`（`driver.go` 56 行 + `posts.js` 29 行，共 **85 行**）与 2 行注册接入，保持 **9 个共享工具、3 个直接依赖、17 MB 单二进制**不变；已毕业平台在 `AI_SOCIAL_EXTRA_PLATFORMS` 重名启动即报错，同时保留 `AI_SOCIAL_EXTRA_PLATFORMS=weibo` 零代码接入能力。
-- **离线回归与线上只读抽检**（`bin/ai-social-mcp` `v1.2.0`，`AI_SOCIAL_*_WRITES=0`，9 工具）：
-  - 离线：`go vet ./...` 与 `go test -race -count=1 ./internal/creator ./internal/app ./internal/social ./internal/browser` 全部通过（含 `TestBilibiliWorkflow` 跨域登录/扫码/只读/写入拦截与 `TestParsePublishedFormats`）。
-  - 线上 B站（`bilibili-rod`）：`inspect`（0.82s，`logged_in=true`、`writes_enabled=false`、`caps=10`）、`me`（0.22s）、`list`（2.91s，5 条 BV 稿件）、`detail`（1.20s，含发布时间与可见范围）、`analytics.note`（1.13s，播放/点赞/弹幕/评论/硬币/收藏/分享 7 项指标）、`search`（2.40s，`scope=own_page`）、`unread`（0.68s）、`delete` 能力拦截（`unsupported`）、`cdp`（0.0s 复用并核验 `127.0.0.1` `/json/version`）、`release`（0.10s）。另抽检 `AI_SOCIAL_EXTRA_PLATFORMS=weibo` 的 `inspect`（0.0s）与 `bilibili` 重名启动拦截均通过。
+## 复现
 
-## 2026-12-17 · v1.1.0 高扩展性与 CDP 探索态平台接入验证
+完整 Git 历史和标签用于提取旧版与冻结测试。准备 Go、Chrome、Python 3、ffmpeg。统计 Token 时另备本地 tiktoken 和已缓存词表，否则只统计字节。两版在独立源码目录使用相同构建参数和单独输出文件。不要覆盖正式入口。
 
-- **零代码新平台接入**：新增 `browser.CDPDriver` 与 `AI_SOCIAL_EXTRA_PLATFORMS`（支持 `AI_SOCIAL_<PLATFORM>_CDP_URL` 外部回环附着），为未固化驱动的新平台按需创建独立隔离目录并开放 `social_inspect`（不启 Chrome）、`social_account(action=cdp)` 与 `action=release`，非 CDP 动作统一返回 `unsupported`；非法平台名、内置平台重名或非回环 CDP 地址启动即报错。
-- **验证**：`go vet ./...`、`go test -race -count=1 ./internal/app ./internal/browser ./internal/social` 全部通过（覆盖 `TestLoadDriversModesAndWrites/extra_cdp_platforms`、`TestStdio/extra_cdp_platform`、`TestCDPDriverLifecycle`）。重编 `bin/ai-social-mcp`（`v1.1.0`，17 MB，9 工具），经 stdio 实测 `AI_SOCIAL_EXTRA_PLATFORMS=demo_site` 的 `inspect`、`cdp`（校验 `127.0.0.1` `/json/version`）、`unsupported` 拦截与 `release` 全部通过。
+```sh
+go vet ./...
+go test -race -count=1 -p 2 ./...
+bash scripts/check_ledger.sh
+bash scripts/check_extension.sh
+go build -trimpath -buildvcs=false -ldflags='-s -w' -o .local/ai-social-mcp-v3 .
+python3 scripts/measure_mcp.py .local/ai-social-mcp-v3 --tools 5 --runs 10
+AI_SOCIAL_COST_TOKENIZER=o200k_base bash scripts/measure_task_cost.sh 3
+```
 
-## 2026-12-17 · v1.0.1 轻量化与小红书首屏复用核验
-
-- **上下文与代码轻量化**：精简 `internal/platforms/xiaohongshu/types.go`（视频详情仅保留 `duration/url/width/height/format/subtitles`，去除 29 项编解码遥测与重复图片/头像 URL 字段）；复用 `internal/browser` 的 `ClassifyPath`/`CheckRoute`/`Sleep`；精简删除预检与参数结构体。
-- **小红书消除 `/explore` 二次导航**：`list_feeds`、`get_unread_count`、`get_my_profile`、`get_login_qrcode` 直接复用 `Prepare` 阶段刚提交的 `/explore` 文档，离线单测断言 `Page.navigate == 1`；通过 `go vet ./...` 与全量 `go test -race -count=1 ./...`。
-- **线上只读抽检**（`bin/ai-social-mcp` v1.0.1，`AI_SOCIAL_*_WRITES=0`，9 工具）：小红书 `inspect`（3.72s，`caps=11`、`writes_enabled=false`）、`list`（2.94s，对比 v1.0.0 的 5.1s）、`unread`（2.87s，对比 6.1s）、`me(note)`（4.47s，对比 6.3s，资料无头像噪声）、`detail`（视频笔记 4.67s，`video` 仅含 6 项摘要字段、零编解码/重复 URL 噪声）、`release`（0.10s）。
-
-## 2026-12-17 · v1.0.0 三平台线上只读基线核验
-
-确定层能力收口至 19 项，直接依赖仅保留 `rod`、`modelcontextprotocol/go-sdk`、`modernc.org/sqlite`，低频边缘路径统一交由 `action=cdp` 智能层。
-
-在严格只读模式（`AI_SOCIAL_*_WRITES=0`）下完成 `bin/ai-social-mcp`（`v1.0.0`）三平台 22 项真实线上抽检，全部一次通过、零风控拦截、结束均正常 `release`：
-
-- **小红书（`xhs-rod`）**：`inspect`（3.3s，`caps=11`、`writes_enabled=false`）、`status`（2.3s）、`me(note)`（6.3s，4 条作品 + 资料与互动概览）、`list`（5.1s，5 条）、`detail(brief)`（5.0s）与 `detail(full, limit=5)`（8.2s，含首屏评论与媒体信息）、`search` 带 `note_type=图文` 面板筛选（11.0s，5 条）、`unread`（6.1s）、`analytics.creator(7d)`（6.0s，15 项概览 + 4 篇笔记 + 粉丝概览）、`analytics.note`（3.3s，14 项核心指标 + 4 日趋势）、`cdp` 借出并核验 `127.0.0.1` `/json/version`（0.0s 复用）。
-- **抖音（`douyin-rod`）**：`inspect`（2.5s，`caps=10`）、`me`（1.3s）、`list`（5.7s，3 条）、`unread`（1.4s）、`release`。
-- **微信视频号（`wechat_channels-rod`）**：`inspect`（3.1s，`caps=10`）、`me`（2.0s）、`list`（7.8s，3 条）、`unread`（3.0s）、`release`。
-
-## 真实写入与平台结构已知结论（来自 v0.5–v0.9 实测）
-
-- **小红书**：私密图文与私密视频发布、单条实删全链路已验证；创作者管理页 `.note-card` 操作栏悬停显现，含 `.note-card__action-btn--del` 图标删除入口。
-- **抖音**：私密视频发布与单条实删已验证；发布后若遇设备扫码验证会保留原页并返回可用二维码；管理页列表可能拼接「标题 + 正文」，卡片操作栏悬停显示 `div.op-btn-*` 与确认弹窗。
-- **微信视频号**：公开视频发布与单条实删已验证；本机运行微信桌面端时登录框可能默认展示快捷登录，`qr` 仅自动点击官方切换二维码按钮 `button.js_switchToNormal`；管理页运行在 `wujie-app` 微前端（0×0 iframe）中，悬停作品行显示 `.opr-item-wrap` 操作栏，确认删除后无常驻 toast，按弹窗关闭且当前列表目标消失后整页重载复核。
-- **账本与复核**：抖音/视频号 `unknown` 回执经 `social_task(verify)` 只读复核追加结果，保留原占位；新任务仅核对发起后 25 分钟内发表的作品。并发去重与崩溃占位由 `TestConcurrentDedup`、`TestCrashReservation` 回归保护。
+上述检查通过。交叉编译通过 darwin/arm64、darwin/amd64、linux/amd64、windows/amd64，未在四种系统分别执行二进制。跨版本和成本测试由专用脚本启用。实站只读测试未启用，未执行任何真实平台写入。

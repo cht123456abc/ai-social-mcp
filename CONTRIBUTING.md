@@ -1,45 +1,16 @@
-# 参与贡献 / Contributing
+# 参与贡献
 
-欢迎通过 Issue 或 Pull Request 参与改进 `ai-social-mcp`。开始前建议先阅读 [VISION.md](VISION.md) 了解项目的核心取舍：**轻量化、极低 Token 成本、默认只读护栏与渐进演进**。
+常规接入只调一次 `social_connect`。需要开发时先看[项目宗旨](VISION.md)和[能力开发卡](docs/add-capability.md)。首次固化新增站点包和一处注册，后续普通能力只改站点包。未经明确同意不固化。
 
-## 两条扩展路径（先判断需不需要写代码）
+外部贡献者从 Fork 建独立分支，提交 Pull Request。使用 Go 1.27.5+、Chrome 或 Chromium。完整迁移测试需要包含历史提交与标签的克隆。仓库已配置本地工具链时先执行 `. ./env.sh`。
 
-- **只需日常使用 / 低频拓展新平台**：调用一次 `social_connect`，成功即停。后续业务用 `social_browser`，无需修改源码。
-- **修复内置平台改版或将高频新平台固化进确定层**：请走下面的开发与 PR 流程。
+```sh
+go vet ./...
+go test -race -count=1 -p 2 ./...
+bash scripts/check_ledger.sh
+bash scripts/check_extension.sh
+```
 
-## 开发与提交流程
+使用合成素材、临时 SQLite 和离线模拟页面。提交前检查暂存差异，说明复现步骤、修复与测试范围。不得提交个人目录、真实素材、浏览器状态、身份、密钥或构建产物。真实平台写入另需明确授权。
 
-1. **Fork 并克隆仓库**（需要 Go 1.27.5 或更高版本 与本机 Chrome/Chromium）：
-   ```sh
-   go vet ./...
-   go test -race -count=1 ./...
-   ```
-2. **定位页面改版 / 采集新平台脱敏线索**：
-   - 使用 Coding Agent 协作时，可直接遵循仓库内置的 [维护卡](.agents/skills/ai-social-maintenance/SKILL.md)。
-   - 用户同意固化后，可按需采集脱敏页面线索：
-     ```sh
-     go run ./cmd/platform-probe probe -platform <slug> -home <url> [-list <url> | -list-selector <css>] [-upload <url>] [-headed]
-     ```
-   - 按[能力开发卡](docs/add-capability.md)在 `internal/platforms/<slug>` 定义普通 Go 函数。首次固化在 `internal/platforms/registry.go` 组装一次。后续普通能力只改站点包。可复用 `internal/creator` 的创作者后台辅助函数。
-3. **补齐离线回归测试与边界校验**：
-   - 任何选择器或页面逻辑改动，须在本地离线 fixture 单测中覆盖。
-   - 涉及写入能力时，必须遵守默认只读开关（`*_WRITES=1`）、`confirm=true`、唯一幂等 `key`、`unknown` 冻结与只读回读核实。
-   - 重编正式入口时，按语义化版本同步更新 `internal/social/actions.go` 的 `Version` 及中英文 README 版本说明。独立验收构建不替换正式程序。
-4. **验收**：
-   ```sh
-   mkdir -p .local
-   go build -trimpath -ldflags='-s -w' -o .local/ai-social-mcp-candidate .
-   go vet ./...
-   go test -race -count=1 ./...
-   # 涉及具体内置平台改动时可跑只读实机复验：
-   # go run ./cmd/platform-probe verify -bin .local/ai-social-mcp-candidate -platform <slug>
-   ```
-
-## 隐私与安全红线
-
-- **严禁提交** `.local/` 运行数据、本地 Chrome Profile、SQLite 账本、Cookie、真实账号 ID/昵称、作品原文、素材文件或密钥。
-- **严禁**绕过平台验证码/风控、移除默认只读护栏或向 `social_browser` 开放任意 JS `eval`。
-
-## 协议
-
-向本项目提交的代码默认以 [Apache License 2.0](LICENSE) 发布。
+成本测量见[验收记录](docs/operations.md)。如确需诊断页面结构，开发者可在独立试验目录显式启用本机 CDP，使用 `go run ./cmd/platform-probe help` 查看参数。审阅并脱敏输出，完成后释放会话并关闭 CDP。

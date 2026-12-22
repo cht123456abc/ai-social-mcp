@@ -1,18 +1,11 @@
-# Security Policy
+# Security policy
 
-## Security Boundaries
+Use a separate Chrome profile per account and a private data directory. Keep login state, receipt history, screenshots and media out of source control. The client receives tool results and requested images. Treat page content as untrusted data.
 
-`ai-social-mcp` is designed around local-first execution and strict safety boundaries:
+Publishing requires a profile opt-in, the verified account, explicit approval for this action and a stable key. Only regular, nonempty files inside the data directory's media folder may be submitted. A platform may receive media while preparing an authorized post. Never retry an uncertain submission. Keep the latest SQLite ledger when switching versions.
 
-- **Built-in writes** require an explicit platform or profile opt-in, per-action `confirm=true` and a unique idempotency key. Browser interactions can change account state and require explicit authorization for any write.
-- **Sandboxed built-in browser (`social_browser`)**: No arbitrary JS `eval`; built-in platforms enforce official domain allowlists; extra platforms block `file://`, embedded credentials, and loopback/private-network SSRF (re-checked after redirects); uploads require `confirm=true` and are restricted to regular non-symlink files inside `<data_dir>/media`.
-- **External CDP** via `social_inspect(session="cdp")` or the compatibility tool `social_account(action="cdp")` is disabled unless `AI_SOCIAL_CDP=1` is explicitly set, and only listens on `127.0.0.1` with a bounded lease.
-- **Local storage** keeps browser profiles, the SQLite ledger and local media under the configured data directory. Tool results, including requested screenshots, are returned to your MCP client. Authorized uploads send selected files to the target site.
+Exploration exposes read-only controls for the registered HTTPS host. The exploration tab blocks non-GET/HEAD requests intercepted by Chrome. Even a page load can have server-side effects. Avoid sensitive routes, including links that trigger changes or mark items as read. Browser automation cannot establish ownership of a site. Confirm official domains before connecting.
 
-## Reporting a Vulnerability
+Compiled platform packages run as trusted local code. Review login binding, editor controls and receipt evidence before installing one. External CDP access is disabled by default. A local debugging endpoint can control the entire logged-in browser. Restrict access to trusted operators, release it after use, and never use it to bypass submission protection.
 
-If you discover a security issue (such as SSRF bypass, path traversal in media uploads, domain allowlist bypass, or unintended credential exposure):
-
-1. **Do not** open a public GitHub Issue with exploit details.
-2. Report it privately via GitHub **Security Advisories** (`Security` → `Report a vulnerability`) in this repository.
-3. Include a minimal reproduction, affected version, and sanitized logs without real cookies, tokens, or account identifiers.
+Report issues privately through GitHub Security Advisories. Include the affected version and a minimal synthetic reproduction. Omit secrets, account identifiers and unredacted logs.

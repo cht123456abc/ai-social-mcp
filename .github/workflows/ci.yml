@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -21,7 +23,11 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Offline Race Tests
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 -p 2 ./...
+      - name: Check ledger upgrade and rollback
+        run: bash scripts/check_ledger.sh
+      - name: Check extension lifecycle
+        run: bash scripts/check_extension.sh
       - name: Cross-Platform Build Check
         run: |
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o /dev/null .
