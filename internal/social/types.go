@@ -10,12 +10,8 @@ import (
 const Inspect = "inspect"
 
 type Task struct {
-	ID       string         `json:"task_id,omitempty"`
-	Platform string         `json:"platform,omitempty"`
-	Account  string         `json:"account,omitempty"`
-	Action   string         `json:"action,omitempty"`
-	Key      string         `json:"key,omitempty"`
-	Verify   map[string]any `json:"verify,omitempty"`
+	ID     string         `json:"task_id"`
+	Verify map[string]any `json:"verify,omitempty"`
 }
 type Result struct {
 	Data           map[string]any `json:"data,omitempty"`
@@ -35,14 +31,13 @@ type Result struct {
 	Code    string `json:"code,omitempty"`
 	Stage   string `json:"stage,omitempty"`
 	Advice  string `json:"advice,omitempty"`
-	Reused  bool   `json:"reused,omitempty"`
 }
 
 func Fail(code, stage, advice string) Result {
 	return Result{State: "failed", Submission: "not_sent", Code: code, Stage: stage, Advice: advice}
 }
 func Uncertain(id string) Result {
-	return Result{ID: id, State: "unknown", Submission: "unknown", Code: "verify_first", Stage: "receipt", Advice: "按任务号核对原端记录，禁止重试或切换渠道重新提交。"}
+	return Result{ID: id, State: "unknown", Submission: "unknown", Code: "verify_first", Stage: "receipt", Advice: "按任务号核对原端记录。"}
 }
 func Success() Result { return Result{State: "ok", Submission: "not_sent"} }
 func Digest(v any) string {

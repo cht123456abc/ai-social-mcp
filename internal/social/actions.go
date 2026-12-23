@@ -1,12 +1,11 @@
 package social
 
-const Version = "3.3.2"
+const Version = "3.4.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
 	Account  string `json:"account,omitempty"`
 	Action   string `json:"action"`
-	Key      string `json:"key,omitempty"`
 	Confirm  bool   `json:"confirm,omitempty"`
 }
 type ConnectArgs struct {

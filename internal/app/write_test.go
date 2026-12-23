@@ -27,15 +27,15 @@ func TestConnectedWrite(t *testing.T) {
 	calls := 0
 	var expired social.Submit
 	capability := social.Write("community.post", "Offline post", func(i input) error {
-		if i.Body == "" {
-			return errors.New("missing text")
+		if i.Body == "" || i.Target == "" {
+			return errors.New("missing text or target")
 		}
 		return nil
 	}, func(_ context.Context, v social.View, i input) (social.Intent, social.Result) {
 		if v.Account != costReadAccount {
 			t.Fatal("wrong account")
 		}
-		return social.Intent{Target: i.Target, Parameters: i.Body, Execute: func(_ context.Context, submit social.Submit) social.Result {
+		return social.Intent{Execute: func(_ context.Context, submit social.Submit) social.Result {
 			expired = submit
 			if i.Target == "fake" {
 				return social.Verified(v.Account, "fabricated")
@@ -88,7 +88,7 @@ func TestConnectedWrite(t *testing.T) {
 	if s.Discover("demo", "community.post").Data["effect"] != "write" {
 		t.Fatal("wrong effect")
 	}
-	in := social.RunArgs{Scope: social.Scope{Platform: "demo", Action: "community.post", Confirm: true, Key: "first", Account: costReadAccount}, Args: map[string]any{"body": "example", "target": "one"}}
+	in := social.RunArgs{Scope: social.Scope{Platform: "demo", Action: "community.post", Confirm: true, Account: costReadAccount}, Args: map[string]any{"body": "example", "target": "one"}}
 	run := func() social.Result { return s.Run(t.Context(), in) }
 	reject := func(code string) {
 		t.Helper()
@@ -101,9 +101,6 @@ func TestConnectedWrite(t *testing.T) {
 	in.Confirm = false
 	reject("confirmation_required")
 	in.Confirm = true
-	in.Key = ""
-	reject("confirmation_required")
-	in.Key = "first"
 	in.Account = "other"
 	reject("account_mismatch")
 	in.Account = costReadAccount
@@ -120,28 +117,13 @@ func TestConnectedWrite(t *testing.T) {
 	if expired(func() error { calls++; return nil }) == nil {
 		t.Fatal("late grant")
 	}
-	in.Args["target"] = "two"
-	if r := run(); r.Code != "key_conflict" || calls != 1 {
-		t.Fatalf("changed target %+v", r)
-	}
-	in.Key = "second"
 	if r := run(); r.Submission != "verified" || r.ID == first.ID || calls != 2 {
 		t.Fatalf("new intent %+v", r)
 	}
-	in.Key = "third"
-	in.Args["target"] = "one"
-	if r := run(); !r.Reused || r.ID != first.ID || calls != 2 {
-		t.Fatalf("replay %+v", r)
-	}
 	in.Args["target"] = "fake"
-	if r := run(); r.Code != "key_conflict" || calls != 2 {
-		t.Fatal("reused key escaped", r)
-	}
-	in.Key = "fabricated"
 	if r := run(); r.Submission != "unknown" || calls != 2 {
 		t.Fatalf("fake %+v", r)
 	}
-	in.Key = "fourth"
 	in.Args["target"] = "lost"
 	lost := run()
 	if lost.Submission != "unknown" || lost.ID == "" || calls != 3 {
@@ -155,8 +137,7 @@ func TestConnectedWrite(t *testing.T) {
 	if err := s.Install([]social.Platform{p}); err != nil {
 		t.Fatal(err)
 	}
-	in.Key = "fifth"
-	if r := run(); !r.Reused || r.ID != lost.ID || r.Submission != "unknown" || calls != 3 {
+	if r := s.TaskStatus(lost.ID); r.ID != lost.ID || r.Submission != "unknown" || calls != 3 {
 		t.Fatalf("restart %+v", r)
 	}
 }

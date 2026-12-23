@@ -209,15 +209,13 @@ func (g *RiskGuard) After(platform, op string, r Result) {
 		}
 	}
 
-	if !r.Reused {
-		switch opPaceClass(op) {
-		case paceWrite:
-			st.lastWrite = now
-			dirty = true
-		case paceRead:
-			st.lastRead = now
-			dirty = true
-		}
+	switch opPaceClass(op) {
+	case paceWrite:
+		st.lastWrite = now
+		dirty = true
+	case paceRead:
+		st.lastRead = now
+		dirty = true
 	}
 	if dirty {
 		g.persistLocked(platform, st)

@@ -208,7 +208,7 @@ func TestDouyinMultilineEmojiHashtagPublish(t *testing.T) {
 	videoPath := prepareTestMedia(t, root, "sign4.mp4")
 	body := "第一段正文内容在这里，稍微写长一点超过四十个字符以验证分块与空行。\n\n第二段带你体验 ✨🎉\n\n#手写签名\n#签名小程序 #签个字"
 	pub := s.Run(ctx, social.RunArgs{
-		Scope: social.Scope{Action: "post.publish", Platform: "douyin", Account: ins.Account, Confirm: true, Key: "dy-multiline-1"},
+		Scope: social.Scope{Action: "post.publish", Platform: "douyin", Account: ins.Account, Confirm: true},
 		Args:  map[string]any{"video": videoPath, "title": "Sign4 手写签名演示 ✨", "content": body, "visibility": "公开可见"},
 	})
 	if pub.Submission != "verified" || pub.Receipt != "dy-101" {
@@ -284,7 +284,7 @@ func TestPublishConfigureTimeoutReturnsNotSent(t *testing.T) {
 
 	videoPath := prepareTestMedia(t, root, "timeout.mp4")
 	cmd := social.RunArgs{
-		Scope: social.Scope{Action: "post.publish", Platform: "douyin", Account: ins.Account, Confirm: true, Key: "dy-timeout-1"},
+		Scope: social.Scope{Action: "post.publish", Platform: "douyin", Account: ins.Account, Confirm: true},
 		Args:  map[string]any{"video": videoPath, "title": "超时恢复测试", "content": "恢复正文", "visibility": "公开可见"},
 	}
 
@@ -303,9 +303,8 @@ func TestPublishConfigureTimeoutReturnsNotSent(t *testing.T) {
 	mu.Lock()
 	stillUploading = false
 	mu.Unlock()
-	cmd.Key = "dy-timeout-retry"
 	res2 := s.Run(ctx, cmd)
-	if res2.Submission != "verified" || res2.Receipt != "dy-retry-ok" || res2.Reused {
+	if res2.Submission != "verified" || res2.Receipt != "dy-retry-ok" {
 		t.Fatalf("expected retry after not_sent to succeed cleanly, got %+v", res2)
 	}
 }
@@ -434,7 +433,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	videoPath := prepareTestMedia(t, root, "wx.mp4")
 	body := "第一段视频号正文\n\n第二段 ✨🎉\n\n#手写签名 #签名小程序"
 	pub := s.Run(ctx, social.RunArgs{
-		Scope: social.Scope{Action: "post.publish", Platform: "wechat_channels", Account: ins.Account, Confirm: true, Key: "wx-pub-1"},
+		Scope: social.Scope{Action: "post.publish", Platform: "wechat_channels", Account: ins.Account, Confirm: true},
 		Args:  map[string]any{"video": videoPath, "title": "Sign4 短标题", "content": body, "visibility": "公开可见"},
 	})
 	if pub.Submission != "verified" || pub.Receipt != "wx-new" {
@@ -451,7 +450,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	reviewVideo := prepareTestMedia(t, t.TempDir(), "外部 成片.mp4")
 	reviewTitle := "Sign4 复核测试"
 	pub2 := s.Run(ctx, social.RunArgs{
-		Scope: social.Scope{Action: "post.publish", Platform: "wechat_channels", Account: ins.Account, Confirm: true, Key: "wx-unknown-1"},
+		Scope: social.Scope{Action: "post.publish", Platform: "wechat_channels", Account: ins.Account, Confirm: true},
 		Args:  map[string]any{"video": reviewVideo, "title": reviewTitle, "content": reviewBody, "visibility": "公开可见"},
 	})
 	if pub2.Submission != "unknown" || pub2.Code != "verify_first" || pub2.ID == "" {
@@ -603,7 +602,7 @@ func testWeChatPublication(t *testing.T, outerEditor, outerList, list, controls,
 		defer stop()
 	}
 	cmd := social.RunArgs{
-		Scope: social.Scope{Action: "post.publish", Platform: site.Platform, Account: ins.Account, Key: "attempt", Confirm: true},
+		Scope: social.Scope{Action: "post.publish", Platform: site.Platform, Account: ins.Account, Confirm: true},
 		Args:  map[string]any{"title": "标题", "content": "正文", "video": prepareTestMedia(t, root, "local.mp4"), "visibility": "公开可见"},
 	}
 	r := s.Run(ctx, cmd)

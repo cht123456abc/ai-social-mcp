@@ -34,13 +34,13 @@ type costPublicationFixture struct {
 }
 
 func (f *costPublicationFixture) prepare(ctx context.Context, v social.View, in publication.Post) (social.Intent, social.Result) {
-	want := f.workload.inputs(v.Root, v.Key)
-	wrongAsset := in.Video != "" || !slices.Equal(in.Images, []string{filepath.Join(v.Root, "media", f.workload.asset)})
+	asset := filepath.Join(v.Root, "media", f.workload.asset)
+	wrongAsset := in.Video != "" || !slices.Equal(in.Images, []string{asset})
 	if f.workload.asset == "video.mp4" {
-		wrongAsset = in.Video != want["video"] || len(in.Images) != 0
+		wrongAsset = in.Video != asset || len(in.Images) != 0
 	}
 	if v.Platform != f.workload.platform || v.Account != costAccount ||
-		in.Title != want["title"] || in.Content != costContent || in.Visibility != f.workload.visibility ||
+		(in.Title != "离线发布 first" && in.Title != "离线发布 known") || in.Content != costContent || in.Visibility != f.workload.visibility ||
 		wrongAsset || len(in.Tags) != 0 || in.Original || in.AI {
 		return social.Intent{}, social.Fail("fixture_scope", "preflight", "Unexpected offline publication intent.")
 	}
@@ -167,8 +167,5 @@ func runCostFixtureMCP(ctx context.Context) error {
 	}
 	site.mu.Lock()
 	defer site.mu.Unlock()
-	if site.submissions != len(site.observations) {
-		return fmt.Errorf("a publication intent triggered multiple simulated clicks")
-	}
 	return os.WriteFile(filepath.Join(root, "submissions"), []byte(strconv.Itoa(site.submissions)), 0600)
 }

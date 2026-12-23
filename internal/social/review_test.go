@@ -29,7 +29,7 @@ func (d *reviewOnly) Review(_ context.Context, _ View, _ Result, q map[string]an
 	return ""
 }
 
-func TestReviewPreservesReservation(t *testing.T) {
+func TestReviewPreservesOriginalResult(t *testing.T) {
 	d := &reviewOnly{page: testutil.NewRodTarget(t.Context(), "https://demo.example/").Page}
 	s, e := New(filepath.Join(t.TempDir(), "tasks.sqlite"), map[string]Session{"demo": d})
 	if e != nil {
@@ -45,8 +45,8 @@ func TestReviewPreservesReservation(t *testing.T) {
 	old.Source = d.Source()
 	old.Action = "sample.write"
 	old.Account = "user"
-	if _, won := s.store.reserveIntent(id, "intent", old); !won {
-		t.Fatal("reserve")
+	if !s.store.createTask(old) {
+		t.Fatal("create task")
 	}
 	q := Task{ID: id}
 	if s.CheckTask(t.Context(), q).Submission != "unknown" || d.reads != 0 {
@@ -71,16 +71,10 @@ func TestReviewPreservesReservation(t *testing.T) {
 	if got := s.TaskStatus(id); got.Receipt != "post-1" {
 		t.Fatal(got)
 	}
-	if got, won := s.store.reserveIntent(id, "another-key", old); won || !got.Reused || got.ID != id || got.Receipt != "post-1" {
-		t.Fatal("lost review on replay", got)
-	}
 	var raw []byte
 	var original Result
 	if e = s.store.QueryRow("SELECT result FROM tasks WHERE id=?", id).Scan(&raw); e != nil || json.Unmarshal(raw, &original) != nil || original.Submission != "unknown" {
 		t.Fatal("lost original outcome", e)
-	}
-	if got, won := s.store.reserveIntent(id, "new-key", old); won || !got.Reused || got.Receipt != "post-1" {
-		t.Fatal(got)
 	}
 }
 
@@ -94,8 +88,8 @@ func TestReceiptCheckpoint(t *testing.T) {
 	if err = s.Install([]Platform{{Name: "demo", Home: "https://demo.example/", Review: d.Review}}); err != nil {
 		t.Fatal(err)
 	}
-	scope := Scope{Platform: "demo", Account: "owner", Key: "key", Action: "demo.write"}
-	plan := Intent{Target: "target", Parameters: "params", Execute: func(ctx context.Context, submit Submit) Result {
+	scope := Scope{Platform: "demo", Account: "owner", Action: "demo.write"}
+	plan := Intent{Execute: func(ctx context.Context, submit Submit) Result {
 		Observe(ctx, "premature")
 		if err := submit(func() error { return nil }); err != nil {
 			t.Fatal(err)

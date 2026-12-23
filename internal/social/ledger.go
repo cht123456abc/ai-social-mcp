@@ -23,9 +23,6 @@ func openLedger(path string) (*ledger, error) {
  platform TEXT PRIMARY KEY, home TEXT NOT NULL, ready INTEGER NOT NULL DEFAULT 0, busy_until INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS tasks(
  id TEXT PRIMARY KEY, result BLOB NOT NULL, review BLOB);
- CREATE TABLE IF NOT EXISTS task_keys(
- key TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE);
- CREATE INDEX IF NOT EXISTS task_keys_task_id ON task_keys(task_id);
  CREATE TABLE IF NOT EXISTS browser_usage(
  platform TEXT NOT NULL, business TEXT NOT NULL, completed INTEGER NOT NULL,
  prompted INTEGER, declined INTEGER, task_key TEXT, UNIQUE(platform,business,task_key));
@@ -52,46 +49,13 @@ func dbFailure() Result {
 
 const taskQuery = "SELECT COALESCE(review,result) FROM tasks WHERE id=?"
 
-func (l *ledger) reserveIntent(id, key string, pending Result) (Result, bool) {
-	tx, err := l.Begin()
+func (l *ledger) createTask(r Result) bool {
+	raw, err := json.Marshal(r)
 	if err != nil {
-		return dbFailure(), false
+		return false
 	}
-	defer tx.Rollback()
-
-	// Start with a write so competing processes serialize before inspecting the key.
-	raw, _ := json.Marshal(pending)
-	res, err := tx.Exec("INSERT INTO tasks(id,result) VALUES(?,?) ON CONFLICT(id) DO NOTHING", id, raw)
-	if err != nil {
-		return dbFailure(), false
-	}
-	inserted, err := res.RowsAffected()
-	if err != nil {
-		return dbFailure(), false
-	}
-	if _, err := tx.Exec("INSERT INTO task_keys(key,task_id) VALUES(?,?) ON CONFLICT(key) DO NOTHING", key, id); err != nil {
-		return dbFailure(), false
-	}
-	var owner string
-	if err := tx.QueryRow("SELECT task_id FROM task_keys WHERE key=?", key).Scan(&owner); err != nil {
-		return dbFailure(), false
-	}
-	if owner != id {
-		return Fail("key_conflict", "ledger", "幂等键已用于其他内容。"), false
-	}
-
-	r := pending
-	if inserted == 0 {
-		r = Result{}
-		if tx.QueryRow(taskQuery, id).Scan(&raw) != nil || json.Unmarshal(raw, &r) != nil || r.ID != id {
-			return dbFailure(), false
-		}
-		r.Reused = true
-	}
-	if tx.Commit() != nil {
-		return dbFailure(), false
-	}
-	return r, inserted == 1
+	_, err = l.Exec("INSERT INTO tasks(id,result) VALUES(?,?)", r.ID, raw)
+	return err == nil
 }
 
 func (l *ledger) complete(r Result) bool {
@@ -104,7 +68,7 @@ func (l *ledger) complete(r Result) bool {
 	return err == nil && n == 1
 }
 
-func (l *ledger) releaseReservation(id string) bool {
+func (l *ledger) discardTask(id string) bool {
 	res, err := l.Exec("DELETE FROM tasks WHERE id=? AND review IS NULL", id)
 	if err != nil {
 		return false
@@ -114,7 +78,7 @@ func (l *ledger) releaseReservation(id string) bool {
 }
 
 func (l *ledger) status(id string) Result {
-	if len(id) == 64 {
+	if id != "" {
 		var raw []byte
 		err := l.QueryRow(taskQuery, id).Scan(&raw)
 		if !errors.Is(err, sql.ErrNoRows) {

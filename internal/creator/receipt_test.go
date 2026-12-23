@@ -10,29 +10,6 @@ import (
 
 var china = time.FixedZone("CST", 8*3600)
 
-func TestAmbiguousPriorPost(t *testing.T) {
-	now := time.Date(2026, 12, 22, 15, 3, 45, 0, china)
-	in := publication.Post{Title: "合成素材", Content: "正文"}
-	for _, tc := range []struct {
-		name string
-		row  post
-		want bool
-	}{
-		{"same_minute", post{Title: "合成素材", Published: "2026-12-22 15:03:01"}, true},
-		{"pending", post{Title: "正文", Published: "2026-12-22 15:02", Status: "处理中"}, true},
-		{"under_review", post{Title: "合成素材", Published: "2026-12-22 15:02", Status: "审核中"}, true},
-		{"unparseable", post{Title: "合成素材 正文", Published: "刚刚"}, true},
-		{"older", post{Title: "合成素材", Published: "2026-12-22 15:02"}, false},
-		{"unrelated", post{Title: "其他素材"}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := hasAmbiguousPriorPost(in, []post{tc.row}, now); got != tc.want {
-				t.Fatalf("ambiguous = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestReviewUsesSubmissionTime(t *testing.T) {
 	started := time.Date(2026, 12, 22, 15, 3, 45, 0, china)
 	for _, tc := range []struct {

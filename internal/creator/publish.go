@@ -296,9 +296,6 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 		}
 		return r
 	}
-	if hasAmbiguousPriorPost(in, before, time.Now()) {
-		return social.Fail("ambiguous_post", "publish_preflight", "已有同题作品正在处理、属于当前分钟或缺少发布时间，无法区分本次发布。")
-	}
 	p := v.Page.Context(ctx).Timeout(3 * time.Minute)
 	defer p.CancelTimeout()
 	origin, _ := json.Marshal(d.Origin)
@@ -428,7 +425,7 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 				return pending
 			}
 		}
-		social.Observe(ctx, expected)
+		social.Observe(ctx, videoReceipt(expected, in))
 		pending.Stage = "management_unconfirmed"
 		deadline := time.Now().Add(d.receiptWindow())
 		for {
@@ -511,18 +508,6 @@ func titleMatches(actual, title, content string) bool {
 	}
 	normBody := normalizeSpace(body)
 	return normActual == normTitle+" "+normBody || normActual == normBody
-}
-
-func hasAmbiguousPriorPost(in publication.Post, before []post, now time.Time) bool {
-	for _, row := range before {
-		if titleMatches(row.Title, in.Title, in.Content) {
-			at, err := parsePublished(row.Published)
-			if err != nil || pendingStatus(row.Status) || row.Status == "审核中" || !at.Before(now.Truncate(time.Minute)) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func match(in publication.Post, before, after []post, start, end time.Time) string {

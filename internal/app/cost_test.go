@@ -42,7 +42,6 @@ var costWorkloads = []costWorkload{
 type costResult struct {
 	ID                                                        string `json:"task_id"`
 	Platform, Account, Submission, Next, Code, Stage, Receipt string
-	Reused                                                    bool
 	Capabilities                                              []string
 	Data                                                      map[string]any
 }
@@ -257,16 +256,11 @@ func (c *costConnection) inspect(s *costSample, w costWorkload, fields map[strin
 	return nil
 }
 
-func (c *costConnection) publish(s *costSample, w costWorkload, fields map[string]any, key string) (costResult, error) {
-	return c.call(s, "social_run", map[string]any{
-		"platform": w.platform, "action": "post.publish", "account": costAccount, "confirm": true,
-		"key": key, "args": fields,
-	})
-}
-
 func (c *costConnection) run(s *costSample, w costWorkload, fields map[string]any) (string, error) {
-	res, err := c.publish(s, w, fields, s.Phase)
-	if res.ID == "" || res.Platform != w.platform || res.Reused {
+	res, err := c.call(s, "social_run", map[string]any{
+		"platform": w.platform, "action": "post.publish", "account": costAccount, "confirm": true, "args": fields,
+	})
+	if res.ID == "" || res.Platform != w.platform {
 		return "", fmt.Errorf("expected fresh %s task: %+v (%v)", s.Phase, res, err)
 	}
 	if !w.review {
@@ -297,7 +291,7 @@ func runCostPair(t *testing.T, exe string, w costWorkload, round int, root strin
 	makeSample := func(phase string) costSample {
 		return costSample{Task: w.name, Phase: phase, Round: round}
 	}
-	first, known, replay := makeSample("first"), makeSample("known"), makeSample("replay")
+	first, known := makeSample("first"), makeSample("known")
 	// Never remove files in the caller's fixture directory.
 	media := filepath.Join(root, "media")
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -341,10 +335,10 @@ func runCostPair(t *testing.T, exe string, w costWorkload, round int, root strin
 		return c.run(&first, w, firstFields)
 	}()
 	first.Millis = float64(time.Since(start)) / float64(time.Millisecond)
-	known.Version, replay.Version = first.Version, first.Version
+	known.Version = first.Version
 	if firstErr != nil {
 		first.Failure = firstErr.Error()
-		known.Failure, replay.Failure = "blocked by first phase", "blocked by first phase"
+		known.Failure = "blocked by first phase"
 	} else {
 		start = time.Now()
 		knownID, knownErr := c.run(&known, w, knownFields)
@@ -355,17 +349,7 @@ func runCostPair(t *testing.T, exe string, w costWorkload, round int, root strin
 		case knownID == firstID:
 			known.Failure = "distinct intents returned the same task ID"
 		}
-		if known.Failure != "" {
-			replay.Failure = "blocked by known phase"
-		} else {
-			start = time.Now()
-			r, err := c.publish(&replay, w, knownFields, "known")
-			replay.Millis = float64(time.Since(start)) / float64(time.Millisecond)
-			if r.ID != knownID || !r.Reused || (!w.review && (err != nil || r.Submission != "verified" || r.Receipt != costReceipt)) ||
-				(w.review && r.Submission != "unknown" && (r.Submission != "verified" || r.Receipt != costReceipt)) {
-				replay.Failure = fmt.Sprintf("replay did not reuse original task: %+v (%v)", r, err)
-			}
-		}
+
 	}
 	_ = in.Close()
 	drained, drainErr := io.Copy(io.Discard, c.out)
@@ -373,12 +357,12 @@ func runCostPair(t *testing.T, exe string, w costWorkload, round int, root strin
 	raw, countErr := os.ReadFile(filepath.Join(root, "submissions"))
 	count, parseErr := strconv.Atoi(string(raw))
 	if drained != 0 || drainErr != nil || waitErr != nil || countErr != nil || parseErr != nil || count != 2 {
-		replay.Failure = strings.TrimSpace(fmt.Sprintf("%s child teardown %v / %v, trailing bytes %d, submit count %q (expected 2): %s",
-			replay.Failure, waitErr, drainErr, drained, raw, stderr.String()))
+		known.Failure = strings.TrimSpace(fmt.Sprintf("%s child teardown %v / %v, trailing bytes %d, submit count %q (expected 2): %s",
+			known.Failure, waitErr, drainErr, drained, raw, stderr.String()))
 	} else {
-		replay.Submissions = &count
+		known.Submissions = &count
 	}
-	return []costSample{first, known, replay}
+	return []costSample{first, known}
 }
 
 func TestPublishCostMatrix(t *testing.T) {
@@ -410,7 +394,7 @@ func TestPublishCostMatrix(t *testing.T) {
 		Notes: []string{
 			"Uses the five-tool MCP server, capability schema, task ledger, media snapshot and origin checks. Account identity, editor upload, platform click and observation are simulated. Neither Chrome nor account data is used.",
 			"All runs use the same synthetic PNG and MP4 bytes in separate directories, with the same zero artificial waiting between calls and no human waiting. Time excludes building binaries and generating media.",
-			"First includes process launch, initialize, initialized notification, tools/list and capability inspection. Known measures a distinct new intent in the same process. Replay sends the same known intent and key, with two simulated clicks expected cumulatively.",
+			"First includes process launch, initialize, initialized notification, tools/list and capability inspection. Known measures a distinct new intent in the same process.",
 			"Review workloads measure an unknown publication, task lookup and read-only review. Expected verify_first errors count as protocol traffic and do not fail a successful review.",
 			"Calls count request/response exchanges. Bytes include full newline-delimited stdio frames and notification bytes. Synthetic task inputs and outputs are stripped from the final report.",
 		},

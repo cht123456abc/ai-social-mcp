@@ -4,7 +4,7 @@
 
 ## 账号和配置
 
-程序运行数据存放在 `AI_SOCIAL_DATA_DIR` 下的 `v3/` 子目录。仓库 bin 下的程序默认使用 `.local/data/v3/`，独立程序默认使用 `~/.ai-social-mcp/v3/`。其中包含 Chrome 配置和 `tasks.sqlite`。可用 `AI_SOCIAL_CHROME` 指定浏览器。不同数据目录不共享防重记录，禁止重发其他环境中未核实的任务。
+程序运行数据存放在 `AI_SOCIAL_DATA_DIR` 下的 `v3/` 子目录。仓库 bin 下的程序默认使用 `.local/data/v3/`，独立程序默认使用 `~/.ai-social-mcp/v3/`。其中包含 Chrome 配置和 `tasks.sqlite`。可用 `AI_SOCIAL_CHROME` 指定浏览器。
 
 - 首次接入只调一次 `social_connect`。新站使用小写标识和规范 HTTPS 首页，例如 `{"platform":"community","url":"https://community.example/"}`，请替换示例域名。只有官方主机名，无路径、查询串、认证信息或自定义端口。登录后关闭本次打开的所有窗口，放弃时取消调用。成功后停止，不验证业务。
 - 副账号用 `platform:profile`，账号标识和配置名使用小写字母开头的字母、数字和下划线，各至多 32 个字符，副配置名不能为 `default`。同一平台的所有配置绑定同一官网。独立目录追加 `-profile名`，例如 `xiaohongshu-profile-work`。
@@ -14,14 +14,13 @@
 
 ## 发布和核实
 
-先取得用户对具体平台、账号、文案、素材和可见范围的明确授权。只有授权后才可构造如下 `social_run` 输入，替换所有占位值。同一意图使用同一键。用户可明确委托选材或拟稿。Agent 直接传入选定的非空普通文件的规范绝对路径，路径中不能含符号链接。无需配置素材目录，原有 `v3/media/` 下的文件仍可用。程序上传临时快照，结束后清理快照，保留原文件供后续复核。
+先取得用户对具体平台、账号、文案、素材和可见范围的明确授权。只有授权后才可构造如下 `social_run` 输入，替换所有占位值。每次调用独立执行。用户可明确委托选材或拟稿。Agent 直接传入选定的非空普通文件的规范绝对路径，路径中不能含符号链接。无需配置素材目录，原有 `v3/media/` 下的文件仍可用。程序上传临时快照，结束后清理快照，保留原文件供后续复核。
 
 ```json
 {
   "platform": "douyin:work",
   "action": "post.publish",
   "account": "<已核对的本人账号>",
-  "key": "<本次唯一稳定键>",
   "confirm": true,
   "args": {
     "title": "<已批准标题>",
@@ -34,7 +33,7 @@
 
 小红书 `images` 数组与 `video` 二选一。可传 `tags`、`is_original`、`is_ai_generated`。可见范围为 `公开可见`（默认）、`仅自己可见` 或 `仅互关好友可见`。视频号和抖音必须指定范围，视频号只支持 `公开可见`，抖音还支持 `仅自己可见`。
 
-按 `submission` 判断结果。`verified` 结束，`not_sent` 查清失败原因后再决定，`unknown`、断线或证据冲突立即冻结。用 `social_task` 传 `task_id` 查状态。若断线未收到任务号，可改传原 `platform`（含副配置名）、`account`、`action` 和 `key`，两种查法互斥。省略 `verify` 只查 SQLite，不打开浏览器。
+按 `submission` 判断结果。`verified` 结束，`not_sent` 查清失败原因后再决定，`unknown`、断线或证据冲突先核实。用 `social_task` 传 `task_id` 查状态。若断线未收到任务号，到原账号的作品管理页核实。省略 `verify` 只查 SQLite，不打开浏览器。
 
 抖音和视频号可另传 `verify` 对象，字段为原 `title`、`content`、`video`、`visibility` 和作品实际显示的 `published` 时间。复核会核对本人、素材摘要、时间、编辑器成功信息的作品 ID 摘要和新作品。缺少提交关联证据、自动跳回列表、站点未展示 ID、范围或完整文案时保持未知。查不到任务也不得自动重发。
 

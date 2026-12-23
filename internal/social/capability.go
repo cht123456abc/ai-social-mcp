@@ -34,11 +34,11 @@ const (
 )
 
 type View struct {
-	commit              func(Intent) Result
-	Identity            Result
-	Page                *rod.Page
-	Account             string
-	Platform, Key, Root string
+	commit         func(Intent) Result
+	Identity       Result
+	Page           *rod.Page
+	Account        string
+	Platform, Root string
 }
 
 type RunArgs struct {
@@ -237,14 +237,14 @@ func (s *Service) Run(ctx context.Context, in RunArgs) (out Result) {
 		return Unsupported()
 	}
 	if c.write {
-		if !in.Confirm || !Valid(in.Key, 128) {
-			return Fail("confirmation_required", "validate", "变更操作需要明确授权及唯一 key。")
+		if !in.Confirm {
+			return Fail("confirmation_required", "validate", "变更操作需要当次明确授权。")
 		}
 		if !Valid(in.Account, 128) {
 			return Fail("invalid_account", "validate", "请核对账号。")
 		}
 	}
-	if !c.write && (in.Key != "" || in.Confirm || in.Account != "" && (c.access == Public || !Valid(in.Account, 128))) {
+	if !c.write && (in.Confirm || in.Account != "" && (c.access == Public || !Valid(in.Account, 128))) {
 		return Fail("invalid_input", "validate", "检查只读参数与账号要求。")
 	}
 	run, err := c.bind(in.Args)
@@ -334,7 +334,7 @@ func (s *Service) withPage(ctx context.Context, p Platform, c Capability, in Sco
 	if err != nil || page == nil {
 		return Fail("browser_unavailable", "browser", "检查 Chrome 与会话占用。")
 	}
-	v := View{Page: page.Context(ctx), Platform: in.Platform, Key: in.Key}
+	v := View{Page: page.Context(ctx), Platform: in.Platform}
 	if root, ok := d.(interface{ DataRoot() string }); ok {
 		v.Root = root.DataRoot()
 	}

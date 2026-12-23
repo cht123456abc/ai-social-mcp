@@ -2,39 +2,12 @@ package social
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"strings"
 )
-
-// Keep the same key namespace as reserveIntent, including across aliases.
-func taskKey(name, account, action, key string) string {
-	return Digest([]string{name, account, action, key})
-}
-
-func (s *Service) lookup(q Task) Result {
-	if q.ID != "" && q.Platform == "" && q.Account == "" && q.Action == "" && q.Key == "" {
-		return s.TaskStatus(q.ID)
-	}
-	name, alias, has := strings.Cut(q.Platform, ":")
-	if q.ID != "" || !ValidName(name) || has && (!ValidName(alias) || alias == "default") || !Valid(q.Account, 128) || !validBusiness(q.Action) || !Valid(q.Key, 128) {
-		return Fail("invalid_input", "ledger", "传 task_id 或完整的 platform、account、action、key。")
-	}
-	var id string
-	err := s.store.QueryRow("SELECT task_id FROM task_keys WHERE key=?", taskKey(name, q.Account, q.Action, q.Key)).Scan(&id)
-	if err != nil && err != sql.ErrNoRows {
-		return dbFailure()
-	}
-	r := s.TaskStatus(id)
-	if r.ID != "" && (r.Platform != q.Platform || r.Account != q.Account || r.Action != q.Action) {
-		return s.TaskStatus("")
-	}
-	return r
-}
 
 // Review reads the original account and attaches a receipt to the recorded task.
 func (s *Service) CheckTask(ctx context.Context, q Task) Result {
-	old := s.lookup(q)
+	old := s.TaskStatus(q.ID)
 	if q.Verify == nil || old.Submission != "unknown" {
 		return old
 	}
@@ -46,7 +19,7 @@ func (s *Service) CheckTask(ctx context.Context, q Task) Result {
 	// editor acknowledged anything. A later list match cannot fill this gap.
 	proof, _ := old.Data["review_digest"].(string)
 	if old.Account == "" || len(proof) != 64 || old.Data["sent_at"] == nil {
-		old.Advice = "原任务缺少提交关联证据，无法自动复核。先在原账号管理页核对，禁止重发。若有独立故障线索，可继续只读诊断。"
+		old.Advice = "原任务缺少提交关联证据，无法自动复核。先在原账号管理页核对。若有独立故障线索，可继续只读诊断。"
 		return old
 	}
 	d := s.session(old.Platform)

@@ -43,7 +43,7 @@ func (f *fixturePublisher) prepare(ctx context.Context, v social.View, in public
 			return social.PageError()
 		}
 		if f.outcome == "verified" {
-			return social.Verified(v.Account, "fixture-"+v.Key)
+			return social.Verified(v.Account, "fixture-post")
 		}
 		return social.Uncertain("")
 	})
@@ -123,6 +123,6 @@ func fixtureAssets(t *testing.T) (string, func(string, string) string) {
 	}
 }
 
-func fixtureInput(slot, key string, args map[string]any) social.RunArgs {
-	return social.RunArgs{Scope: social.Scope{Platform: slot, Account: "fixture", Action: "post.publish", Key: key, Confirm: true}, Args: args}
+func fixtureInput(slot string, args map[string]any) social.RunArgs {
+	return social.RunArgs{Scope: social.Scope{Platform: slot, Account: "fixture", Action: "post.publish", Confirm: true}, Args: args}
 }

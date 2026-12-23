@@ -27,7 +27,7 @@ func TestPublicationOrigin(t *testing.T) {
 			defer s.Close()
 			count := 0
 			cap := social.Write("sample.publish", "sample", func(struct{}) error { return nil }, func(ctx context.Context, v social.View, _ struct{}) (social.Intent, social.Result) {
-				return social.Intent{Target: "feed", Parameters: "body", Execute: func(_ context.Context, submit social.Submit) social.Result {
+				return social.Intent{Execute: func(_ context.Context, submit social.Submit) social.Result {
 					tab.SetURL(target)
 					err := submit(func() error { count++; return nil })
 					if err != nil {
@@ -42,7 +42,7 @@ func TestPublicationOrigin(t *testing.T) {
 			if err = s.Install([]social.Platform{p}); err != nil {
 				t.Fatal(err)
 			}
-			r := s.Run(t.Context(), social.RunArgs{Scope: social.Scope{Platform: "demo", Action: "sample.publish", Account: "account", Confirm: true, Key: "k"}})
+			r := s.Run(t.Context(), social.RunArgs{Scope: social.Scope{Platform: "demo", Action: "sample.publish", Account: "account", Confirm: true}})
 			if target == editor {
 				if count != 1 || r.Submission != "verified" {
 					t.Fatal(r, count)

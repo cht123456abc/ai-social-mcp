@@ -50,9 +50,6 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 			raw, _ := json.Marshal(suggestion)
 			text += " evolution=" + string(raw) + " 请询问用户是否固化，获准后才开发。"
 		}
-		if r.Reused {
-			text += " reused"
-		}
 		if r.Code != "" {
 			text = strings.TrimSpace(r.Code + " " + r.Advice)
 		}
@@ -76,9 +73,9 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 	})
 }
 func server(s *social.Service) *mcp.Server {
-	instructions := "接入新平台调一次 social_connect，已知官网免搜索。提示用户登录后关闭本次全部窗口，成功即停，不验登。已知参数直接 social_run。未覆盖的只读查询用 social_browser，禁止用浏览器替代写入。写入须当次授权，用户委托选材或拟稿时按已定账号和范围执行。未知或中断用 social_task 只读核实，禁止重发。故障先只读诊断。无可靠替代且确认程序缺陷阻塞任务时，有源码和权限的 Agent 自主修复并复验，仅明确 not_sent 且修复验证通过，才可沿用仍有效的原授权和原 key 继续同一笔发布。"
+	instructions := "接入新平台调一次 social_connect，已知官网免搜索。提示用户登录后关闭本次全部窗口，成功即停，不验登。已知参数直接 social_run。未覆盖的只读查询用 social_browser，禁止用浏览器替代写入。写入须当次授权，用户委托选材或拟稿时按已定账号和范围执行。未知时按 task_id 只读核实，丢失任务号查原账号管理页。故障先只读诊断。无可靠替代且确认程序缺陷阻塞任务时，有源码和权限的 Agent 自主修复并复验，仅明确 not_sent 且修复验证通过，才可沿用仍有效的原授权 继续同一笔发布。"
 	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions})
-	register(srv, "social_run", "执行已注册能力。写入须提供准确账号、稳定 key 和当次授权 confirm。", s.Run)
+	register(srv, "social_run", "执行已注册能力。写入须提供准确账号和当次授权 confirm。", s.Run)
 	register(srv, "social_inspect", "静态列平台，传 platform 列能力，加 action 查参数。live=true 核验账号。session 可选 release、qr 或 cdp。", func(ctx context.Context, v struct {
 		Platform string `json:"platform,omitempty"`
 		Action   string `json:"action,omitempty"`
@@ -103,7 +100,7 @@ func server(s *social.Service) *mcp.Server {
 		}
 		return s.Discover(v.Platform, v.Action)
 	})
-	register(srv, "social_task", "传 task_id 或原 platform、account、action、key。可加 verify 只读复核，未知禁重发。", s.CheckTask)
+	register(srv, "social_task", "按 task_id 查回执。可加 verify 只读复核。", s.CheckTask)
 	register(srv, "social_connect", "接入一次，登录后关闭本次全部窗口。重登先 release，再传 relogin=true。", func(ctx context.Context, v social.ConnectArgs) social.Result {
 		home, ok := browser.ConnectHome(v.URL)
 		if !ok || !validSlot(v.Platform) {

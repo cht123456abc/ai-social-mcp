@@ -2,28 +2,15 @@ package social
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/rand"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 )
 
 type Intent struct {
-	Target     string
-	Parameters any
-	Execute    func(context.Context, Submit) Result
-	Cleanup    func()
-}
-
-// IntentID identifies one normalized write across browser profiles of the same account.
-func IntentID(platform, account, action string, plan Intent) string {
-	payload, err := json.Marshal(plan.Parameters)
-	if err != nil || string(payload) == "null" || !Valid(plan.Target, 512) {
-		return ""
-	}
-	name, _, _ := strings.Cut(platform, ":")
-	return Digest([]string{name, account, action, plan.Target, string(payload)})
+	Execute func(context.Context, Submit) Result
+	Cleanup func()
 }
 
 type Submit func(click func() error) error
@@ -62,15 +49,10 @@ func Observe(ctx context.Context, evidence any) {
 }
 
 func (s *Service) executeIntent(ctx context.Context, source string, scope Scope, plan Intent, pageOK func(bool) bool) (out Result) {
-	name := s.platform(scope.Platform).Name
-	id := IntentID(name, scope.Account, scope.Action, plan)
-	if id == "" {
-		return Fail("invalid_input", "preflight", "缺少已核实的目标或规范化参数。")
-	}
-	key := taskKey(name, scope.Account, scope.Action, scope.Key)
 	if ctx.Err() != nil {
-		return Fail("cancelled", "preflight", "意图登记前已取消。")
+		return Fail("cancelled", "preflight", "任务登记前已取消。")
 	}
+	id := rand.Text()
 	pending := guidance(Uncertain(id))
 	pending.Platform, pending.Source, pending.Action, pending.AdapterVersion = scope.Platform, source, scope.Action, Version
 	pending.Account = scope.Account
@@ -83,8 +65,8 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 			out = pending
 		}
 	}()
-	if old, won := s.store.reserveIntent(id, key, pending); !won {
-		return old
+	if !s.store.createTask(pending) {
+		return dbFailure()
 	}
 	// A grant expires even on panic. A failed click may already have reached the site.
 	var mu sync.Mutex
@@ -128,7 +110,7 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 		r = plan.Execute(ctx, submit)
 	}()
 	if !attempted && r.Submission == "not_sent" && r.Code != "" {
-		if !s.store.releaseReservation(id) {
+		if !s.store.discardTask(id) {
 			return pending
 		}
 		r.ID = ""

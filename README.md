@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.3.2
+# AI Social MCP · v3.4.0
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -44,8 +44,8 @@ go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
 - `social_connect` 接收 `platform` 和官方 HTTPS 首页 `url`。预置或已登记站点可省略网址。提示用户登录后关闭本次所有窗口，放弃时取消调用。接入成功即停，登录状态留待实际任务核验。
 - `social_inspect` 不带参数列平台，传 `platform` 列能力，再加 `action` 查参数。实际任务需要账号时传 `live=true`。副账号写作 `douyin:work`。
 - `social_browser` 在原账号配置中只读探索登记主机和平台声明的具体页面（见 `social_inspect` 的 `read_pages`）。未覆盖的查询可用 `open`、`snapshot`、`screenshot`、`wait` 和 `close`。不得借浏览器执行写入。高频需求经同意后[固化](docs/add-capability.md)。
-- `social_run` 执行已注册能力。发布需要对应账号开启写入、本人账号标识、稳定的 `key` 和当次明确授权。授权覆盖平台、账号、素材、文案及可见范围。用户可委托选材或拟稿，Agent 将选定素材的绝对路径传给工具。预检明确返回 `not_sent` 且修复验证通过时，同一笔发布沿用有效授权与原键。
-- `social_task` 按 `task_id` 查原账本。断线丢失任务号时可用原 `platform`、`account`、`action`、`key`。小红书传 `verify: {}` 可在原账号复核关联作品。已核实的回执无需再查。遇到未知、断线或回执矛盾就停止，只读核实，禁止换键或换渠道重发。
+- `social_run` 执行已注册能力。发布需要对应账号开启写入、本人账号标识和当次明确授权。每次调用独立执行，相同内容可以再次发布。授权覆盖平台、账号、素材、文案及可见范围。用户可委托选材或拟稿，Agent 将选定素材的绝对路径传给工具。预检明确返回 `not_sent` 且修复验证通过时，同一笔发布沿用有效授权。
+- `social_task` 按 `task_id` 查原账本。断线丢失任务号时，到原账号的作品管理页核实。小红书传 `verify: {}` 可在原账号复核关联作品。已核实的回执无需再查。结果不明时，在原账号只读核实。
 
 例如，向 `social_inspect` 传入以下内容可静态查询抖音发布参数，不会启动 Chrome。
 

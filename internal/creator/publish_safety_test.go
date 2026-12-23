@@ -125,7 +125,7 @@ func TestDouyinPublishGuards(t *testing.T) {
 				t.Fatal(ins)
 			}
 			cmd := social.RunArgs{
-				Scope: social.Scope{Action: "post.publish", Platform: "douyin", Account: ins.Account, Key: "attempt", Confirm: true},
+				Scope: social.Scope{Action: "post.publish", Platform: "douyin", Account: ins.Account, Confirm: true},
 				Args:  map[string]any{"title": "标题", "content": "正文", "video": prepareTestMedia(t, root, "local.mp4"), "visibility": "仅自己可见"},
 			}
 			r := s.Run(ctx, cmd)
@@ -147,10 +147,6 @@ func TestDouyinPublishGuards(t *testing.T) {
 			}
 			if r.Submission != "unknown" || r.ID == "" || captures.Load() != wantCaptures {
 				t.Fatalf("expected one captured attempt with frozen outcome, got %+v, captures=%d", r, captures.Load())
-			}
-			cmd.Key = "changed-key"
-			if again := s.Run(ctx, cmd); again.ID != r.ID || !again.Reused || again.Submission != "unknown" || captures.Load() != wantCaptures || clicks.Load() != tc.clicks {
-				t.Fatalf("attempt was not frozen: %+v", again)
 			}
 		})
 	}

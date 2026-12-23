@@ -138,7 +138,7 @@ func TestLocalWorkflow(t *testing.T) {
 				visibility = "仅自己可见"
 			}
 			req := social.RunArgs{
-				Scope: social.Scope{Platform: platform, Action: "post.publish", Account: r.Account, Key: "test"},
+				Scope: social.Scope{Platform: platform, Action: "post.publish", Account: r.Account},
 				Args:  map[string]any{"title": "样片", "content": "模拟", "video": prepareTestMedia(t, root, "sample.mp4"), "visibility": visibility},
 			}
 			if got := s.Run(ctx, req); got.Code != "confirmation_required" {
@@ -162,10 +162,6 @@ func TestLocalWorkflow(t *testing.T) {
 			ref := pub.Receipt
 			if ref != "123" {
 				t.Fatal(pub)
-			}
-			req.Key = "new-key"
-			if dup := s.Run(ctx, req); !dup.Reused || dup.ID != pub.ID || dup.Receipt != ref {
-				t.Fatal(dup)
 			}
 			if !site.Private {
 				req.Args["visibility"] = "仅自己可见"

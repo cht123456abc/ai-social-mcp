@@ -27,7 +27,7 @@ func TestPublishMatching(t *testing.T) {
 }
 func TestRodRestrictions(t *testing.T) {
 	s := actionService(t, fixtureSession(t.TempDir(), "/not-a-browser", false))
-	in := publishRequest("video", map[string]any{"title": "视频", "video": "sample.mp4"})
+	in := publishRequest(map[string]any{"title": "视频", "video": "sample.mp4"})
 	if r := s.Run(t.Context(), in); r.Code != "permission" || r.Submission != "not_sent" || r.ID != "" {
 		t.Fatal(r)
 	}
@@ -39,9 +39,9 @@ func fixtureSession(root, chrome string, writes bool) *browser.Session {
 	return d
 }
 
-func publishRequest(key string, args map[string]any) social.RunArgs {
+func publishRequest(args map[string]any) social.RunArgs {
 	return social.RunArgs{
-		Scope: social.Scope{Platform: "xiaohongshu", Action: "post.publish", Account: fixtureAccount, Key: key, Confirm: true},
+		Scope: social.Scope{Platform: "xiaohongshu", Action: "post.publish", Account: fixtureAccount, Confirm: true},
 		Args:  args,
 	}
 }

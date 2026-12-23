@@ -14,15 +14,16 @@ import (
 )
 
 type Post struct {
-	Account    string   `json:"-"`
-	Title      string   `json:"title"`
-	Content    string   `json:"content,omitempty"`
-	Video      string   `json:"video,omitempty" jsonschema:"视频绝对路径，与 images 二选一"`
-	Images     []string `json:"images,omitempty" jsonschema:"图片绝对路径，最多 18 张，与 video 二选一"`
-	Tags       []string `json:"tags,omitempty"`
-	Visibility string   `json:"visibility,omitempty" jsonschema:"公开可见、仅自己可见或仅互关好友可见"`
-	Original   bool     `json:"is_original,omitempty"`
-	AI         bool     `json:"is_ai_generated,omitempty"`
+	VideoDigest string   `json:"-"`
+	Account     string   `json:"-"`
+	Title       string   `json:"title"`
+	Content     string   `json:"content,omitempty"`
+	Video       string   `json:"video,omitempty" jsonschema:"视频绝对路径，与 images 二选一"`
+	Images      []string `json:"images,omitempty" jsonschema:"图片绝对路径，最多 18 张，与 video 二选一"`
+	Tags        []string `json:"tags,omitempty"`
+	Visibility  string   `json:"visibility,omitempty" jsonschema:"公开可见、仅自己可见或仅互关好友可见"`
+	Original    bool     `json:"is_original,omitempty"`
+	AI          bool     `json:"is_ai_generated,omitempty"`
 }
 
 const Action = "post.publish"
@@ -46,12 +47,7 @@ func (p Post) normalized() Post {
 	return p
 }
 
-// Intent describes a post whose asset paths have been replaced by their hashes.
-func (p Post) Intent() social.Intent {
-	return social.Intent{Target: p.Account, Parameters: p.normalized()}
-}
-
-// Copy the stream being hashed. Separate folders preserve order and duplicate basenames.
+// Prepare snapshots each asset in a separate folder to preserve order and basenames.
 func Prepare(ctx context.Context, v social.View, in Post, execute func(context.Context, social.View, Post, social.Submit) social.Result) (social.Intent, social.Result) {
 	bad := social.Fail("invalid_asset", "preflight", "请核对素材绝对路径，须为可读的非空普通文件，路径不能含符号链接。")
 	if v.Root == "" || (in.Video != "") == (len(in.Images) > 0) || len(in.Images) > 18 {
@@ -70,13 +66,11 @@ func Prepare(ctx context.Context, v social.View, in Post, execute func(context.C
 	}()
 	in = in.normalized()
 	in.Account = v.Account
-	hashed := in
 	paths := in.Images
 	if in.Video != "" {
 		paths = []string{in.Video}
 	} else {
 		in.Images = make([]string, len(paths))
-		hashed.Images = make([]string, len(paths))
 	}
 	for i, path := range paths {
 		dst := filepath.Join(dir, strconv.Itoa(i), filepath.Base(path))
@@ -87,17 +81,18 @@ func Prepare(ctx context.Context, v social.View, in Post, execute func(context.C
 		if err != nil {
 			return social.Intent{}, bad
 		}
-		hash, err := media.Hash(ctx, path, f)
+		if in.Video != "" {
+			in.VideoDigest, err = media.Hash(ctx, path, f)
+			in.Video = dst
+		} else {
+			err = media.Copy(ctx, path, f)
+			in.Images[i] = dst
+		}
 		if errors.Join(err, f.Close()) != nil {
 			return social.Intent{}, bad
 		}
-		if in.Video != "" {
-			in.Video, hashed.Video = dst, hash
-		} else {
-			in.Images[i], hashed.Images[i] = dst, hash
-		}
 	}
-	plan := hashed.Intent()
+	var plan social.Intent
 	plan.Cleanup = clean
 	plan.Execute = func(ctx context.Context, submit social.Submit) social.Result {
 		return execute(ctx, v, in, submit)

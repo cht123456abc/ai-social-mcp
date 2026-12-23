@@ -240,7 +240,7 @@ func TestRodOfflineCreator(t *testing.T) {
 		site.mu.Unlock()
 		defer func() { site.mu.Lock(); site.home = home; site.mu.Unlock() }()
 
-		in := publishRequest("wrong-account", map[string]any{"title": "错号", "images": []any{"fixture.png"}})
+		in := publishRequest(map[string]any{"title": "错号", "images": []any{"fixture.png"}})
 		r := s.Run(ctx, in)
 		if r.Code != "account_mismatch" || r.Submission != "not_sent" || r.ID != "" {
 			t.Fatalf("account change not handled: %+v", r)
@@ -302,7 +302,7 @@ func TestRodOfflineCreator(t *testing.T) {
 			} else {
 				args["images"], args["visibility"] = []any{path}, "仅自己可见"
 			}
-			in := publishRequest(spec.kind, args)
+			in := publishRequest(args)
 			var r social.Result
 			if spec.kind == "normal" {
 				// Private publication must work without the main profile's note list.
@@ -316,7 +316,7 @@ func TestRodOfflineCreator(t *testing.T) {
 				if r.Submission != "unknown" || r.Stage != "processing" || r.Data["review_digest"] == nil {
 					t.Fatalf("expected linked pending task: %+v", r)
 				}
-				q := social.Task{Platform: in.Platform, Account: in.Account, Action: in.Action, Key: in.Key, Verify: map[string]any{}}
+				q := social.Task{ID: r.ID, Verify: map[string]any{}}
 				for _, row := range []string{
 					strings.Replace(privateRow, "仅自己可见", "公开可见", 1),
 					strings.Replace(privateRow, "仅自己可见", "", 1),
@@ -339,18 +339,6 @@ func TestRodOfflineCreator(t *testing.T) {
 			}
 			if r.Receipt != "created-"+spec.kind || r.Submission != "verified" || r.ID == "" || s.CheckTask(ctx, social.Task{ID: r.ID}).Receipt != r.Receipt {
 				t.Fatal(r)
-			}
-			if spec.kind == "video" {
-				in.Args["visibility"] = "公开可见"
-				in.Key = "alternate"
-				if dup := run(t, in); !dup.Reused || dup.ID != r.ID {
-					t.Fatal("public alias bypassed reservation", dup)
-				}
-				delete(in.Args, "visibility")
-				in.Key = spec.kind
-			}
-			if dup := run(t, in); !dup.Reused || dup.ID != r.ID {
-				t.Fatal("duplicate", dup)
 			}
 		})
 	}
