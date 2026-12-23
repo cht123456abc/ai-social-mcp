@@ -76,7 +76,7 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 	})
 }
 func server(s *social.Service) *mcp.Server {
-	instructions := "接入新平台调一次 social_connect，已知官网免搜索。提示用户登录后关闭本次全部窗口，成功即停，不验登。已知参数直接 social_run。未覆盖的只读查询用 social_browser，禁止用浏览器替代写入。写入须当次授权，未知用 social_task 核实，禁止重发。"
+	instructions := "接入新平台调一次 social_connect，已知官网免搜索。提示用户登录后关闭本次全部窗口，成功即停，不验登。已知参数直接 social_run。未覆盖的只读查询用 social_browser，禁止用浏览器替代写入。写入须当次授权，未知用 social_task 只读核实，禁止重发。故障先只读诊断。无可靠替代且确认程序缺陷阻塞任务时，有源码和权限的 Agent 自主修复并复验，禁止自动重试写入。"
 	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions})
 	register(srv, "social_run", "执行已注册能力。写入须提供准确账号、稳定 key 和当次授权 confirm。", s.Run)
 	register(srv, "social_inspect", "静态列平台，传 platform 列能力，加 action 查参数。live=true 核验账号。session 可选 release、qr 或 cdp。", func(ctx context.Context, v struct {

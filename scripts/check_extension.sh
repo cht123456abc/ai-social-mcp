@@ -93,6 +93,10 @@ go build -o "$scratch/second" .
 cp "$site/platform.go" "$scratch/second.go"
 second_elapsed=$(python3 -c 'import sys,time; print(round(time.monotonic()-float(sys.argv[1]),3))' "$start")
 
+# Reproduce a stale route check in one capability, then rebuild the fixed site.
+sed '/func rules(/,/^}/s/if err != nil {/if err != nil || path.Base(page.URL) != "old-rules" {/' "$scratch/second.go" > "$site/platform.go"
+go build -o "$scratch/stale" .
+
 # Change the first result in place, keeping the sibling and registration intact.
 sed 's/"section": path.Base(page.URL)/"section": path.Base(page.URL), "revision": 2/' "$scratch/second.go" > "$site/platform.go"
 go build -o "$scratch/modified" .

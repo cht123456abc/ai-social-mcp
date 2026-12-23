@@ -1,4 +1,4 @@
-# AI Social MCP · v3.1.1
+# AI Social MCP · v3.2.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 
@@ -9,6 +9,12 @@ A local stdio MCP server with five tools. The only bundled action is `post.publi
 | `xiaohongshu` | 1–18 images or one video. Topics, originality and AI declarations. Public, private or mutual followers |
 | `wechat_channels` | Public MP4, immediate publication, no location shown |
 | `douyin` | Public or private MP4 |
+
+## Design principles
+
+- **Lightweight operation.** One Go binary starts Chrome on demand and keeps routine calls and context small.
+- **AI-driven evolution.** Explore uncovered read-only tasks and ask before implementing frequent capabilities. When a confirmed defect blocks an existing task with no reliable alternative, an agent with source access and development permission repairs it and verifies the original goal. Uncertain writes remain frozen.
+- **Extensibility.** Add or remove platform packages independently while sharing sessions, permissions and the task ledger. See [project principles](VISION.md).
 
 ## Installation
 

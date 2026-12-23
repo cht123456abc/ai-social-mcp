@@ -20,6 +20,9 @@ func guidance(r Result) Result {
 		r.Next = "verify_first"
 	case r.Code == "login_required" || r.Code == "permission" || r.Code == "verification" || r.Code == "account_mismatch" || r.Code == "identity_unknown":
 		r.Next = "user"
+	case r.Code == "page_changed" && r.Submission == "not_sent":
+		r.Next = "diagnose"
+		r.Advice += " 只读诊断实际页面和控件，确认缺陷阻塞任务后按权限修复。"
 	case r.Code != "":
 		r.Next = "stop"
 	}

@@ -46,7 +46,7 @@ func (s *Service) CheckTask(ctx context.Context, q Task) Result {
 	// editor acknowledged anything. A later list match cannot fill this gap.
 	proof, _ := old.Data["review_digest"].(string)
 	if old.Account == "" || len(proof) != 64 || old.Data["sent_at"] == nil {
-		old.Advice = "原任务缺少提交关联证据，无法自动复核。请在原账号的管理页核对，禁止重发。"
+		old.Advice = "原任务缺少提交关联证据，无法自动复核。先在原账号管理页核对，禁止重发。若有独立故障线索，可继续只读诊断。"
 		return old
 	}
 	d := s.session(old.Platform)

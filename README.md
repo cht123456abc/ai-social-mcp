@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.1.1
+# AI Social MCP · v3.2.0
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -11,6 +11,12 @@
 | 小红书 `xiaohongshu` | 1–18 张图片或单个视频。支持话题、原创和 AI 声明，公开、仅自己或仅互关好友可见 |
 | 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
 | 抖音 `douyin` | MP4，公开或仅自己可见 |
+
+## 三大宗旨
+
+- **轻量化**。单个 Go 程序，浏览器按需启动，常规任务少读文档、少调用。
+- **自我进化**。未覆盖的只读需求先探索，高频任务经用户同意后固化。已有能力因程序缺陷阻塞交付且无可靠替代时，具备源码和开发权限的 Agent 主动修复并复验。未知提交只读核实，禁止重发。
+- **高扩展性**。平台包独立增删，共享会话、授权和任务账本。详见[项目宗旨](VISION.md)。
 
 ## 安装
 

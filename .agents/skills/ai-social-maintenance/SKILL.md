@@ -1,10 +1,12 @@
 ---
 name: ai-social-maintenance
-description: 维护、固化和验收 AI Social MCP v3。
+description: 自主修复阻塞任务的程序缺陷，或经同意固化新能力。
 ---
 
-保留账号、Chrome 配置和最新 SQLite。只查看脱敏 diagnostics。登录、授权或验证问题交用户，未知提交只读核实，禁止补发。
+已有能力无可靠替代，且证据确认程序缺陷阻塞任务时，有源码和开发权限就主动修复。新能力须用户同意，按[开发卡](../../../docs/add-capability.md)固化。
 
-修复阻塞点前写离线反例。仅经用户同意按[开发卡](../../../docs/add-capability.md)固化。使用隔离入口、临时目录和模拟页面。运行 go vet、全量竞态测试和 scripts/check_extension.sh。检查差异，按 AGENTS.md 提交。真实写入须单独授权。
+1. 只读核对脱敏现场、真实控件和反馈，排除登录、验证、权限及输入问题。无权限则交付脱敏线索。
+2. 隔离模拟页面先写失败反例，只改阻塞点。运行 go vet、全量竞态测试和 scripts/check_extension.sh。
+3. 重编后用新进程复验原只读任务，写入用离线模拟。区分修复和实际交付。按 AGENTS.md 提交。
 
-按[配置指南](../../../docs/configuration.md)使用独立 v3 数据目录，禁止跨账本重发。
+保留账号、Chrome 配置和最新账本。真实写入须当次明确授权。未知只读核实，禁止重发或绕过防重。

@@ -41,6 +41,10 @@ func (f *publicationFixture) execute(ctx context.Context, v social.View, c publi
 		f.cancel()
 	}
 	switch f.mode {
+	case "changed":
+		return social.Fail("page_changed", "publish_preflight", "missing button")
+	case "challenge":
+		return social.Fail("verification", "preflight", "challenge")
 	case "before":
 		panic("before click")
 	case "preflight":
@@ -397,6 +401,38 @@ func TestTaskKeyRecovery(t *testing.T) {
 		}
 		if bad == "" && (r.ID == "" || r.ID != old.ID || r.Stage != "click_confirmed" || r.Submission != "unknown") || bad != "" && r.ID != "" || f.clicks.Load() != 1 {
 			t.Errorf("%q: %s", bad, raw)
+		}
+	}
+}
+
+func TestRepairGuidance(t *testing.T) {
+	f := &publicationFixture{}
+	path := filepath.Join(t.TempDir(), "tasks.sqlite")
+	for _, tc := range []struct {
+		mode, next, submission string
+		clicks                 int32
+	}{
+		{"challenge", "user", "not_sent", 0},
+		{"changed", "diagnose", "not_sent", 0},
+		{"unknown", "verify_first", "unknown", 1},
+		{"verified", "verify_first", "unknown", 1}, // A repaired driver must not replay a frozen intent.
+	} {
+		s := publicationService(t, path, "demo", f)
+		client := publicationClient(t, s)
+		args := map[string]any{"platform": "demo", "action": "post.publish", "confirm": true, "account": fixtureAccount, "key": "one", "args": map[string]any{"title": "demo", "video": f.video}}
+		f.mode = tc.mode
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "social_run", Arguments: args})
+		s.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(res.StructuredContent)
+		var r social.Result
+		if json.Unmarshal(raw, &r) != nil || r.Next != tc.next || r.Submission != tc.submission || f.clicks.Load() != tc.clicks {
+			t.Fatalf("%s: %s clicks=%d", tc.mode, raw, f.clicks.Load())
+		}
+		if tc.mode == "changed" && (!strings.Contains(r.Advice, "missing button") || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "只读诊断")) {
+			t.Fatal(r)
 		}
 	}
 }
