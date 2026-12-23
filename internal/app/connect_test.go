@@ -88,7 +88,7 @@ func TestConnectMCP(t *testing.T) {
 	}
 	defer client.Close()
 	instructions := client.InitializeResult().Instructions
-	for _, rule := range []string{"social_connect", "已知官网免搜索", "不验登", "social_browser", "只读诊断", "自主修复", "禁止重发"} {
+	for _, rule := range []string{"social_connect", "已知官网免搜索", "不验登", "social_browser", "只读诊断", "自主修复", "禁止重发", "委托", "not_sent", "原授权"} {
 		if !strings.Contains(instructions, rule) {
 			t.Fatalf("missing %q in instructions: %s", rule, instructions)
 		}

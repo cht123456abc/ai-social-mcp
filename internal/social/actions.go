@@ -1,6 +1,6 @@
 package social
 
-const Version = "3.3.1"
+const Version = "3.3.2"
 
 type Scope struct {
 	Platform string `json:"platform"`
