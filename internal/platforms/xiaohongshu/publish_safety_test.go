@@ -7,14 +7,17 @@ import (
 )
 
 func TestPublishRoute(t *testing.T) {
-	if ok, _ := creatorPublishRoute(creatorPublishURL); !ok {
-		t.Fatal("expected exact route")
+	for _, raw := range []string{creatorPublishURL, creatorTabSwitchURL} {
+		if ok, _ := creatorPublishRoute(raw); !ok {
+			t.Fatal(raw)
+		}
 	}
 	for _, raw := range []string{
 		"https://creator.xiaohongshu.com/publish/publish-other",
 		"https://creator.xiaohongshu.com:8443/publish/publish?source=official",
 		"https://other@creator.xiaohongshu.com/publish/publish?source=official",
 		creatorPublishURL + "#draft", creatorPublishURL + "&noteId=old",
+		creatorTabSwitchURL + "&noteId=old", creatorPublishURL + "&from=draft",
 	} {
 		if ok, _ := creatorPublishRoute(raw); ok {
 			t.Fatal(raw)

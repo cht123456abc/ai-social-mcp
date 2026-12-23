@@ -26,6 +26,7 @@ const (
 	creatorHost         = "creator.xiaohongshu.com"
 	creatorPublishPath  = "/publish/publish"
 	creatorPublishURL   = "https://" + creatorHost + creatorPublishPath + "?source=official"
+	creatorTabSwitchURL = creatorPublishURL + "&from=tab_switch"
 	aiDeclarationOption = "笔记含AI合成内容"
 )
 
@@ -174,7 +175,7 @@ func creatorPublishRoute(rawURL string) (bool, error) {
 	if host != creatorHost {
 		return false, nil
 	}
-	return rawURL == creatorPublishURL, nil
+	return rawURL == creatorPublishURL || rawURL == creatorTabSwitchURL, nil
 }
 
 func hasCreatorUploadPanel(page *rod.Page) bool {
@@ -758,7 +759,7 @@ func publishReceipt(page *rod.Page, account string, badge creatorBadge) string {
 					results[0].innerText.trim()!=="发布成功") return ""
 				return id
 			}
-			if (location.href !== "https://creator.xiaohongshu.com/publish/publish?source=official") return ""
+			if (location.href !== "`+creatorPublishURL+`" && location.href !== "`+creatorTabSwitchURL+`") return ""
 			await new Promise(resolve => setTimeout(resolve,200))
 		}
 		return ""

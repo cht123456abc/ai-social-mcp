@@ -20,6 +20,7 @@ let kind='',file=''
 const button=document.querySelector('button')
 function selectKind(value){
  kind=value
+ if (kind==='normal') history.replaceState(null,'','/publish/publish?source=official&from=tab_switch')
  const video=kind==='video'
  document.querySelectorAll('.creator-tab').forEach((el,i)=>el.classList.toggle('active',i===(video?1:0)))
  document.querySelector('input[type=file]').accept=video?'video/*':'image/*'
@@ -34,6 +35,23 @@ document.querySelector('input[type=file]').onchange=async event=>{
   preview.className='pr'
   preview.textContent=file
   document.querySelector('.img-preview-area').appendChild(preview)
+  const thumbnail=document.createElement('img')
+  thumbnail.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+  preview.append(thumbnail)
+  document.querySelector('.d-input input').addEventListener('input', () => {
+   const status=document.createElement('span')
+   status.textContent='预览编辑'
+   thumbnail.replaceWith(thumbnail.cloneNode())
+   preview.append(status)
+  }, {once:true})
+  document.querySelector('.upload-content').remove()
+  document.querySelectorAll('.creator-tab').forEach(el=>el.remove())
+  for(const accept of ['image/*','image/*','.pdf']){
+   const input=document.createElement('input')
+   input.type='file'
+   input.accept=accept
+   document.body.append(input)
+  }
  }
  button.disabled=false
 }

@@ -29,7 +29,7 @@ func creatorIdentity(page *rod.Page, redID string) (creatorBadge, error) {
 		return creatorBadge{}, err
 	}
 	var badge creatorBadge
-	err = p.Wait(rod.Eval(`()=>[...document.querySelectorAll('.personal .base .text .others.description-text>div')].some(el=>/^小红书账号/.test(el.innerText.trim()))&&!!document.querySelector('.user-info img.user_avatar,.user-info .user_avatar img')?.currentSrc&&!!document.querySelector('.user-info')?.innerText.trim()`))
+	err = p.Wait(rod.Eval(`()=>[...document.querySelectorAll('.personal .base .text .others.description-text>div')].some(el=>/^小红书账号\s*[:：]\s*\S/.test(el.innerText.trim()))&&!!document.querySelector('.user-info img.user_avatar,.user-info .user_avatar img')?.currentSrc&&!!document.querySelector('.user-info')?.innerText.trim()`))
 	if err != nil {
 		return creatorBadge{}, err
 	}

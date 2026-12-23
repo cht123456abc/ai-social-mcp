@@ -18,7 +18,8 @@ import (
 )
 
 const creatorHomeHTML = `<!doctype html><meta charset=utf-8><div class="user-info"><img class="user_avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">测试</div>
-        <div class="personal"><div class="base"><div class="text"><div class="others description-text"><div>小红书账号：fixture-red</div></div></div></div></div>`
+        <div class="personal"><div class="base"><div class="text"><div class="others description-text"><div id="account">小红书账号：</div></div></div></div></div>
+        <script>setTimeout(() => { document.querySelector('#account').textContent += 'fixture-red' }, 500)</script>`
 
 // No web server, no HTTP client and no passthrough. Chrome's Fetch domain
 // fulfills every document and XHR before DNS. An unreachable proxy and failed
@@ -169,7 +170,8 @@ func TestRodOfflineCreator(t *testing.T) {
 		if err := requirePrivateGuard(p); err != nil {
 			t.Fatal(err)
 		}
-		ok := p.MustEval(`() => {
+		ok := p.MustEval(`tabURL => {
+		  history.replaceState(null, '', tabURL)
 		  const b=document.querySelector("button"), c=document.querySelector(".d-select-content")
 		  let clicks=0
 		  b.disabled=false
@@ -186,7 +188,7 @@ func TestRodOfflineCreator(t *testing.T) {
 		  if (clicks!==0) return false
 		  b.click(); b.click()
 		  return clicks===1
-		}`).Bool()
+		}`, creatorTabSwitchURL).Bool()
 		if !ok {
 			t.Fatal("private submit guard failed")
 		}

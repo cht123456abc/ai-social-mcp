@@ -2,7 +2,8 @@
 // document only. A navigation drops all upload references and the armed button.
 (() => {
   const editorURL = 'https://creator.xiaohongshu.com/publish/publish?source=official'
-  if (window !== top || location.href !== editorURL) return
+  const onEditor = () => location.href === editorURL || location.href === editorURL + '&from=tab_switch'
+  if (window !== top || !onEditor()) return
 
   const all = (selector, root = document) => [...root.querySelectorAll(selector)]
   const visible = el => el.isConnected && el.getClientRects().length &&
@@ -21,18 +22,28 @@
   let expected, pending, lastFile, armed, firing, delivered
   const uploaded = []
   const album = []
+  const previewImage = row => one(all('img', row))
+  const imageSource = row => {
+    const img = previewImage(row)
+    return img?.getAttribute('src') && !row.querySelector('picture source')
+      ? JSON.stringify([img.src, img.srcset, img.sizes]) : null
+  }
   // Each SetFiles replaces the preceding FileList. Pin its new preview before
   // accepting the next file, then recheck the ordered nodes and their content.
-  function sameAlbum() {
+  function sameAlbum(editorImage = false) {
     const rows = previews()
     if (expected.video) return rows.length === 0
     if (rows.length !== uploaded.length || !album.every((item, i) =>
-      item.node === rows[i] && item.content === rows[i].outerHTML)) return false
+      item.node === rows[i] && (editorImage
+        ? item.source && item.source === imageSource(rows[i])
+        : item.content === rows[i].outerHTML))) return false
     if (rows.length === album.length) return true
     if (rows.length !== album.length + 1) return false
     const node = rows.at(-1)
-    if (!node.querySelector('img[src]:not([src=""])') && node.textContent.trim() !== lastFile.name) return false
-    album.push({node, content:node.outerHTML})
+    const source = imageSource(node)
+    if (editorImage ? !source :
+        !node.querySelector('img[src]:not([src=""])') && node.textContent.trim() !== lastFile.name) return false
+    album.push({node, content:node.outerHTML, source})
     return true
   }
   // A carousel can render multiple copies of the tabs. Only the element
@@ -45,7 +56,7 @@
     const info = window.__INITIAL_STATE__?.user?.userInfo
     const me = info?.value ?? info?._value ?? info
     const badge = one(shown('.user-info'))
-    return location.href === editorURL && !document.querySelector('.login-container,.captcha-container') &&
+    return onEditor() && !document.querySelector('.login-container,.captcha-container') &&
       (!me || (!me.guest && (me.userId || me.user_id) === expected.account &&
         (!me.user_id || me.user_id === expected.account))) &&
       !!badge && label(badge) === expected.badge.Name &&
@@ -90,10 +101,19 @@
     }
   }, true)
   function mediaReady() {
-    return selected() && !pending && uploaded.length === expected.count &&
-      one(all('input[type=file]')) === uploaded.at(-1) && one(uploaded.at(-1).files) === lastFile &&
-      sameAlbum() &&
-      !document.querySelector('.upload-error,.upload-failed,.uploading,[aria-busy=true]')
+    if (pending || uploaded.length !== expected.count ||
+        document.querySelector('.upload-error,.upload-failed,.uploading,[aria-busy=true]')) return false
+    const source = uploaded.at(-1)
+    const inputs = all('input[type=file]')
+    if (!source || one(source.files) !== lastFile) return false
+    if (selected() && one(inputs) === source) return sameAlbum()
+    // After the first image upload the creator UI can replace the whole
+    // uploader with the editor. Keep the authorized File and exact preview
+    // bound to this document and reject files on any replacement input.
+    return !expected.video && expected.count === 1 && owner() && !source.isConnected &&
+      !document.querySelector('.creator-tab,div.upload-content') &&
+      !!title() && !!editor() && !!scope() && !!one(buttons()) &&
+      inputs.every(input => !input.files.length) && sameAlbum(true)
   }
   function bodyMatches(el) {
     const body = el.innerText.replaceAll('\r\n', '\n')

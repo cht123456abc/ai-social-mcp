@@ -1,4 +1,4 @@
-# AI Social MCP · v3.0.0
+# AI Social MCP · v3.0.1
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 
@@ -12,7 +12,7 @@ A local stdio MCP server with five tools. The only bundled action is `post.publi
 
 ## Installation
 
-Install Chrome or Chromium and unpack the [v3.0.0 release](https://github.com/cht123456abc/ai-social-mcp/releases/tag/v3.0.0) for your system. Alternatively, build from source with Go 1.27.5+.
+Install Chrome or Chromium and unpack the [v3.0.1 release](https://github.com/cht123456abc/ai-social-mcp/releases/tag/v3.0.1) for your system. Alternatively, build from source with Go 1.27.5+.
 
 ```sh
 go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .

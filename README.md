@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.0.0
+# AI Social MCP · v3.0.1
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -14,7 +14,7 @@
 
 ## 安装
 
-安装 Chrome 或 Chromium，下载 [v3.0.0](https://github.com/cht123456abc/ai-social-mcp/releases/tag/v3.0.0) 对应系统的压缩包并解压。也可安装 Go 1.27.5+ 后在仓库根目录构建。
+安装 Chrome 或 Chromium，下载 [v3.0.1](https://github.com/cht123456abc/ai-social-mcp/releases/tag/v3.0.1) 对应系统的压缩包并解压。也可安装 Go 1.27.5+ 后在仓库根目录构建。
 
 ```sh
 go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
