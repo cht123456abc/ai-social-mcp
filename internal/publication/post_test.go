@@ -16,7 +16,7 @@ func TestSnapshotOrderAndCleanup(t *testing.T) {
 	}
 	in := Post{}
 	for _, name := range []string{"a", "b"} {
-		path := filepath.Join(root, "media", name, "same.jpg")
+		path := filepath.Join(t.TempDir(), "导出 文件", name, "same.jpg")
 		if os.MkdirAll(filepath.Dir(path), 0700) != nil || os.WriteFile(path, []byte(name), 0600) != nil {
 			t.Fatal("fixture")
 		}

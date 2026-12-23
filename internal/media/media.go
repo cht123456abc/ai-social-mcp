@@ -1,4 +1,4 @@
-// Package media validates project assets and hashes the bytes used for deduplication.
+// Package media validates local assets and hashes the bytes used for deduplication.
 package media
 
 import (
@@ -10,40 +10,20 @@ import (
 	"path/filepath"
 )
 
-func open(root, path string) (*os.File, error) {
-	base := filepath.Join(root, "media")
+// Hash reads a canonical absolute path and optionally snapshots the same bytes.
+func Hash(ctx context.Context, path string, copyTo io.Writer) (string, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return nil, os.ErrInvalid
+		return "", os.ErrInvalid
 	}
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil || real != path {
-		return nil, os.ErrInvalid
+		return "", os.ErrInvalid
 	}
-	rel, err := filepath.Rel(base, path)
-	if err != nil || !filepath.IsLocal(rel) {
-		return nil, os.ErrInvalid
+	before, err := os.Lstat(path)
+	if err != nil || !before.Mode().IsRegular() || before.Size() == 0 {
+		return "", os.ErrInvalid
 	}
-	dir, err := os.OpenRoot(base)
-	if err != nil {
-		return nil, err
-	}
-	defer dir.Close()
-	info, err := dir.Stat(rel)
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		return nil, os.ErrInvalid
-	}
-	return dir.Open(rel)
-}
-func Valid(root, path string) bool {
-	f, err := open(root, path)
-	if err != nil {
-		return false
-	}
-	f.Close()
-	return true
-}
-func Hash(ctx context.Context, root, path string, copyTo io.Writer) (string, error) {
-	f, err := open(root, path)
+	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
@@ -51,6 +31,9 @@ func Hash(ctx context.Context, root, path string, copyTo io.Writer) (string, err
 	info, err := f.Stat()
 	if err != nil {
 		return "", err
+	}
+	if !os.SameFile(before, info) || info.Size() == 0 {
+		return "", os.ErrInvalid
 	}
 	h := sha256.New()
 	var dst io.Writer = h

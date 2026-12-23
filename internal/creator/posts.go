@@ -117,7 +117,7 @@ func (d Site) review(ctx context.Context, v social.View, old social.Result, veri
 	if !reviewTimeMatches(old, at) {
 		return ""
 	}
-	hash, err := media.Hash(ctx, v.Root, in.Video, nil)
+	hash, err := media.Hash(ctx, in.Video, nil)
 	if err != nil {
 		return ""
 	}

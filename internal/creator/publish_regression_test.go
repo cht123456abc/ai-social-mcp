@@ -448,7 +448,7 @@ func TestWeChatChannelsTranscodingAndVerify(t *testing.T) {
 	mu.Unlock()
 
 	reviewBody := "复核第一段\n\n复核第二段 ✨\n\n#手写签名 #签名小程序"
-	reviewVideo := prepareTestMedia(t, root, "wx-review.mp4")
+	reviewVideo := prepareTestMedia(t, t.TempDir(), "外部 成片.mp4")
 	reviewTitle := "Sign4 复核测试"
 	pub2 := s.Run(ctx, social.RunArgs{
 		Scope: social.Scope{Action: "post.publish", Platform: "wechat_channels", Account: ins.Account, Confirm: true, Key: "wx-unknown-1"},

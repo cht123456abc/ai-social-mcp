@@ -13,7 +13,7 @@ import (
 type VideoPost struct {
 	Title      string `json:"title"`
 	Content    string `json:"content,omitempty"`
-	Video      string `json:"video"`
+	Video      string `json:"video" jsonschema:"MP4 绝对路径"`
 	Visibility string `json:"visibility"`
 }
 

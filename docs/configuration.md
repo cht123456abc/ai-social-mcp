@@ -4,7 +4,7 @@
 
 ## 账号和配置
 
-程序仅使用 `AI_SOCIAL_DATA_DIR` 下的 `v3/` 子目录。仓库 bin 下的程序默认使用 `.local/data/v3/`，独立程序默认使用 `~/.ai-social-mcp/v3/`。其中包含 `media/`、Chrome 配置和 `tasks.sqlite`。可用 `AI_SOCIAL_CHROME` 指定浏览器。不同数据目录不共享防重记录，禁止重发其他环境中未核实的任务。
+程序运行数据存放在 `AI_SOCIAL_DATA_DIR` 下的 `v3/` 子目录。仓库 bin 下的程序默认使用 `.local/data/v3/`，独立程序默认使用 `~/.ai-social-mcp/v3/`。其中包含 Chrome 配置和 `tasks.sqlite`。可用 `AI_SOCIAL_CHROME` 指定浏览器。不同数据目录不共享防重记录，禁止重发其他环境中未核实的任务。
 
 - 首次接入只调一次 `social_connect`。新站使用小写标识和规范 HTTPS 首页，例如 `{"platform":"community","url":"https://community.example/"}`，请替换示例域名。只有官方主机名，无路径、查询串、认证信息或自定义端口。登录后关闭本次打开的所有窗口，放弃时取消调用。成功后停止，不验证业务。
 - 副账号用 `platform:profile`，账号标识和配置名使用小写字母开头的字母、数字和下划线，各至多 32 个字符，副配置名不能为 `default`。同一平台的所有配置绑定同一官网。独立目录追加 `-profile名`，例如 `xiaohongshu-profile-work`。
@@ -14,7 +14,7 @@
 
 ## 发布和核实
 
-先取得用户对具体平台、账号、文案、素材和可见范围的明确授权。只有授权后才可构造如下 `social_run` 输入，替换所有占位值。同一意图使用同一键。仅使用数据目录 `media/` 下非空普通文件的规范绝对路径，不接受符号链接。
+先取得用户对具体平台、账号、文案、素材和可见范围的明确授权。只有授权后才可构造如下 `social_run` 输入，替换所有占位值。同一意图使用同一键。直接传入用户指定的非空普通文件的规范绝对路径，路径中不能含符号链接。无需配置素材目录，原有 `v3/media/` 下的文件仍可用。程序上传临时快照，结束后清理快照，保留原文件供后续复核。
 
 ```json
 {
@@ -26,7 +26,7 @@
   "args": {
     "title": "<已批准标题>",
     "content": "<已批准正文>",
-    "video": "/absolute/data/v3/media/video.mp4",
+    "video": "/absolute/path/to/video.mp4",
     "visibility": "仅自己可见"
   }
 }

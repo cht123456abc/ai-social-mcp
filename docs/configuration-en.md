@@ -2,7 +2,7 @@
 
 [中文](configuration.md) · [Setup](../README_EN.md)
 
-Use the `v3/` subdirectory under `AI_SOCIAL_DATA_DIR` for profiles, `media/` and `tasks.sqlite`. Defaults are `.local/data/v3/` for repository binaries under `bin/` and `~/.ai-social-mcp/v3/` for standalone builds. Never repeat unresolved tasks from other directories. Use `AI_SOCIAL_CHROME` to select Chrome and `AI_SOCIAL_TZ` for timestamps without offsets (default UTC+8).
+Use the `v3/` subdirectory under `AI_SOCIAL_DATA_DIR` for profiles and `tasks.sqlite`. Defaults are `.local/data/v3/` for repository binaries under `bin/` and `~/.ai-social-mcp/v3/` for standalone builds. Never repeat unresolved tasks from other directories. Use `AI_SOCIAL_CHROME` to select Chrome and `AI_SOCIAL_TZ` for timestamps without offsets (default UTC+8).
 
 Call `social_connect` once. New sites require a lowercase slug and a public HTTPS homepage without a path or query. Close all windows opened by the call after login. Cancel to abandon. Connection success ends the task. Verify identity when a subsequent task needs it.
 
@@ -12,7 +12,7 @@ Use `social_inspect` with `live=true` to check identity, or `session="qr"` for s
 
 ## Publication
 
-Only after explicit approval, pass `platform`, `action="post.publish"`, the precise `account`, a stable `key`, `confirm=true` and `args` to `social_run`. Query the platform schema with `social_inspect`. Use absolute canonical paths to regular, nonempty files under `media/`. Xiaohongshu accepts either `images` or `video` with optional topics and declarations. Specify `visibility` explicitly for both MP4 platforms. WeChat Channels requires `公开可见`. Douyin also accepts `仅自己可见`.
+Only after explicit approval, pass `platform`, `action="post.publish"`, the precise `account`, a stable `key`, `confirm=true` and `args` to `social_run`. Query the platform schema with `social_inspect`. Pass canonical absolute paths to approved, nonempty regular files. Paths must not contain symlinks. Existing files under `v3/media/` still work. The server removes temporary upload snapshots after use. Keep the original files available for review. Xiaohongshu accepts either `images` or `video` with optional topics and declarations. Specify `visibility` explicitly for both MP4 platforms. WeChat Channels requires `公开可见`. Douyin also accepts `仅自己可见`.
 
 Stop after `verified`. If the submission is uncertain, disconnected or contradictory, use `social_task` with the original `task_id`. For WeChat Channels and Douyin, optional `verify` takes the original title, content, video path, visibility and the actual displayed publication time in `published`. The editor success message must identify the same new work as the management list. Missing evidence keeps the task frozen. Never retry through a different channel, key or account.
 

@@ -17,8 +17,8 @@ type Post struct {
 	Account    string   `json:"-"`
 	Title      string   `json:"title"`
 	Content    string   `json:"content,omitempty"`
-	Video      string   `json:"video,omitempty" jsonschema:"与 images 二选一"`
-	Images     []string `json:"images,omitempty" jsonschema:"最多 18 张，与 video 二选一"`
+	Video      string   `json:"video,omitempty" jsonschema:"视频绝对路径，与 images 二选一"`
+	Images     []string `json:"images,omitempty" jsonschema:"图片绝对路径，最多 18 张，与 video 二选一"`
 	Tags       []string `json:"tags,omitempty"`
 	Visibility string   `json:"visibility,omitempty" jsonschema:"公开可见、仅自己可见或仅互关好友可见"`
 	Original   bool     `json:"is_original,omitempty"`
@@ -53,7 +53,7 @@ func (p Post) Intent() social.Intent {
 
 // Copy the stream being hashed. Separate folders preserve order and duplicate basenames.
 func Prepare(ctx context.Context, v social.View, in Post, execute func(context.Context, social.View, Post, social.Submit) social.Result) (social.Intent, social.Result) {
-	bad := social.Fail("invalid_asset", "preflight", "请核对数据目录 media 下的素材。")
+	bad := social.Fail("invalid_asset", "preflight", "请核对素材绝对路径，须为可读的非空普通文件，路径不能含符号链接。")
 	if v.Root == "" || (in.Video != "") == (len(in.Images) > 0) || len(in.Images) > 18 {
 		return social.Intent{}, bad
 	}
@@ -87,7 +87,7 @@ func Prepare(ctx context.Context, v social.View, in Post, execute func(context.C
 		if err != nil {
 			return social.Intent{}, bad
 		}
-		hash, err := media.Hash(ctx, v.Root, path, f)
+		hash, err := media.Hash(ctx, path, f)
 		if errors.Join(err, f.Close()) != nil {
 			return social.Intent{}, bad
 		}
