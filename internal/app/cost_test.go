@@ -274,7 +274,7 @@ func (c *costConnection) run(s *costSample, w costWorkload, fields map[string]an
 	}
 	old, err := c.call(s, "social_task", map[string]any{"task_id": res.ID})
 	if old.Submission != "unknown" || old.Next != "verify_first" || old.Code != "verify_first" || old.ID != res.ID {
-		return "", fmt.Errorf("expected frozen unknown task: %+v (%v)", old, err)
+		return "", fmt.Errorf("expected unknown task: %+v (%v)", old, err)
 	}
 	got, err := c.call(s, "social_task", map[string]any{"task_id": res.ID, "verify": map[string]any{
 		"title": fields["title"], "content": fields["content"], "video": fields["video"],

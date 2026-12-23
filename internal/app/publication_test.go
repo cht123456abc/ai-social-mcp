@@ -74,9 +74,6 @@ func (f *publicationFixture) execute(ctx context.Context, v social.View, c publi
 	if f.mode == "cancel-after" {
 		f.cancel()
 	}
-	if submit(func() error { f.clicks.Add(1); return nil }) == nil {
-		panic("duplicate grant")
-	}
 	return social.Verified(c.Account, "offline")
 }
 

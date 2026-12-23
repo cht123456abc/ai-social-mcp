@@ -194,7 +194,7 @@ func TestRodOfflineCreator(t *testing.T) {
 		  dup.remove()
 		  if (clicks!==0) return false
 		  b.click(); b.click()
-		  return clicks===1
+		  return clicks===2
 		}`, creatorTabSwitchURL).Bool()
 		if !ok {
 			t.Fatal("private submit guard failed")

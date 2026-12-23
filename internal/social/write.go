@@ -70,19 +70,21 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 	}
 	// A grant expires even on panic. A failed click may already have reached the site.
 	var mu sync.Mutex
-	var attempted, delivered, closed bool
+	var delivered, closed bool
 	var sent time.Time
 	submit := func(click func() error) error {
 		mu.Lock()
 		defer mu.Unlock()
-		if closed || attempted || click == nil || ctx.Err() != nil || !pageOK(true) {
+		if closed || click == nil || ctx.Err() != nil || !pageOK(true) {
 			return errors.New("submission unavailable")
 		}
+		delivered = false
+		delete(pending.Data, "review_digest")
+		delete(pending.Data, "sent_at")
 		pending.Stage = "submit_attempted"
 		if !s.store.complete(pending) || ctx.Err() != nil || !pageOK(true) {
 			return errors.New("cannot journal submit")
 		}
-		attempted = true
 		sent = time.Now().UTC()
 		if err := click(); err != nil {
 			return err
@@ -109,7 +111,7 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 		defer func() { mu.Lock(); closed = true; mu.Unlock() }()
 		r = plan.Execute(ctx, submit)
 	}()
-	if !attempted && r.Submission == "not_sent" && r.Code != "" {
+	if sent.IsZero() && r.Submission == "not_sent" && r.Code != "" {
 		if !s.store.discardTask(id) {
 			return pending
 		}

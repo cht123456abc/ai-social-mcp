@@ -139,7 +139,7 @@ func armPublish(page *rod.Page) (*proto.RuntimeRemoteObject, error) {
 }
 
 func clickPublish(page *rod.Page, fn *proto.RuntimeRemoteObject) error {
-	// Binding This prevents Rod from retrying this call on a new document.
+	// Invoke the function in the document where the form was checked.
 	v, err := page.Evaluate(rod.Eval(`function(){return this()}`).This(fn).ByUser())
 	if err != nil || !v.Value.Bool() {
 		return errors.New("publish click not confirmed")

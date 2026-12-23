@@ -94,6 +94,10 @@ func TestReceiptCheckpoint(t *testing.T) {
 		if err := submit(func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
+		Observe(ctx, "prior")
+		if err := submit(func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
 		Observe(ctx, "original")
 		Observe(ctx, "replacement")
 		panic("lost response")

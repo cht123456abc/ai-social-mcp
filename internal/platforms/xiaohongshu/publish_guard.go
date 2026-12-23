@@ -16,15 +16,13 @@ const privateGuard = `(() => {
  const onEditor = () => location.href === "` + creatorPublishURL + `" || location.href === "` + creatorTabSwitchURL + `"
  if (window !== top || !onEditor()) return
  const visible = e => e.getClientRects().length && getComputedStyle(e).visibility === "visible"
- let attempted = false
  function guard(ev) {
    const publish = ev.composedPath().some(el=>el.matches?.("xhs-publish-btn,.publish-page-publish-btn"))
    if (!publish && ev.type !== "submit") return
    let allow = false
    try {
      const controls = [...document.querySelectorAll("div.permission-card-wrapper div.d-select-content")].filter(visible)
-     allow = onEditor() && !attempted && controls.length === 1 && controls[0].innerText.trim() === "仅自己可见"
-     if (allow && (ev.type === "click" || ev.type === "submit")) attempted = true
+     allow = onEditor() && controls.length === 1 && controls[0].innerText.trim() === "仅自己可见"
    } finally {
      if (!allow) {
        ev.preventDefault()

@@ -44,9 +44,6 @@ func TestConnectedWrite(t *testing.T) {
 			if err := submit(click); err != nil {
 				return social.Uncertain("")
 			}
-			if submit(click) == nil {
-				t.Fatal("grant reused")
-			}
 			if i.Target == "lost" {
 				panic("lost response")
 			}

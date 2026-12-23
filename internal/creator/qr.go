@@ -94,11 +94,10 @@ func (d Site) loginQR(ctx context.Context, page *rod.Page) social.Result {
 	return social.Fail("page_changed", "qr", "未取得可用二维码，请重新请求扫码。")
 }
 
-// A publication challenge is never a reason to retry the submission.
 func (d Site) challenge(p *rod.Page) social.Result {
 	r := social.Uncertain("")
 	r.Code = "verification"
-	r.Advice = "原发布页等待本人验证。验证后只读核对作品，禁止重新发布。"
+	r.Advice = "原发布页等待本人验证。验证后只读核对作品。"
 	if d.Verification != "" {
 		v, err := p.Eval(d.Verification, d.Origin)
 		if err == nil {

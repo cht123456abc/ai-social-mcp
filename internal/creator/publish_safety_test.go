@@ -146,7 +146,7 @@ func TestDouyinPublishGuards(t *testing.T) {
 				wantCaptures = 0
 			}
 			if r.Submission != "unknown" || r.ID == "" || captures.Load() != wantCaptures {
-				t.Fatalf("expected one captured attempt with frozen outcome, got %+v, captures=%d", r, captures.Load())
+				t.Fatalf("expected captured click with unknown outcome, got %+v, captures=%d", r, captures.Load())
 			}
 		})
 	}

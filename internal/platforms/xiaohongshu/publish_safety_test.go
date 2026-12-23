@@ -132,8 +132,10 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
     }
    }`, variant)
 			if variant == "album_ok" || variant == "component" || variant == "closed" || variant == "light" {
-				if clickPublish(p, fn) != nil || p.MustEval(`()=>window.clicks`).Int() != 1 {
-					t.Fatal("expected exactly one album submission")
+				for want := 1; want <= 2; want++ {
+					if err := clickPublish(p, fn); err != nil || p.MustEval(`()=>window.clicks`).Int() != want {
+						t.Fatalf("click %d: %v", want, err)
+					}
 				}
 				return
 			}

@@ -2,7 +2,7 @@
 
 [中文](configuration.md) · [Setup](../README_EN.md)
 
-Use the `v3/` subdirectory under `AI_SOCIAL_DATA_DIR` for profiles and `tasks.sqlite`. Defaults are `.local/data/v3/` for repository binaries under `bin/` and `~/.ai-social-mcp/v3/` for standalone builds. Never repeat unresolved tasks from other directories. Use `AI_SOCIAL_CHROME` to select Chrome and `AI_SOCIAL_TZ` for timestamps without offsets (default UTC+8).
+Use the `v3/` subdirectory under `AI_SOCIAL_DATA_DIR` for profiles and `tasks.sqlite`. Defaults are `.local/data/v3/` for repository binaries under `bin/` and `~/.ai-social-mcp/v3/` for standalone builds. Use `AI_SOCIAL_CHROME` to select Chrome and `AI_SOCIAL_TZ` for timestamps without offsets (default UTC+8).
 
 Call `social_connect` once. New sites require a lowercase slug and a public HTTPS homepage without a path or query. Close all windows opened by the call after login. Cancel to abandon. Connection success ends the task. Verify identity when a subsequent task needs it.
 

@@ -29,9 +29,8 @@
     }, true)
   }
 
-  let attempt, used = false
-  // Block implicit Enter submission, configuration side effects and re-entry
-  // before the site's own handlers run. Permit one event on the bound button.
+  let attempt
+  // Match the click to its bound button and check the form at delivery.
   window.addEventListener('submit', block, true)
   window.addEventListener('click', e => {
     if (e.target !== attempt?.target && !e.composedPath().some(node =>
@@ -57,8 +56,7 @@
       return !!uploaded && uploaded.original() && (!uploaded.input.isConnected || uploaded.input.files[0] === uploaded.file)
     },
     commit(target, current) {
-      if (used || target.ownerDocument !== document || !current()) return false
-      used = true
+      if (target.ownerDocument !== document || !current()) return false
       attempt = {target, current}
       let delivered = false
       const confirm = e => {

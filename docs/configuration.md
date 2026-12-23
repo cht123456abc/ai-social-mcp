@@ -35,7 +35,7 @@
 
 按 `submission` 判断结果。`verified` 结束，`not_sent` 查清失败原因后再决定，`unknown`、断线或证据冲突先核实。用 `social_task` 传 `task_id` 查状态。若断线未收到任务号，到原账号的作品管理页核实。省略 `verify` 只查 SQLite，不打开浏览器。
 
-抖音和视频号可另传 `verify` 对象，字段为原 `title`、`content`、`video`、`visibility` 和作品实际显示的 `published` 时间。复核会核对本人、素材摘要、时间、编辑器成功信息的作品 ID 摘要和新作品。缺少提交关联证据、自动跳回列表、站点未展示 ID、范围或完整文案时保持未知。查不到任务也不得自动重发。
+抖音和视频号可另传 `verify` 对象，字段为原 `title`、`content`、`video`、`visibility` 和作品实际显示的 `published` 时间。复核会核对本人、素材摘要、时间、编辑器成功信息的作品 ID 摘要和新作品。缺少提交关联证据、自动跳回列表、站点未展示 ID、范围或完整文案时保持未知。
 
 ### 小红书复核
 
@@ -47,4 +47,4 @@
 
 `stage` 表示最后记录的进度。准备完成、已尝试提交、点击已确认和已取得编辑器证据分别是 `prepared`、`submit_attempted`、`click_confirmed`、`accepted`。只有 `submission=verified` 表示已核实。审核中（`processing`）可稍后只读复核。缺少回执（`receipt_missing`）、证据冲突、管理页不可用、平台拒绝或未能核对可见范围时保留原任务。旧版缺少关联摘要的任务不能按标题补认成功。
 
-`social_inspect` 返回的 `read_pages` 包含笔记管理页 `https://creator.xiaohongshu.com/new/note-manager`。只读查看时用同一 `platform` 的 `social_browser` 打开原网址，必要时等待加载，完成后关闭。不要切换到日常 Chrome 或根据列表缺失补发。
+`social_inspect` 返回的 `read_pages` 包含笔记管理页 `https://creator.xiaohongshu.com/new/note-manager`。只读查看时用同一 `platform` 的 `social_browser` 打开原网址，必要时等待加载，完成后关闭。

@@ -35,7 +35,7 @@
   const editor = () => one(shown('div[role=textbox][contenteditable=true],div.tiptap[contenteditable=true],div.ql-editor'))
   const scope = () => one(shown('div.permission-card-wrapper div.d-select-content'))
 
-  let expected, pending, lastFile, armed, firing, delivered
+  let expected, pending, lastFile, firing, delivered
   const uploaded = []
   const album = []
   const previewImage = row => one(all('img', row))
@@ -174,21 +174,25 @@
       }
     }, true)
   }
-  function commit() {
-    const target = armed
-    armed = null
-    if (!target || !matches(target)) return false
+  function commit(target) {
+    if (!matches(target)) return false
     firing = target
     // Capture changes made by document-level listeners before target handlers.
     let passed = false
-    target.addEventListener('click', event => {
+    const confirm = event => {
       try {
         passed = event === delivered && matches(target)
       } finally {
         if (!passed) stop(event)
       }
-    }, { capture:true, once:true })
-    try { HTMLElement.prototype.click.call(target) } finally { firing = null }
+    }
+    target.addEventListener('click', confirm, true)
+    try {
+      HTMLElement.prototype.click.call(target)
+    } finally {
+      target.removeEventListener('click', confirm, true)
+      firing = delivered = null
+    }
     return passed
   }
   Object.defineProperty(window, '__socialPublish', {value: (stage, data) => {
@@ -212,9 +216,7 @@
       case 'arm': {
         componentRoot = data
         const target = one(buttons())
-        if (!target || delivered || !matches(target)) return null
-        armed = target
-        return commit
+        return target && matches(target) ? () => commit(target) : null
       }
     }
   }})
