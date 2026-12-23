@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -34,7 +35,7 @@ func isPrivateOrLocalHost(host string) bool {
 	return false
 }
 
-func validateSmartURL(domain string, raw string, allowLoopbackForTest bool) error {
+func validateSmartURL(domain string, raw string, allowLoopbackForTest bool, pages ...string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return errors.New("empty URL")
@@ -60,7 +61,7 @@ func validateSmartURL(domain string, raw string, allowLoopbackForTest bool) erro
 	if isPrivateOrLocalHost(host) {
 		return fmt.Errorf("host %q is blocked (loopback/private/local addresses are not allowed)", host)
 	}
-	if scheme != "https" || u.Port() != "" || domain != host || !strings.EqualFold(host, u.Host) {
+	if scheme != "https" || u.Port() != "" || (domain != host && !slices.Contains(pages, raw)) || !strings.EqualFold(host, u.Host) {
 		return errors.New("outside registered HTTPS origins")
 	}
 	return nil

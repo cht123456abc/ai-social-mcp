@@ -735,39 +735,49 @@ func visibleElements(elems rod.Elements, err error) (rod.Elements, error) {
 	return out, nil
 }
 
-// A route change alone is not a receipt. Require an explicit success result
-// for this creator and a note ID that must also be new on the verified profile.
+// Poll from Go so a full document navigation cannot lose the observer.
+// Neither an ID in the URL alone nor an unlinked success toast is a receipt.
 func publishReceipt(page *rod.Page, account string, badge creatorBadge) string {
 	p := page.Timeout(15 * time.Second)
 	defer p.CancelTimeout()
-	v, err := p.Eval(`async (account,badge) => {
-		const visible = el => el.checkVisibility({visibilityProperty:true,opacityProperty:true})
-		for (let i=0; i<70; i++) {
-			if (location.origin !== "https://creator.xiaohongshu.com" || location !== top.location) return ""
-			if (location.pathname === "/publish/success") {
-				const u = window.__INITIAL_STATE__?.user?.userInfo
-				const me = u?.value ?? u?._value ?? u
-				const id = new URL(location.href).searchParams.get("noteId")
-				const results = [...document.querySelectorAll(".publish-success")].filter(visible)
-                const badges = [...document.querySelectorAll(".user-info")].filter(visible)
-                const marker = badges[0]
-				if (!/^[A-Za-z0-9_-]{1,128}$/.test(id || "") ||
-					location.href !== "https://creator.xiaohongshu.com/publish/success?noteId="+id ||
-					(me && (me.guest || (me.userId || me.user_id)!==account || (me.user_id && me.user_id!==account))) ||
-                    badges.length!==1 || marker.innerText.trim()!==badge.Name || marker.querySelectorAll('img.user_avatar,.user_avatar img').length!==1 || marker.querySelector('img.user_avatar,.user_avatar img')?.currentSrc!==badge.Avatar ||
-					document.querySelector(".login-container,.captcha-container") || results.length!==1 ||
-					results[0].innerText.trim()!=="发布成功") return ""
-				return id
+	for p.GetContext().Err() == nil {
+		v, err := p.Eval(`(account,badge,editor,tab)=>{
+   const url=new URL(location.href)
+   if(window!==top||url.origin!=="https://creator.xiaohongshu.com"||url.username||url.password||
+      document.querySelector(".login-container,.captcha-container"))return "stop"
+   const success=url.pathname==="/publish/success"
+   if(!success&&location.href!==editor&&location.href!==tab)return "stop"
+   const shown=el=>el.getClientRects().length&&el.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+     !el.closest('[contenteditable],[aria-hidden=true],[inert]')
+   const results=[...document.querySelectorAll(".publish-success")].filter(shown)
+   const badges=[...document.querySelectorAll(".user-info")].filter(shown)
+   const u=window.__INITIAL_STATE__?.user?.userInfo,me=u?.value??u?._value??u
+   if(results.length>1||badges.length>1||(me&&(me.guest||(me.userId||me.user_id)!==account||(me.user_id&&me.user_id!==account))))return "stop"
+   if(!results.length||!badges.length)return ""
+   const node=results[0], marker=badges[0]
+   const imgs=marker.querySelectorAll("img.user_avatar,.user_avatar img")
+   if(!marker.innerText.trim()||!imgs[0]?.currentSrc||!node.innerText.trim())return ""
+   if(marker.innerText.trim()!==badge.Name||imgs.length!==1||imgs[0].currentSrc!==badge.Avatar||
+     !/^发布成功[!！。]?$/.test(node.innerText.trim()))return "stop"
+   const params=url.searchParams
+   if(url.hash||params.getAll("noteId").length>1||
+      [...params.keys()].some(k=>!["noteId","source","from"].includes(k)))return "stop"
+   const ids=new Set([params.get("noteId"),node.dataset.noteId].filter(Boolean))
+   const id=[...ids][0]
+   return ids.size===1&&/^[A-Za-z0-9_-]{1,128}$/.test(id)?"id:"+id:"stop"
+  }`, account, badge, creatorPublishURL, creatorTabSwitchURL)
+		if err == nil && v.Value.Str() != "" {
+			id, ok := strings.CutPrefix(v.Value.Str(), "id:")
+			if !ok {
+				return ""
 			}
-			if (location.href !== "`+creatorPublishURL+`" && location.href !== "`+creatorTabSwitchURL+`") return ""
-			await new Promise(resolve => setTimeout(resolve,200))
+			return id
 		}
-		return ""
-	}`, account, badge)
-	if err != nil {
-		return ""
+		if browser.Sleep(p.GetContext(), 200*time.Millisecond) != nil {
+			break
+		}
 	}
-	return v.Value.Str()
+	return ""
 }
 
 var opacityZeroRE = regexp.MustCompile(`opacity:\s*0(\s|;|$)`)

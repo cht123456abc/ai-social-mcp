@@ -1,4 +1,4 @@
-# AI Social MCP · v3.0.1
+# AI Social MCP · v3.1.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 
@@ -12,7 +12,7 @@ A local stdio MCP server with five tools. The only bundled action is `post.publi
 
 ## Installation
 
-Install Chrome or Chromium and unpack the [v3.0.1 release](https://github.com/cht123456abc/ai-social-mcp/releases/tag/v3.0.1) for your system. Alternatively, build from source with Go 1.27.5+.
+Install Chrome or Chromium and unpack a [release](https://github.com/cht123456abc/ai-social-mcp/releases) for your system. Alternatively, build from source with Go 1.27.5+.
 
 ```sh
 go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
@@ -33,8 +33,8 @@ Configure a client that supports structured results. Use absolute paths for the 
 
 - Call `social_connect` once with `platform` and the official HTTPS homepage in `url`. Registered or bundled origins can omit the URL. Ask the user to sign in and close all windows opened by this call, or cancel to abandon it. Stop on connection success.
 - Use `social_inspect` for discovery. Supply a platform to list actions, then an action to get its input schema. For example, `{"platform":"douyin","action":"post.publish"}` is static. Use `live=true` for account verification when needed.
-- Use `social_browser` for uncovered read-only work on the registered host. Never use it for writes. Report only completed tasks. Ask before implementing a frequent capability.
+- Use `social_browser` for uncovered read-only work on the registered host and exact `read_pages` declared by the platform. Stay in the original profile. Never use it for writes. Report only completed tasks. Ask before implementing a frequent capability.
 - Call `social_run` directly when inputs are known. Require the exact account, a stable key, an enabled profile and explicit approval for this publication, its media, text and visibility.
-- Query `social_task` by task ID after an uncertain outcome. A verified receipt ends the task. Never resubmit after a disconnect or ambiguous result.
+- Query `social_task` by task ID or the original `platform`, `account`, `action` and `key` after a disconnect. Add `verify: {}` to recheck a linked Xiaohongshu receipt in the original profile. A verified receipt ends the task. Never resubmit after a disconnect or ambiguous result.
 
 Each profile must connect first. Data lives under `AI_SOCIAL_DATA_DIR/v3/`. Use `v3/media/` for assets and list exact authorized profiles in `AI_SOCIAL_CONNECTED_WRITES`. Never repeat unresolved work from another system.

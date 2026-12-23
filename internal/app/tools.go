@@ -103,7 +103,7 @@ func server(s *social.Service) *mcp.Server {
 		}
 		return s.Discover(v.Platform, v.Action)
 	})
-	register(srv, "social_task", "按任务号查询，未知禁重发。支持复核时可传 verify。", s.CheckTask)
+	register(srv, "social_task", "传 task_id 或原 platform、account、action、key。可加 verify 只读复核，未知禁重发。", s.CheckTask)
 	register(srv, "social_connect", "接入一次，登录后关闭本次全部窗口。重登先 release，再传 relogin=true。", func(ctx context.Context, v social.ConnectArgs) social.Result {
 		home, ok := browser.ConnectHome(v.URL)
 		if !ok || !validSlot(v.Platform) {

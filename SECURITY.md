@@ -4,7 +4,7 @@ Use a separate Chrome profile per account and a private data directory. Keep log
 
 Publishing requires a profile opt-in, the verified account, explicit approval for this action and a stable key. Only regular, nonempty files inside the data directory's media folder may be submitted. A platform may receive media while preparing an authorized post. Never retry an uncertain submission. Keep the same v3 ledger across restarts. Each independent data directory has its own duplicate protection.
 
-Exploration exposes read-only controls for the registered HTTPS host. The exploration tab blocks non-GET/HEAD requests intercepted by Chrome. Even a page load can have server-side effects. Avoid sensitive routes, including links that trigger changes or mark items as read. Browser automation cannot establish ownership of a site. Confirm official domains before connecting.
+Exploration exposes read-only controls for the registered HTTPS host and specific additional HTTPS pages explicitly declared by a compiled platform. A submit origin alone never grants exploration access. The exploration tab blocks non-GET/HEAD requests intercepted by Chrome. Even a page load can have server-side effects. Avoid sensitive routes, including links that trigger changes or mark items as read. Browser automation cannot establish ownership of a site. Confirm official domains before connecting.
 
 Compiled platform packages run as trusted local code. Review login binding, editor controls and receipt evidence before installing one. External CDP access is disabled by default. A local debugging endpoint can control the entire logged-in browser. Restrict access to trusted operators, release it after use, and never use it to bypass submission protection.
 

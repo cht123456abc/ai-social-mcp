@@ -10,8 +10,12 @@ import (
 const Inspect = "inspect"
 
 type Task struct {
-	ID     string         `json:"task_id"`
-	Verify map[string]any `json:"verify,omitempty"`
+	ID       string         `json:"task_id,omitempty"`
+	Platform string         `json:"platform,omitempty"`
+	Account  string         `json:"account,omitempty"`
+	Action   string         `json:"action,omitempty"`
+	Key      string         `json:"key,omitempty"`
+	Verify   map[string]any `json:"verify,omitempty"`
 }
 type Result struct {
 	Data           map[string]any `json:"data,omitempty"`
@@ -42,7 +46,10 @@ func Uncertain(id string) Result {
 }
 func Success() Result { return Result{State: "ok", Submission: "not_sent"} }
 func Digest(v any) string {
-	b, _ := json.Marshal(v)
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }

@@ -49,19 +49,32 @@ func Write[T any](action, summary string, validate func(T) error, prepare func(c
 	return c
 }
 
+type receiptKey struct{}
+
+// Observe records only a digest of the editor evidence before navigating away.
+// The observer belongs to one active, successfully clicked intent.
+func Observe(ctx context.Context, evidence any) {
+	if record, ok := ctx.Value(receiptKey{}).(func(string)); ok {
+		if hash := Digest(evidence); evidence != nil && hash != "" {
+			record(hash)
+		}
+	}
+}
+
 func (s *Service) executeIntent(ctx context.Context, source string, scope Scope, plan Intent, pageOK func(bool) bool) (out Result) {
 	name := s.platform(scope.Platform).Name
 	id := IntentID(name, scope.Account, scope.Action, plan)
 	if id == "" {
 		return Fail("invalid_input", "preflight", "缺少已核实的目标或规范化参数。")
 	}
-	key := Digest([]string{name, scope.Account, scope.Action, scope.Key})
+	key := taskKey(name, scope.Account, scope.Action, scope.Key)
 	if ctx.Err() != nil {
 		return Fail("cancelled", "preflight", "意图登记前已取消。")
 	}
 	pending := guidance(Uncertain(id))
 	pending.Platform, pending.Source, pending.Action, pending.AdapterVersion = scope.Platform, source, scope.Action, Version
 	pending.Account = scope.Account
+	pending.Stage = "prepared"
 	if s.platform(scope.Platform).Review != nil {
 		pending.Data = map[string]any{"started_at": time.Now().UTC().Format(time.RFC3339)}
 	}
@@ -83,13 +96,31 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 		if closed || attempted || click == nil || ctx.Err() != nil || !pageOK(true) {
 			return errors.New("submission unavailable")
 		}
+		pending.Stage = "submit_attempted"
+		if !s.store.complete(pending) || ctx.Err() != nil || !pageOK(true) {
+			return errors.New("cannot journal submit")
+		}
 		attempted = true
 		sent = time.Now().UTC()
 		if err := click(); err != nil {
 			return err
 		}
 		delivered = true
+		pending.Stage = "click_confirmed"
+		_ = s.store.complete(pending)
 		return nil
+	}
+	if pending.Data != nil {
+		ctx = context.WithValue(ctx, receiptKey{}, func(hash string) {
+			mu.Lock()
+			defer mu.Unlock()
+			if closed || !delivered || pending.Data["review_digest"] != nil {
+				return
+			}
+			pending.Stage = "accepted"
+			pending.Data["review_digest"], pending.Data["sent_at"] = hash, sent.Format(time.RFC3339)
+			_ = s.store.complete(pending)
+		})
 	}
 	var r Result
 	func() {
@@ -103,9 +134,8 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 		r.ID = ""
 		return r
 	}
-	// Only a successful click can leave a private proof for later review.
-	if hash, ok := r.Data["review_digest"].(string); ok && len(hash) == 64 && delivered && pending.Data != nil && r.Submission == "unknown" {
-		pending.Data["review_digest"], pending.Data["sent_at"] = hash, sent.Format(time.RFC3339)
+	if delivered && r.Submission == "unknown" && r.Stage != "receipt" && ValidName(r.Stage) {
+		pending.Stage = r.Stage
 		_ = s.store.complete(pending)
 	}
 	if r.Code == "verification" {

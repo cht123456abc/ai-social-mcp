@@ -33,7 +33,7 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 		return social.DataResult("", map[string]any{"closed": closed})
 
 	case "open":
-		if err := validateSmartURL(d.Host, c.URL, d.AllowLoopbackSmartURL); err != nil {
+		if err := validateSmartURL(d.Host, c.URL, d.AllowLoopbackSmartURL, d.ReadPages...); err != nil {
 			return social.Fail("invalid_input", "validate", "目标网址超出允许范围："+err.Error())
 		}
 		if err := d.ensureSmartPage(); err != nil {
@@ -50,7 +50,7 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 			d.closeSmartPage()
 			return social.PageError()
 		} else {
-			if err := validateSmartURL(d.Host, landed, d.AllowLoopbackSmartURL); err != nil {
+			if err := validateSmartURL(d.Host, landed, d.AllowLoopbackSmartURL, d.ReadPages...); err != nil {
 				_ = d.closeSmartPage()
 				return social.Fail("permission", "browser", "页面跳转至允许范围之外，已自动关闭临时标签页："+err.Error())
 			}
@@ -173,10 +173,10 @@ func (d *Session) ensureSmartPage() error {
 		_ = p.Close()
 		return err
 	}
-	host, local := d.Host, d.AllowLoopbackSmartURL
+	host, local, pages := d.Host, d.AllowLoopbackSmartURL, d.ReadPages
 	go p.EachEvent(func(e *proto.FetchRequestPaused) {
 		req := e.Request
-		if (req.Method != "GET" && req.Method != "HEAD") || e.ResourceType == proto.NetworkResourceTypeDocument && validateSmartURL(host, req.URL, local) != nil {
+		if (req.Method != "GET" && req.Method != "HEAD") || e.ResourceType == proto.NetworkResourceTypeDocument && validateSmartURL(host, req.URL, local, pages...) != nil {
 			_ = (proto.FetchFailRequest{RequestID: e.RequestID, ErrorReason: proto.NetworkErrorReasonBlockedByClient}).Call(p)
 			return
 		}
@@ -195,7 +195,7 @@ func (d *Session) requireSmartPage(ctx context.Context) (*rod.Page, social.Resul
 		return nil, social.Fail("browser_unavailable", "browser", "智能层标签页已关闭，请重新调用 social_browser(action=open, url=...)。")
 	}
 	p := d.SmartPage.Context(ctx)
-	if landed, err := MainFrameURL(p); err != nil || validateSmartURL(d.Host, landed, d.AllowLoopbackSmartURL) != nil {
+	if landed, err := MainFrameURL(p); err != nil || validateSmartURL(d.Host, landed, d.AllowLoopbackSmartURL, d.ReadPages...) != nil {
 		d.closeSmartPage()
 		return nil, social.Fail("permission", "browser", "页面已离开允许来源。")
 	}

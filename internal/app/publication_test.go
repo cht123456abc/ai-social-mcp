@@ -366,3 +366,37 @@ func TestAccountAcrossSlots(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskKeyRecovery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.sqlite")
+	f := &publicationFixture{mode: "unknown"}
+	s := publicationService(t, path, "demo:work", f)
+	in := social.RunArgs{Scope: social.Scope{Platform: "demo:work", Account: fixtureAccount, Action: "post.publish", Key: "lost", Confirm: true}, Args: map[string]any{"title": "demo", "video": f.video}}
+	old := s.Run(t.Context(), in)
+	s.Close()
+	s = publicationService(t, path, "demo:work", f)
+	defer s.Close()
+	cs := publicationClient(t, s)
+	for _, bad := range []string{"", "account", "action", "platform", "key", "task_id", "missing", "alias"} {
+		args := map[string]any{"platform": "demo:work", "account": fixtureAccount, "action": "post.publish", "key": "lost"}
+		if bad == "alias" {
+			args["platform"] = "demo:other"
+		} else if bad == "missing" {
+			delete(args, "key")
+		} else if bad != "" {
+			args[bad] = "different"
+		}
+		got, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "social_task", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(got.StructuredContent)
+		var r social.Result
+		if err := json.Unmarshal(raw, &r); err != nil {
+			t.Fatal(err)
+		}
+		if bad == "" && (r.ID == "" || r.ID != old.ID || r.Stage != "click_confirmed" || r.Submission != "unknown") || bad != "" && r.ID != "" || f.clicks.Load() != 1 {
+			t.Errorf("%q: %s", bad, raw)
+		}
+	}
+}

@@ -23,6 +23,7 @@ type Platform struct {
 	Name, Home   string
 	Identify     func(context.Context, *rod.Page) Result
 	Capabilities []Capability
+	ReadPages    []string // Exact additional HTTPS pages for read-only exploration.
 }
 
 type Access string
@@ -130,6 +131,13 @@ func (s *Service) Install(platforms []Platform) error {
 			}
 			seen[c.action] = true
 		}
+		for _, raw := range p.ReadPages {
+			u, err := url.Parse(raw)
+			if err != nil || !originURL("https://"+u.Host+"/") || u.Path == "" || raw != "https://"+u.Host+u.Path || strings.ContainsAny(raw, "?#") {
+				return fmt.Errorf("invalid read page for %s", p.Name)
+			}
+		}
+		p.ReadPages = slices.Clone(p.ReadPages)
 		p.Capabilities = slices.Clone(p.Capabilities)
 		registry[p.Name] = p
 	}
@@ -173,6 +181,9 @@ func (s *Service) Discover(slot, action string) Result {
 		}
 		if home != "" {
 			r.Data = map[string]any{"home": home}
+			if len(p.ReadPages) > 0 {
+				r.Data["read_pages"] = slices.Clone(p.ReadPages)
+			}
 		}
 		if _, ok := s.sessions.Load(slot); p.Name == "" && home == "" && !ok {
 			return Unsupported()

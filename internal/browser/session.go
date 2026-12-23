@@ -29,6 +29,7 @@ type CDPInfo struct {
 type Session struct {
 	Root, Profile, Chrome string
 	Host, sourceName      string
+	ReadPages             []string
 	AllowWrites           bool
 	Browser               *rod.Browser
 	Page                  *rod.Page

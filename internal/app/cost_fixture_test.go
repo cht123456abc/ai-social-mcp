@@ -44,7 +44,7 @@ func (f *costPublicationFixture) prepare(ctx context.Context, v social.View, in 
 		wrongAsset || len(in.Tags) != 0 || in.Original || in.AI {
 		return social.Intent{}, social.Fail("fixture_scope", "preflight", "Unexpected offline publication intent.")
 	}
-	return publication.Prepare(ctx, v, in, func(_ context.Context, v social.View, snapshot publication.Post, submit social.Submit) social.Result {
+	return publication.Prepare(ctx, v, in, func(ctx context.Context, v social.View, snapshot publication.Post, submit social.Submit) social.Result {
 		if (in.Video != "" && snapshot.Video == in.Video) || (len(in.Images) != 0 && slices.Equal(in.Images, snapshot.Images)) {
 			return social.Fail("fixture_snapshot", "preflight", "Expected a separate asset snapshot.")
 		}
@@ -64,7 +64,7 @@ func (f *costPublicationFixture) prepare(ctx context.Context, v social.View, in 
 		}
 		if f.workload.review {
 			r := social.Uncertain("")
-			r.Data = map[string]any{"review_digest": social.Digest(costReceipt)}
+			social.Observe(ctx, costReceipt)
 			return r
 		}
 		return social.Verified(v.Account, costReceipt)

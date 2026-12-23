@@ -2,6 +2,7 @@ package xiaohongshu
 
 import (
 	"testing"
+	"time"
 
 	"github.com/go-rod/rod"
 )
@@ -53,7 +54,7 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
 		}
 	})
 	for _, variant := range []string{"scope", "owner", "badge", "target", "route", "title", "body", "duplicate", "capture",
-		"album_ok", "album_before_arm", "album_reorder", "album_replace", "album_capture"} {
+		"album_ok", "component", "album_before_arm", "album_reorder", "album_replace", "album_capture"} {
 		t.Run(variant, func(t *testing.T) {
 			open()
 			if !p.MustEval(start).Bool() {
@@ -88,6 +89,9 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
 				}
 				return
 			}
+			if variant == "component" {
+				p.MustEval(`()=>{const b=document.querySelector('button'),host=document.createElement('xhs-publish-btn');host.style.display="inline-block";b.replaceWith(host);host.attachShadow({mode:'open'}).appendChild(b)}`)
+			}
 			fn, err := armPublish(p)
 			if err != nil {
 				t.Fatal(err)
@@ -111,7 +115,7 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
      case 'album_capture':document.addEventListener('click',()=>first.textContent='other.png',true);break
     }
    }`, variant)
-			if variant == "album_ok" {
+			if variant == "album_ok" || variant == "component" {
 				if clickPublish(p, fn) != nil || p.MustEval(`()=>window.clicks`).Int() != 1 {
 					t.Fatal("expected exactly one album submission")
 				}
@@ -122,10 +126,24 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
 			}
 		})
 	}
+	t.Run("delayed_success", func(t *testing.T) {
+		open()
+		badge := creatorBadge{Name: "测试", Avatar: p.MustEval(`()=>document.querySelector(".user_avatar").currentSrc`).Str()}
+		p.MustEval(`()=>{history.replaceState(null,'','/publish/success?source=official&noteId=new');setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div class="publish-success">发布成功！</div>'),200)}`)
+		if publishReceipt(p, fixtureAccount, badge) != "new" {
+			t.Fatal("missed delayed success")
+		}
+		p.MustEval(`()=>document.querySelector(".publish-success").dataset.noteId="wrong"`)
+		if publishReceipt(p, fixtureAccount, badge) != "" {
+			t.Error("conflicting evidence")
+		}
+	})
 	t.Run("redirect_without_receipt", func(t *testing.T) {
 		open()
 		p.MustEval(`()=>history.replaceState(null,'','/publish/success?noteId=old')`)
-		if publishReceipt(p, fixtureAccount, creatorBadge{Name: "测试", Avatar: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="}) != "" {
+		short := p.Timeout(500 * time.Millisecond)
+		defer short.CancelTimeout()
+		if publishReceipt(short, fixtureAccount, creatorBadge{Name: "测试", Avatar: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="}) != "" {
 			t.Fatal("route alone confirmed publication")
 		}
 	})

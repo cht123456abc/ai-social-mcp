@@ -428,7 +428,8 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 				return pending
 			}
 		}
-		pending.Data = map[string]any{"review_digest": social.Digest(expected)}
+		social.Observe(ctx, expected)
+		pending.Stage = "management_unconfirmed"
 		deadline := time.Now().Add(d.receiptWindow())
 		for {
 			after, res := d.list(ctx, v)
@@ -441,7 +442,11 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 			if ref := match(in, before, after, started, time.Now()); ref == expected {
 				return social.Verified(v.Account, ref)
 			}
-			if receiptState(in, before, after) == "terminal" || time.Now().After(deadline) || ctx.Err() != nil {
+			state := receiptState(in, before, after)
+			if state == "pending" {
+				pending.Stage = "processing"
+			}
+			if state == "terminal" || time.Now().After(deadline) || ctx.Err() != nil {
 				break
 			}
 			t := time.NewTimer(d.receiptStep())

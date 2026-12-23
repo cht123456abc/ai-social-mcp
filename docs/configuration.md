@@ -34,4 +34,18 @@
 
 小红书 `images` 数组与 `video` 二选一。可传 `tags`、`is_original`、`is_ai_generated`。可见范围为 `公开可见`（默认）、`仅自己可见` 或 `仅互关好友可见`。视频号和抖音必须指定范围，视频号只支持 `公开可见`，抖音还支持 `仅自己可见`。
 
-按 `submission` 判断结果。`verified` 结束，`not_sent` 查清失败原因后再决定，`unknown`、断线或证据冲突立即冻结。用 `social_task` 传 `task_id` 查状态。抖音和视频号可另传 `verify` 对象，字段为原 `title`、`content`、`video`、`visibility` 和作品实际显示的 `published` 时间。复核会核对本人、素材摘要、时间、编辑器成功信息的作品 ID 摘要和新作品。缺少提交关联证据、自动跳回列表、站点未展示 ID、范围或完整文案时保持未知。小红书仅查原账本。查不到任务也不得自动重发。
+按 `submission` 判断结果。`verified` 结束，`not_sent` 查清失败原因后再决定，`unknown`、断线或证据冲突立即冻结。用 `social_task` 传 `task_id` 查状态。若断线未收到任务号，可改传原 `platform`（含副配置名）、`account`、`action` 和 `key`，两种查法互斥。省略 `verify` 只查 SQLite，不打开浏览器。
+
+抖音和视频号可另传 `verify` 对象，字段为原 `title`、`content`、`video`、`visibility` 和作品实际显示的 `published` 时间。复核会核对本人、素材摘要、时间、编辑器成功信息的作品 ID 摘要和新作品。缺少提交关联证据、自动跳回列表、站点未展示 ID、范围或完整文案时保持未知。查不到任务也不得自动重发。
+
+### 小红书复核
+
+私密和好友可见的笔记在创作者中心对比提交前后的作品 ID，登录页提供本人小红书号时跳过个人主页。公开笔记先核实本人主页，必要时查管理页。在发布前核对账号，编辑器明确报告成功并提供作品 ID 后，保存 ID、标题和范围组成的摘要。可用如下参数复核，沿用任务原配置，不要求写入权限。
+
+```json
+{"task_id":"<原任务号>","verify":{}}
+```
+
+`stage` 表示最后记录的进度。准备完成、已尝试提交、点击已确认和已取得编辑器证据分别是 `prepared`、`submit_attempted`、`click_confirmed`、`accepted`。只有 `submission=verified` 表示已核实。审核中（`processing`）可稍后只读复核。缺少回执（`receipt_missing`）、证据冲突、管理页不可用、平台拒绝或未能核对可见范围时保留原任务。旧版缺少关联摘要的任务不能按标题补认成功。
+
+`social_inspect` 返回的 `read_pages` 包含笔记管理页 `https://creator.xiaohongshu.com/new/note-manager`。只读查看时用同一 `platform` 的 `social_browser` 打开原网址，必要时等待加载，完成后关闭。不要切换到日常 Chrome 或根据列表缺失补发。

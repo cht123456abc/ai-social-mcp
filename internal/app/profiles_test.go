@@ -141,3 +141,32 @@ func TestProfileOriginBeforeSessionUse(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestCreatorReadPage(t *testing.T) {
+	root := t.TempDir()
+	s, err := newService(root, "/missing/offline", platforms.Registry(), mapEnv(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	db, err := sql.Open("sqlite", filepath.Join(root, "tasks.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec("INSERT INTO connected_platforms(platform,home,ready,busy_until) VALUES('xiaohongshu:work','https://www.xiaohongshu.com/',1,0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetRiskGuard(social.NewRiskGuard(social.RiskPolicy{}))
+	const manager = "https://creator.xiaohongshu.com/new/note-manager"
+	for _, url := range []string{manager, manager + "?other", manager + "-other", "https://creator.xiaohongshu.com/publish/publish", "https://other.xiaohongshu.com/new/note-manager"} {
+		want := "invalid_input"
+		if url == manager {
+			want = "browser_unavailable"
+		}
+		if r := s.RunBrowser(t.Context(), social.BrowserArgs{Platform: "xiaohongshu:work", Action: "open", URL: url}); r.Code != want {
+			t.Error(url, r)
+		}
+	}
+}

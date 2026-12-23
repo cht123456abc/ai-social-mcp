@@ -57,6 +57,13 @@ func newService(root, chrome string, compiled []social.Platform, getenv func(str
 		if d == nil {
 			return nil
 		}
+		name, _, _ := strings.Cut(slot, ":")
+		for _, p := range compiled {
+			if p.Name == name && p.Home == home {
+				d.ReadPages = append([]string(nil), p.ReadPages...)
+				break
+			}
+		}
 		// Existing Chrome data requires a matching origin record, even when
 		// an earlier connection was interrupted before it could complete.
 		_, statErr := os.Lstat(filepath.Join(root, d.Profile))

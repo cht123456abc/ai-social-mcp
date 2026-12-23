@@ -25,10 +25,10 @@ const creatorHomeHTML = `<!doctype html><meta charset=utf-8><div class="user-inf
 // fulfills every document and XHR before DNS. An unreachable proxy and failed
 // host resolution keep Chrome offline independently of the interception layer.
 type creatorSite struct {
-	mu           sync.Mutex
-	home, editor string
-	posts        []map[string]any
-	blocked      []string
+	mu                    sync.Mutex
+	home, editor, manager string
+	posts                 []map[string]any
+	blocked               []string
 }
 
 func loadCreatorSite(t *testing.T) *creatorSite {
@@ -67,7 +67,7 @@ func (f *creatorSite) serve(h *rod.Hijack) {
 		switch path {
 		case "/", "/explore":
 			doc := f.home
-			if len(f.posts) > 0 {
+			if len(f.posts) > 0 && f.manager == "" {
 				posts, _ := json.Marshal(f.posts)
 				doc += "<script>window.__INITIAL_STATE__.user.notes.value[0].unshift(..." + string(posts) + ")</script>"
 			}
@@ -82,6 +82,12 @@ func (f *creatorSite) serve(h *rod.Hijack) {
 		return
 	}
 	switch path {
+	case "/new/note-manager":
+		if len(f.posts) == 0 {
+			html(creatorHomeHTML + `<div class="empty">暂无笔记</div>`)
+		} else {
+			html(creatorHomeHTML + f.manager)
+		}
 	case "/publish/publish":
 		html(f.editor)
 	case "/_fixture/confirm":
@@ -274,6 +280,15 @@ func TestRodOfflineCreator(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
+	setManager := func(row string) {
+		site.mu.Lock()
+		defer site.mu.Unlock()
+		site.manager = row
+		if row != "" {
+			site.manager += `<div class="note-card" data-impression='{"noteTarget":{"value":{"noteId":"older"}}}'><div class="note-card__title">旧作品</div><div class="note-card__row--tags-placeholder"></div></div>`
+		}
+	}
+	const privateRow = `<div class="note-card" data-impression='{"noteTarget":{"value":{"noteId":"created-normal"}}}'><span class="note-card__title">样例normal</span><span class="note-card__tag">仅自己可见</span></div>`
 	for _, spec := range []struct{ kind, file string }{{"normal", "sample.png"}, {"video", "sample.mp4"}} {
 		t.Run(spec.kind, func(t *testing.T) {
 			path := filepath.Join(dir, spec.file)
@@ -287,7 +302,40 @@ func TestRodOfflineCreator(t *testing.T) {
 				args["images"], args["visibility"] = []any{path}, "仅自己可见"
 			}
 			in := publishRequest(spec.kind, args)
-			r := run(t, in)
+			var r social.Result
+			if spec.kind == "normal" {
+				// Private publication must work without the main profile's note list.
+				site.mu.Lock()
+				previous := site.home
+				site.home += `<script>window.__INITIAL_STATE__.user.notesLoading=true</script>`
+				site.mu.Unlock()
+				defer func() { site.mu.Lock(); site.home = previous; site.mu.Unlock() }()
+				setManager(strings.Replace(privateRow, "</div>", `<span class="status">审核中</span></div>`, 1))
+				r = s.Run(ctx, in)
+				if r.Submission != "unknown" || r.Stage != "processing" || r.Data["review_digest"] == nil {
+					t.Fatalf("expected linked pending task: %+v", r)
+				}
+				q := social.Task{Platform: in.Platform, Account: in.Account, Action: in.Action, Key: in.Key, Verify: map[string]any{}}
+				for _, row := range []string{
+					strings.Replace(privateRow, "仅自己可见", "公开可见", 1),
+					strings.Replace(privateRow, "仅自己可见", "", 1),
+					strings.Replace(privateRow, "</div>", `<span class="note-card__tag">未通过</span></div>`, 1),
+					strings.Replace(privateRow, "样例normal", "另一个标题", 1),
+					strings.Replace(privateRow, "created-normal", "other", 1),
+					privateRow + privateRow,
+					privateRow + `<div class="user-info">另一账号</div>`,
+				} {
+					setManager(row)
+					if got := s.CheckTask(ctx, q); got.Submission != "unknown" {
+						t.Fatal("conflicting evidence", got)
+					}
+				}
+				setManager(privateRow)
+				r = s.CheckTask(ctx, q)
+				setManager("")
+			} else {
+				r = run(t, in)
+			}
 			if r.Receipt != "created-"+spec.kind || r.Submission != "verified" || r.ID == "" || s.CheckTask(ctx, social.Task{ID: r.ID}).Receipt != r.Receipt {
 				t.Fatal(r)
 			}

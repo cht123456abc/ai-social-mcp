@@ -142,12 +142,12 @@ func checkedUser(ctx context.Context, page *rod.Page) social.Result {
 		const info=u?.userInfo?.value ?? u?.userInfo
 		if (!info || info.guest || (info.userId && info.user_id && info.userId!==info.user_id) || (info.redId && info.red_id && info.redId!==info.red_id)) return ""
 		const id=info.userId || info.user_id
-		return typeof id==="string" ? id : ""
+		return typeof id==="string" ? {id,red:info.redId||info.red_id||""} : null
 	}`)
-	if err != nil || !social.Valid(res.Value.Str(), 128) {
+	if err != nil || !social.Valid(res.Value.Get("id").Str(), 128) {
 		return social.Fail("identity_unknown", "account", "未取得稳定登录 ID。")
 	}
-	return social.DataResult(res.Value.Str(), nil)
+	return social.DataResult(res.Value.Get("id").Str(), map[string]any{"red_id": res.Value.Get("red").Str()})
 }
 
 func loginQRCode(ctx context.Context, page *rod.Page) social.Result {
@@ -156,14 +156,18 @@ func loginQRCode(ctx context.Context, page *rod.Page) social.Result {
 		return browserFailure(err)
 	}
 	if logged {
-		return checkedUser(ctx, page)
+		r := checkedUser(ctx, page)
+		r.Data = nil
+		return r
 	}
 	img, logged, err := fetchQRCode(ctx, page)
 	if err != nil {
 		return browserFailure(err)
 	}
 	if logged {
-		return checkedUser(ctx, page)
+		r := checkedUser(ctx, page)
+		r.Data = nil
+		return r
 	}
 	if !strings.HasPrefix(img, "data:image/") || len(img) > 512*1024 {
 		return social.PageError()

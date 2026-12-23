@@ -3,11 +3,12 @@ package social
 import (
 	"context"
 	"encoding/json"
-	"github.com/cht123456abc/ai-social-mcp/internal/testutil"
-	"github.com/go-rod/rod"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/testutil"
+	"github.com/go-rod/rod"
 )
 
 type reviewOnly struct {
@@ -43,12 +44,21 @@ func TestReviewPreservesReservation(t *testing.T) {
 	old.Platform = "demo"
 	old.Source = d.Source()
 	old.Action = "sample.write"
+	old.Account = "user"
 	if _, won := s.store.reserveIntent(id, "intent", old); !won {
 		t.Fatal("reserve")
 	}
 	q := Task{ID: id}
 	if s.CheckTask(t.Context(), q).Submission != "unknown" || d.reads != 0 {
 		t.Fatal("lookup opened browser")
+	}
+	q.Verify = map[string]any{"title": "matching"}
+	if got := s.CheckTask(t.Context(), q); got.Submission != "unknown" || d.reads != 0 {
+		t.Fatal("review without editor evidence", got)
+	}
+	old.Data = map[string]any{"review_digest": Digest("post-1"), "sent_at": "2026-12-23T00:00:00Z"}
+	if !s.store.complete(old) {
+		t.Fatal("checkpoint")
 	}
 	q.Verify = map[string]any{"title": "wrong"}
 	if s.CheckTask(t.Context(), q).Submission != "unknown" {
@@ -70,6 +80,39 @@ func TestReviewPreservesReservation(t *testing.T) {
 		t.Fatal("lost original outcome", e)
 	}
 	if got, won := s.store.reserveIntent(id, "new-key", old); won || !got.Reused || got.Receipt != "post-1" {
+		t.Fatal(got)
+	}
+}
+
+func TestReceiptCheckpoint(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.sqlite")
+	s, err := New(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &reviewOnly{page: testutil.NewRodTarget(t.Context(), "https://demo.example/").Page}
+	if err = s.Install([]Platform{{Name: "demo", Home: "https://demo.example/", Review: d.Review}}); err != nil {
+		t.Fatal(err)
+	}
+	scope := Scope{Platform: "demo", Account: "owner", Key: "key", Action: "demo.write"}
+	plan := Intent{Target: "target", Parameters: "params", Execute: func(ctx context.Context, submit Submit) Result {
+		Observe(ctx, "premature")
+		if err := submit(func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		Observe(ctx, "original")
+		Observe(ctx, "replacement")
+		panic("lost response")
+	}}
+	r := s.executeIntent(t.Context(), d.Source(), scope, plan, func(bool) bool { return true })
+	s.Close()
+	s, err = New(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got := s.TaskStatus(r.ID)
+	if got.Stage != "accepted" || got.Submission != "unknown" || got.Data["review_digest"] != Digest("original") || got.Data["sent_at"] == nil {
 		t.Fatal(got)
 	}
 }

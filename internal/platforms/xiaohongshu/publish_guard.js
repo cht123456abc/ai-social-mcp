@@ -14,7 +14,18 @@
   const label = el => el?.innerText.trim()
   const enabled = el => el && !el.matches(':disabled,.disabled,[disabled],[aria-disabled=true],[submit-disabled=true],[is-publish=false]')
   const previews = () => all('.img-preview-area .pr')
-  const buttons = () => shown('xhs-publish-btn,.publish-page-publish-btn button.bg-red')
+  // Clicking a component host can fire capture listeners without reaching
+  // the inner button. Bind the one actionable node, including open shadow DOM.
+  const buttons = () => {
+    const targets = shown('.publish-page-publish-btn button.bg-red').filter(b => !b.closest('xhs-publish-btn'))
+    for (const host of shown('xhs-publish-btn')) {
+      if (!enabled(host)) return []
+      const nested = all('button', host.shadowRoot || host).filter(visible)
+      if (nested.length > 1 || (host.shadowRoot && !nested.length)) return []
+      targets.push(nested[0] || host)
+    }
+    return targets
+  }
   const title = () => one(shown('div.d-input input'))
   const editor = () => one(shown('div[role=textbox][contenteditable=true],div.tiptap[contenteditable=true],div.ql-editor'))
   const scope = () => one(shown('div.permission-card-wrapper div.d-select-content'))
@@ -150,7 +161,7 @@
       if (type !== 'submit' && !event.composedPath().some(el => el.matches?.('xhs-publish-btn,.publish-page-publish-btn'))) return
       let allow = false
       try {
-        allow = type === 'click' && firing && !delivered && event.target === firing && matches(firing)
+        allow = type === 'click' && firing && !delivered && event.composedPath()[0] === firing && matches(firing)
         if (allow) delivered = event
       } finally {
         if (!allow) stop(event)

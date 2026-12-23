@@ -13,13 +13,28 @@ func prepare(ctx context.Context, v social.View, in publication.Post) (social.In
 
 func execute(ctx context.Context, v social.View, in publication.Post, submit social.Submit) social.Result {
 	page := v.Page.Context(ctx)
-	prior, check := publishProfile(ctx, page, in.Account)
-	if check.Code != "" {
-		return social.Fail(check.Code, "publish_preflight", check.Advice)
+	public := in.Visibility == "公开可见"
+	red, _ := v.Identity.Data["red_id"].(string)
+	var prior profileSnapshot
+	if public || red == "" {
+		var check social.Result
+		prior, check = publishProfile(ctx, page, in.Account)
+		if check.Code != "" {
+			return social.Fail(check.Code, "publish_preflight", check.Advice)
+		}
+		red = prior.ProfileRedID
 	}
-	badge, err := creatorIdentity(page, prior.ProfileRedID)
+	badge, err := creatorIdentity(page, red)
 	if err != nil {
 		return social.Fail("identity_unknown", "publish_preflight", "未核实创作者首页的小红书账号。")
+	}
+	var managed map[string]managedNote
+	if !public {
+		var stage string
+		managed, stage = readManaged(ctx, page, in.Account, badge)
+		if stage != "" {
+			return social.Fail("page_changed", stage, "无法核实原账号的笔记管理页，未提交。")
+		}
 	}
 	remove, err := page.EvalOnNewDocument(publishGuard)
 	if err != nil {
@@ -37,25 +52,54 @@ func execute(ctx context.Context, v social.View, in publication.Post, submit soc
 	if err != nil {
 		return social.Fail("page_changed", "publish_preflight", "未能核实创作账号、素材或发布表单，请核对页面。")
 	}
-	if current, err := creatorIdentity(page, prior.ProfileRedID); err != nil || current != badge {
+	if current, err := creatorIdentity(page, red); err != nil || current != badge {
 		return social.Fail("account_mismatch", "publish_preflight", "提交前创作者身份变化。")
 	}
-	if err := submit(func() error {
-		return clickPublish(page, fn)
-	}); err != nil {
-		return social.Uncertain("")
+	pending := social.Uncertain("")
+	attempted := false
+	if err := submit(func() error { attempted = true; return clickPublish(page, fn) }); err != nil {
+		if !attempted {
+			return social.Fail("cancelled", "submit_preflight", "未获提交许可，未点击发布。")
+		}
+		return pending
 	}
 	id := publishReceipt(page, in.Account, badge)
 	if id == "" {
-		return social.Uncertain("")
+		pending.Stage = "receipt_missing"
+		return pending
 	}
-	me := identify(ctx, page)
-	if me.Code != "" || me.Account != in.Account {
-		return social.Uncertain("")
+	if _, exists := managed[id]; exists {
+		pending.Stage = "receipt_conflict"
+		return pending
 	}
-	after, check := publishProfile(ctx, page, in.Account)
-	if check.Code != "" || after.ProfileRedID != prior.ProfileRedID || newPostID(prior.Notes, after.Notes, in) != id {
-		return social.Uncertain("")
+	for _, n := range prior.Notes {
+		if n.ID == id {
+			pending.Stage = "receipt_conflict"
+			return pending
+		}
+	}
+	evidence := managedNote{ID: id, Title: in.Title, Visibility: in.Visibility}.evidence()
+	social.Observe(ctx, evidence)
+	// Private posts may never appear on the main profile. Use the creator
+	// console directly and require affirmative confirmation of visibility.
+	if public {
+		if identify(ctx, page).Account != in.Account {
+			pending.Stage = "account_unconfirmed"
+			return pending
+		}
+		after, check := publishProfile(ctx, page, in.Account)
+		if check.Code == "" && after.ProfileRedID == prior.ProfileRedID && newPostID(prior.Notes, after.Notes, in) == id {
+			return social.Verified(v.Account, id)
+		}
+		if check.Code == "account_mismatch" || check.Code == "verification" || check.Code == "login_required" || after.ProfileRedID != "" && after.ProfileRedID != prior.ProfileRedID {
+			pending.Stage = "account_unconfirmed"
+			return pending
+		}
+	}
+	ref, stage := managementReceipt(ctx, page, in.Account, badge, social.Digest(evidence))
+	if ref != id {
+		pending.Stage = stage
+		return pending
 	}
 	return social.Verified(v.Account, id)
 }
