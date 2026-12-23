@@ -32,7 +32,7 @@ const publishPage = `
  const sameOriginFrames=frames=>frames.map(f=>f.contentDocument).filter(d=>d?.location.origin===originURL)
  const documents=()=>frame ? sameOriginFrames(frames().filter(isVisible)) : [document]
  // Query and fragment changes can select another draft without replacing the form.
- const onPage=()=>location.href===originURL+path
+ const onPage=(query='')=>location.href===originURL+path||(query!==''&&location.href===originURL+path+query)
  let badgeSeen=false
  const sameOwner=()=>{
    const pattern=new RegExp(owner.Pattern,'g')
@@ -128,10 +128,10 @@ func (d Site) openUpload(p *rod.Page) bool {
 // Configure by node in a single JS turn, never by delayed screen coordinates.
 // Return a document-bound function for the final submit. Re-resolve the full
 // form both on entry and in the window and target capture handlers.
-const form = `(originURL,path,frame,owner,title,body,visibility,button,stage)=>{` + publishPage + `
+const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button,stage)=>{` + publishPage + `
  const visible=(d,s)=>[...d.querySelectorAll(s)].filter(isVisible)
  const resolve=()=>{
-   if(!onPage())return 'route_mismatch'
+   if(!onPage(editQuery))return 'route_mismatch'
    if(!sameOwner())return 'account_mismatch'
    const docs=documents()
    const fields=docs.flatMap(d=>visible(d,'input[placeholder*="标题"]'))
@@ -325,7 +325,7 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	}
 	script := strings.ReplaceAll(form, "SITE_EDITOR", d.Editor)
 	eval := func(stage string) *rod.EvalOptions {
-		return rod.Eval(script, d.Origin, d.EditPath, d.Frame, badge, in.Title, in.Content, in.Visibility, d.Button, stage)
+		return rod.Eval(script, d.Origin, d.EditPath, d.EditQuery, d.Frame, badge, in.Title, in.Content, in.Visibility, d.Button, stage)
 	}
 	field := func(stage string) (*rod.Element, error) { return p.ElementByJS(eval(stage)) }
 	run := func(stage string) (formState, error) {

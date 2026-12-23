@@ -96,7 +96,7 @@ func TestDouyinPublishGuards(t *testing.T) {
 					<label data-checked="false"><input type="checkbox">定时发布</label>
 					<button id="pub">发布</button>
 					<script>
-					file.onchange=()=>{fetch('/file'); history.replaceState({},'',%q)}
+					file.onchange=()=>{fetch('/file'); history.replaceState({},'', '/creator-micro/content/post/video?enter_from=publish_page')}
 					priv.onchange=()=>{
 					  pubScope.dataset.checked=false;pubScope.firstChild.checked=false
 					  priv.dataset.checked=true
@@ -104,7 +104,7 @@ func TestDouyinPublishGuards(t *testing.T) {
 					document.addEventListener('click',e=>{if(e.target===pub){fetch('/capture');%s}},true)
 					pub.onclick=()=>fetch('/clicked').then(()=>{document.body.innerText='发布成功'})
 					%s
-					</script>`, site.EditPath, tc.onCapture, tc.setup)
+					</script>`, tc.onCapture, tc.setup)
 				case "/file":
 					files.Add(1)
 				case "/capture":

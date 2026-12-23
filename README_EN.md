@@ -1,4 +1,4 @@
-# AI Social MCP · v3.3.0
+# AI Social MCP · v3.3.1
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 

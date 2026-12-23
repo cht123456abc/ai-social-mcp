@@ -8,6 +8,7 @@ type Site struct {
 	ProfileSelector, HandlePattern, QRSelector, QRText           string
 	QRSwitchSelector, UploadEntryButton                          string
 	Read, Editor, Button, EditPath, Verification                 string
+	EditQuery                                                    string
 	Private                                                      bool
 	Frame                                                        bool
 	fillTimeout, configureTimeout, submitTimeout, receiptTimeout time.Duration

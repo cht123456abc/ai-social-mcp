@@ -61,7 +61,7 @@ func TestStdio(t *testing.T) {
 	}
 	defer client.Close()
 	ls, err := client.ListTools(ctx, nil)
-	if err != nil || len(ls.Tools) != 5 || client.InitializeResult().ServerInfo.Version != social.Version || social.Version != "3.3.0" {
+	if err != nil || len(ls.Tools) != 5 || client.InitializeResult().ServerInfo.Version != social.Version || social.Version != "3.3.1" {
 		t.Fatal("v3 five-tool surface", client.InitializeResult().ServerInfo.Version, err)
 	}
 	if _, err = os.Stat(filepath.Join(dataDir, "v3", "tasks.sqlite")); err != nil {
