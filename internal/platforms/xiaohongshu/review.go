@@ -12,7 +12,7 @@ import (
 const managerURL = "https://" + creatorHost + "/new/note-manager"
 
 type managedNote struct {
-	ID, Title, Visibility, Status string
+	ID, Title, Visibility, Status, Published string
 }
 
 func (n managedNote) evidence() []string { return []string{n.ID, n.Title, n.Visibility} }
@@ -38,6 +38,23 @@ func matchManaged(rows map[string]managedNote, proof string) (string, string) {
 	default:
 		return "", "management_unconfirmed"
 	}
+}
+
+// The current success page omits the note ID. Only link a single new
+// matching card in the same account and submission window.
+func newManagedID(before, after map[string]managedNote, in publication.Post, start, end time.Time) string {
+	const minute = "2006-01-02 15:04"
+	var id string
+	for _, n := range after {
+		if _, old := before[n.ID]; old || n.Title != in.Title {
+			continue
+		}
+		if id != "" || n.Visibility != in.Visibility || n.Published < start.Format(minute) || n.Published > end.Format(minute) {
+			return ""
+		}
+		id = n.ID
+	}
+	return id
 }
 
 // Both snapshots use the original account's leased page.
@@ -68,10 +85,13 @@ func readManaged(ctx context.Context, p *rod.Page, account string, badge creator
 	return nil, "management_unavailable"
 }
 
-func managementReceipt(ctx context.Context, p *rod.Page, account string, badge creatorBadge, proof string) (string, string) {
-	rows, stage := readManaged(ctx, p, account, badge)
-	if stage != "" {
-		return "", stage
+func managementReceipt(ctx context.Context, p *rod.Page, account string, badge creatorBadge, proof string, rows map[string]managedNote) (string, string) {
+	if rows == nil {
+		var stage string
+		rows, stage = readManaged(ctx, p, account, badge)
+		if stage != "" {
+			return "", stage
+		}
 	}
 	id, stage := matchManaged(rows, proof)
 	if id != "" && identify(ctx, p).Account != account {
@@ -97,7 +117,7 @@ func review(ctx context.Context, v social.View, old social.Result, args map[stri
 	if err != nil {
 		return ""
 	}
-	id, _ := managementReceipt(ctx, v.Page, v.Account, badge, proof)
+	id, _ := managementReceipt(ctx, v.Page, v.Account, badge, proof, nil)
 	return id
 }
 
@@ -128,7 +148,7 @@ const managementRows = `(url,account,badge)=>{
   }
   const titles=shown('.note-card__title,.note-title,.title',row)
   const tags=shown('.note-card__tag,.note-card__cover-badge,.note-card__row--tags span',row).map(el=>el.innerText.trim())
-  const scopes=new Set(shown('.visibility,.note-visibility,.note-card__visibility,.permission',row).map(el=>el.innerText.trim()))
+  const scopes=new Set(shown('.visibility,.note-visibility,.note-card__visibility,.permission,.permission_msg',row).map(el=>el.innerText.trim()))
   const status=new Set(shown('.status,.note-status,.note-card__status',row).map(el=>el.innerText.trim()))
   for(const text of tags){
    if(['公开可见','仅自己可见','仅互关好友可见','私密'].includes(text))scopes.add(text==='私密'?'仅自己可见':text)
@@ -136,6 +156,7 @@ const managementRows = `(url,account,badge)=>{
   }
   const id=[...ids][0]
   if(ids.size!==1||typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(id)||titles.length!==1||scopes.size>1||status.size>1)return {}
-  return {id,title:titles[0].innerText.trim(),visibility:[...scopes][0]||'',status:[...status][0]||''}
+  const published=row.innerText.split('\n').find(t=>/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(t))||''
+  return {id,published,title:titles[0].innerText.trim(),visibility:[...scopes][0]||'',status:[...status][0]||''}
  })
 }`

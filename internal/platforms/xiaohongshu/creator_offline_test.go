@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
 	"github.com/go-rod/rod"
@@ -86,7 +87,7 @@ func (f *creatorSite) serve(h *rod.Hijack) {
 		if len(f.posts) == 0 {
 			html(creatorHomeHTML + `<div class="empty">暂无笔记</div>`)
 		} else {
-			html(creatorHomeHTML + f.manager)
+			html(creatorHomeHTML + strings.ReplaceAll(f.manager, "PUBLISHED", time.Now().Format("2006-01-02 15:04")))
 		}
 	case "/publish/publish":
 		html(f.editor)
@@ -288,7 +289,7 @@ func TestRodOfflineCreator(t *testing.T) {
 			site.manager += `<div class="note-card" data-impression='{"noteTarget":{"value":{"noteId":"older"}}}'><div class="note-card__title">旧作品</div><div class="note-card__row--tags-placeholder"></div></div>`
 		}
 	}
-	const privateRow = `<div class="note-card" data-impression='{"noteTarget":{"value":{"noteId":"created-normal"}}}'><span class="note-card__title">样例normal</span><span class="note-card__tag">仅自己可见</span></div>`
+	const privateRow = `<div class="note-card" data-impression='{"noteTarget":{"value":{"noteId":"created-normal"}}}'><span class="note-card__title">样例normal</span><span class="permission_msg">仅自己可见</span><p>PUBLISHED</p></div>`
 	for _, spec := range []struct{ kind, file string }{{"normal", "sample.png"}, {"video", "sample.mp4"}} {
 		t.Run(spec.kind, func(t *testing.T) {
 			path := filepath.Join(dir, spec.file)
@@ -360,5 +361,33 @@ func TestRodOfflineCreator(t *testing.T) {
 	}
 	if len(site.posts) != 2 {
 		t.Fatalf("simulated submits=%d, want 2", len(site.posts))
+	}
+}
+
+func TestNewManagedID(t *testing.T) {
+	start := time.Date(2026, 1, 2, 3, 4, 59, 0, time.Local)
+	end := start.Add(2 * time.Second)
+	in := publication.Post{Title: "笔记", Visibility: "仅自己可见"}
+	row := managedNote{ID: "new", Title: in.Title, Visibility: in.Visibility, Published: "2026-01-02 03:05"}
+	rows := map[string]managedNote{row.ID: row}
+	if newManagedID(nil, rows, in, start, end) != row.ID || newManagedID(rows, rows, in, start, end) != "" {
+		t.Fatal("expected only a new note across the minute boundary")
+	}
+	for _, change := range []func(*managedNote){
+		func(n *managedNote) { n.Published = "2026-01-02 03:03" },
+		func(n *managedNote) { n.Published = "" },
+		func(n *managedNote) { n.Visibility = "公开可见" },
+		func(n *managedNote) { n.Title = "其他" },
+	} {
+		other := row
+		change(&other)
+		if newManagedID(nil, map[string]managedNote{other.ID: other}, in, start, end) != "" {
+			t.Fatal("accepted mismatched note", other)
+		}
+	}
+	row.ID = "second"
+	rows[row.ID] = row
+	if newManagedID(nil, rows, in, start, end) != "" {
+		t.Fatal("accepted ambiguous notes")
 	}
 }

@@ -15,14 +15,19 @@
   const enabled = el => el && !el.matches(':disabled,.disabled,[disabled],[aria-disabled=true],[submit-disabled=true],[is-publish=false]')
   const previews = () => all('.img-preview-area .pr')
   // Clicking a component host can fire capture listeners without reaching
-  // the inner button. Bind the one actionable node, including open shadow DOM.
+  // the inner button. Bind the one actionable node, including closed shadow DOM.
+  let componentRoot
   const buttons = () => {
     const targets = shown('.publish-page-publish-btn button.bg-red').filter(b => !b.closest('xhs-publish-btn'))
     for (const host of shown('xhs-publish-btn')) {
       if (!enabled(host)) return []
-      const nested = all('button', host.shadowRoot || host).filter(visible)
-      if (nested.length > 1 || (host.shadowRoot && !nested.length)) return []
-      targets.push(nested[0] || host)
+      // Before arming, only check the component's readiness. At arm time
+      // Rod supplies the actual root, including for closed components.
+      if (!componentRoot) targets.push(host)
+      else {
+        if (componentRoot !== host && componentRoot.host !== host) return []
+        targets.push(...all('button', componentRoot).filter(b => visible(b) && label(b) === '发布'))
+      }
     }
     return targets
   }
@@ -149,7 +154,7 @@
   }
   function matches(target) {
     return mediaReady() && target === one(buttons()) && enabled(target) &&
-      (target.matches('xhs-publish-btn') || label(target) === '发布') &&
+      target.matches('button') && label(target) === '发布' &&
       title()?.value === expected.title && editor() && bodyMatches(editor()) &&
       label(scope()) === expected.visibility && declarationsMatch() &&
       !document.querySelector('.publish-success,.length-error,.max_suffix')
@@ -161,7 +166,8 @@
       if (type !== 'submit' && !event.composedPath().some(el => el.matches?.('xhs-publish-btn,.publish-page-publish-btn'))) return
       let allow = false
       try {
-        allow = type === 'click' && firing && !delivered && event.composedPath()[0] === firing && matches(firing)
+        const origin = componentRoot?.mode === 'closed' ? componentRoot.host : firing
+        allow = type === 'click' && firing && !delivered && event.composedPath()[0] === origin && matches(firing)
         if (allow) delivered = event
       } finally {
         if (!allow) stop(event)
@@ -204,6 +210,7 @@
       case 'edit': return mediaReady() && title()?.value === '' && editor()?.innerText.trim() === ''
       case 'ready': return enabled(one(buttons())) === true
       case 'arm': {
+        componentRoot = data
         const target = one(buttons())
         if (!target || delivered || !matches(target)) return null
         armed = target

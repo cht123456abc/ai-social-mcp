@@ -2,6 +2,7 @@ package xiaohongshu
 
 import (
 	"context"
+	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
@@ -56,6 +57,7 @@ func execute(ctx context.Context, v social.View, in publication.Post, submit soc
 		return social.Fail("account_mismatch", "publish_preflight", "提交前创作者身份变化。")
 	}
 	pending := social.Uncertain("")
+	started := time.Now()
 	attempted := false
 	if err := submit(func() error { attempted = true; return clickPublish(page, fn) }); err != nil {
 		if !attempted {
@@ -63,10 +65,24 @@ func execute(ctx context.Context, v social.View, in publication.Post, submit soc
 		}
 		return pending
 	}
-	id := publishReceipt(page, in.Account, badge)
-	if id == "" {
+	id, accepted := publishReceipt(page, in.Account, badge)
+	if !accepted || (public && id == "") {
 		pending.Stage = "receipt_missing"
 		return pending
+	}
+	var afterRows map[string]managedNote
+	if id == "" {
+		var stage string
+		afterRows, stage = readManaged(ctx, page, in.Account, badge)
+		if stage != "" {
+			pending.Stage = stage
+			return pending
+		}
+		id = newManagedID(managed, afterRows, in, started, time.Now())
+		if id == "" {
+			pending.Stage = "management_unconfirmed"
+			return pending
+		}
 	}
 	if _, exists := managed[id]; exists {
 		pending.Stage = "receipt_conflict"
@@ -96,7 +112,7 @@ func execute(ctx context.Context, v social.View, in publication.Post, submit soc
 			return pending
 		}
 	}
-	ref, stage := managementReceipt(ctx, page, in.Account, badge, social.Digest(evidence))
+	ref, stage := managementReceipt(ctx, page, in.Account, badge, social.Digest(evidence), afterRows)
 	if ref != id {
 		pending.Stage = stage
 		return pending

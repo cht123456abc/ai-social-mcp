@@ -116,7 +116,22 @@ func prepareNote(ctx context.Context, page *rod.Page, in publication.Post, badge
 }
 
 func armPublish(page *rod.Page) (*proto.RuntimeRemoteObject, error) {
-	fn, err := page.Evaluate(rod.Eval(`()=>window.__socialPublish('arm')`).ByObject())
+	var root any
+	if ok, host, err := page.Has("xhs-publish-btn"); err != nil {
+		return nil, err
+	} else if ok {
+		shadow, err := host.ShadowRoot()
+		var missing *rod.NoShadowRootError
+		switch {
+		case errors.As(err, &missing):
+			root = host.Object
+		case err != nil:
+			return nil, err
+		default:
+			root = shadow.Object
+		}
+	}
+	fn, err := page.Evaluate(rod.Eval(`root=>window.__socialPublish('arm',root)`, root).ByObject())
 	if err != nil || fn.Type != proto.RuntimeRemoteObjectTypeFunction || fn.ObjectID == "" {
 		return nil, errors.New("publish form changed")
 	}
@@ -737,7 +752,7 @@ func visibleElements(elems rod.Elements, err error) (rod.Elements, error) {
 
 // Poll from Go so a full document navigation cannot lose the observer.
 // Neither an ID in the URL alone nor an unlinked success toast is a receipt.
-func publishReceipt(page *rod.Page, account string, badge creatorBadge) string {
+func publishReceipt(page *rod.Page, account string, badge creatorBadge) (string, bool) {
 	p := page.Timeout(15 * time.Second)
 	defer p.CancelTimeout()
 	for p.GetContext().Err() == nil {
@@ -749,17 +764,23 @@ func publishReceipt(page *rod.Page, account string, badge creatorBadge) string {
    if(!success&&location.href!==editor&&location.href!==tab)return "stop"
    const shown=el=>el.getClientRects().length&&el.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
      !el.closest('[contenteditable],[aria-hidden=true],[inert]')
-   const results=[...document.querySelectorAll(".publish-success")].filter(shown)
+   const results=[...document.querySelectorAll(".publish-success,.success-title")].filter(shown)
    const badges=[...document.querySelectorAll(".user-info")].filter(shown)
    const u=window.__INITIAL_STATE__?.user?.userInfo,me=u?.value??u?._value??u
    if(results.length>1||badges.length>1||(me&&(me.guest||(me.userId||me.user_id)!==account||(me.user_id&&me.user_id!==account))))return "stop"
-   if(!results.length||!badges.length)return ""
+   if(!results.length)return ""
    const node=results[0], marker=badges[0]
-   const imgs=marker.querySelectorAll("img.user_avatar,.user_avatar img")
-   if(!marker.innerText.trim()||!imgs[0]?.currentSrc||!node.innerText.trim())return ""
-   if(marker.innerText.trim()!==badge.Name||imgs.length!==1||imgs[0].currentSrc!==badge.Avatar||
-     !/^发布成功[!！。]?$/.test(node.innerText.trim()))return "stop"
+   if(marker){
+     const imgs=marker.querySelectorAll("img.user_avatar,.user_avatar img")
+     if(!marker.innerText.trim()||!imgs[0]?.currentSrc)return ""
+     if(marker.innerText.trim()!==badge.Name||imgs.length!==1||imgs[0].currentSrc!==badge.Avatar)return "stop"
+   }
+   if(!node.innerText.trim())return ""
+   if(!/^发布成功[!！。]?$/.test(node.innerText.trim()))return "stop"
    const params=url.searchParams
+   if(success && node.matches(".success-title") && !url.hash && !params.has("noteId") && !node.hasAttribute("data-note-id") &&
+      [...params.keys()].every(k=>["source","bind_status","__debugger__","proxy"].includes(k)))return "accepted"
+   if(!marker)return ""
    if(url.hash||params.getAll("noteId").length>1||
       [...params.keys()].some(k=>!["noteId","source","from"].includes(k)))return "stop"
    const ids=new Set([params.get("noteId"),node.dataset.noteId].filter(Boolean))
@@ -767,17 +788,16 @@ func publishReceipt(page *rod.Page, account string, badge creatorBadge) string {
    return ids.size===1&&/^[A-Za-z0-9_-]{1,128}$/.test(id)?"id:"+id:"stop"
   }`, account, badge, creatorPublishURL, creatorTabSwitchURL)
 		if err == nil && v.Value.Str() != "" {
-			id, ok := strings.CutPrefix(v.Value.Str(), "id:")
-			if !ok {
-				return ""
+			if v.Value.Str() == "accepted" {
+				return "", true
 			}
-			return id
+			return strings.CutPrefix(v.Value.Str(), "id:")
 		}
 		if browser.Sleep(p.GetContext(), 200*time.Millisecond) != nil {
 			break
 		}
 	}
-	return ""
+	return "", false
 }
 
 var opacityZeroRE = regexp.MustCompile(`opacity:\s*0(\s|;|$)`)

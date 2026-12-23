@@ -65,10 +65,10 @@ button.onclick=async()=>{
  if(result.ok){
    const {noteId}=await result.json()
    const success=document.createElement('div')
-   success.className='publish-success'
+   success.className=kind==='normal'?'success-title':'publish-success'
    success.innerText='发布成功'
    document.body.appendChild(success)
-   history.replaceState(null,'','/publish/success?noteId='+noteId)
+   history.replaceState(null,'',kind==='normal'?'/publish/success?source=official&bind_status=1&__debugger__=0&proxy=0':'/publish/success?noteId='+noteId)
  }
 }
 </script>
