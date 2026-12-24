@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.7.0
+# AI Social MCP · v3.7.1
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -12,7 +12,9 @@
 | 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
 | 抖音 `douyin` | MP4，公开或仅自己可见 |
 
-v3.7.0 修复视频号上传校验和位置选择，等待短暂的登录跳转结束再判断账号。更新后重连 MCP。
+v3.7.1 兼容视频号空正文作品卡片，避免阻塞下次发布。只读页跳转登录时提示先核对账号。更新后重连 MCP。
+
+v3.7.0 修复视频号上传校验和位置选择，等待短暂的登录跳转结束再判断账号。
 
 视频号和抖音正常发布仍只需一次调用。排障时可在 `post.publish` 的 `args` 中传 `"preflight_only": true`。仍需写入授权，会上传视频、填写表单并核对账号，但不会点击发表。成功返回 `ready=true` 和 `submission=not_sent`。表单失败时可从 `data.issues` 查看同时发现的问题。
 

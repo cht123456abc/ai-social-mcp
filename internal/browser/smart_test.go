@@ -67,6 +67,10 @@ func TestSmartBrowserOfflineWorkflow(t *testing.T) {
 	if r := run("screenshot"); r.Data["image"] == nil || strings.Contains(fmt.Sprint(r.Data["url"]), "sample-secret") {
 		t.Fatal(r.Code)
 	}
+	login := s.RunBrowser(t.Context(), social.BrowserArgs{Action: "open", URL: srv.URL + "/login.html"})
+	if !strings.Contains(login.Advice, "live=true") || !strings.Contains(run("snapshot").Advice, "live=true") || writes.Load() != 0 {
+		t.Fatal("read-only login page is not conclusive", login.Advice)
+	}
 	if r := run("close"); r.Data["closed"] != true || s.SmartPage != nil || !s.leaseUntil.IsZero() || s.TTL > time.Minute {
 		t.Fatal(r)
 	}

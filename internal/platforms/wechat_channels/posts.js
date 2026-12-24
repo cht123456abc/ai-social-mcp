@@ -52,9 +52,13 @@
     const scopes = new Set([...row.querySelectorAll('.post-visibility')].filter(visible).map(e =>
       e.innerText.trim()).filter(Boolean).map(t => t === '公开' ? '公开可见' : t === '私密' ? '仅自己可见' : t))
     if (scopes.size > 1) return null
+    // A short title entered in the editor is not the management card's caption.
+    const title = row.querySelector('.post-title')?.innerText.trim() || ''
+    const thumb = row.querySelector('.media .thumb')
     return {
       id: row.dataset.objectId || row.dataset.feedId || '',
-      title: row.querySelector('.post-title')?.innerText.trim() || '',
+      title,
+      untitled: !title && !!thumb && !!visible(thumb) && !!row.querySelector('.center-info .desc'),
       published: row.querySelector('.post-time .time-label,.time-label')?.innerText.trim() || '',
       visibility: [...scopes][0] || '',
       status: statusText.match(statusRe)?.[0] || fallbackStatus().match(statusRe)?.[0] || ''

@@ -1,8 +1,10 @@
-# AI Social MCP · v3.7.0
+# AI Social MCP · v3.7.1
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 
-v3.7.0 fixes video validation and location selection in WeChat Channels and lets transient login redirects settle before checking identity. Reconnect after upgrading.
+v3.7.1 recognizes captionless WeChat Channels posts so they no longer block subsequent uploads. A login redirect in a read-only tab now prompts an account check. Reconnect after upgrading.
+
+v3.7.0 fixes video validation and location selection in WeChat Channels and lets transient login redirects settle before checking identity.
 
 WeChat Channels and Douyin still publish in one call. For troubleshooting, pass `"preflight_only": true` in the `args` of `post.publish`. This requires write approval, uploads the video, fills the form and checks the account without clicking Publish. Success returns `ready=true` and `submission=not_sent`. Form failures can include multiple checks in `data.issues`.
 

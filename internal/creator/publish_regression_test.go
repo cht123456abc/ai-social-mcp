@@ -530,6 +530,8 @@ func TestPublishEmptyBaseline(t *testing.T) {
 		submit            bool
 	}{
 		{"confirmed", "", `<div class="post-list"><div>暂无作品</div></div>`, true},
+		{"no_caption", "", `<div class="post-list"><div class="post-feed-item"><div class="media"><div class="thumb" style="width:80px;height:90px"></div></div><div class="center-info"><div class="desc"></div><span class="time-label">2025年1月2日 11:30</span></div></div></div>`, true},
+		{"incomplete_row", "", `<div class="post-list"><div class="post-feed-item"><span class="time-label">2025年1月2日 11:30</span></div></div>`, false},
 		{"unloaded", "", `<div class="post-list"><div hidden>暂无作品</div>正在加载</div>`, false},
 		{"loading_placeholder", "", `<div class="post-list" aria-busy="true"><div>暂无作品</div></div>`, false},
 		{"wrong_owner", "", `<header>视频号ID：other</header><div class="post-list">暂无作品</div>`, false},

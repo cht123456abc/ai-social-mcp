@@ -61,7 +61,7 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 			return social.Fail("page_changed", "browser", "读取页面失败，已关闭探索页。")
 		}
 		snap["headed"] = d.headed
-		return social.DataResult("", snap)
+		return smartResult(snap)
 
 	case "snapshot":
 		p, failRes := d.requireSmartPage(ctx)
@@ -72,7 +72,7 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 		if err != nil {
 			return social.Fail("page_changed", "browser", "读取页面快照失败，请重试或重新 open。")
 		}
-		return social.DataResult("", snap)
+		return smartResult(snap)
 
 	case "screenshot":
 		p, failRes := d.requireSmartPage(ctx)
@@ -244,5 +244,13 @@ func smartPageState(page *rod.Page, hasMatcher, matched bool) social.Result {
 	if hasMatcher {
 		data["matched"] = matched
 	}
-	return social.DataResult("", data)
+	return smartResult(data)
+}
+
+func smartResult(data map[string]any) social.Result {
+	r := social.DataResult("", data)
+	if url, _ := data["url"].(string); ClassifyRoute(url) == RouteLogin {
+		r.Advice = "只读页限制请求，跳转登录页不能证明掉线。支持账号核验的平台先用 social_inspect(live=true) 核对，勿直接重登。"
+	}
+	return r
 }

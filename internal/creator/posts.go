@@ -15,6 +15,7 @@ import (
 type post struct {
 	ID, Title, Published, Visibility, Status string
 	PrivateSeconds                           int
+	Untitled                                 bool
 }
 
 func pendingStatus(status string) bool {
@@ -53,7 +54,14 @@ func (d Site) list(ctx context.Context, v social.View) ([]post, social.Result) {
 		seen := map[string]bool{}
 		for i := range rows {
 			r := &rows[i]
-			if r.Title == "" || (r.ID == "" && r.Published == "" && !pendingStatus(r.Status)) {
+			// Keep a confirmed untitled row in the baseline. It cannot match
+			// a receipt, and an incomplete placeholder is still a hard stop.
+			if r.Title == "" {
+				if _, err := parsePublished(r.Published); !r.Untitled || err != nil {
+					return nil, social.PageError()
+				}
+			}
+			if r.ID == "" && r.Published == "" && !pendingStatus(r.Status) {
 				return nil, social.PageError()
 			}
 			if r.ID == "" {
