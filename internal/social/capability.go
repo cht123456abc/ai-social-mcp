@@ -24,6 +24,9 @@ type Platform struct {
 	Identify     func(context.Context, *rod.Page) Result
 	Capabilities []Capability
 	ReadPages    []string // Exact additional HTTPS pages for read-only exploration.
+
+	// A read-only match can never verify an unbound task.
+	AllowUnboundMatch bool
 }
 
 type Access string

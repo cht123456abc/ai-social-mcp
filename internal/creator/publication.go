@@ -39,7 +39,7 @@ func (s Site) prepare(ctx context.Context, v social.View, in VideoPost) (social.
 func (s Site) Registration(summary string) social.Platform {
 	return social.Platform{
 		Name: s.Platform, Home: s.Origin + "/", Identify: s.Identify, QR: s.loginQR,
-		Review:       s.review,
+		Review: s.review, AllowUnboundMatch: s.WatchReceipt != nil,
 		Capabilities: []social.Capability{social.Write(publication.Action, summary, s.ValidatePost, s.prepare)},
 	}
 }

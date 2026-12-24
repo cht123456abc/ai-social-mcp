@@ -18,7 +18,9 @@ func (s *Service) CheckTask(ctx context.Context, q Task) Result {
 	// A task may predate evidence collection, or have stopped before the
 	// editor acknowledged anything. A later list match cannot fill this gap.
 	proof, _ := old.Data["review_digest"].(string)
-	if old.Account == "" || len(proof) != 64 || old.Data["sent_at"] == nil {
+	bound := len(proof) == 64 && old.Data["sent_at"] != nil
+	lookupOnly := p.AllowUnboundMatch && len(q.Verify) > 0 && old.Data["review_digest"] == nil && old.Data["sent_at"] == nil
+	if old.Account == "" || (!bound && !lookupOnly) {
 		old.Advice = "原任务缺少提交关联证据，无法自动复核。先在原账号管理页核对。若有独立故障线索，可继续只读诊断。"
 		return old
 	}
@@ -32,6 +34,11 @@ func (s *Service) CheckTask(ctx context.Context, q Task) Result {
 		return DataResult(v.Account, nil)
 	})
 	if r.Code != "" || !Valid(ref, 128) || ctx.Err() != nil {
+		return old
+	}
+	if !bound {
+		old.Data = map[string]any{"started_at": old.Data["started_at"], "matched_receipt": ref}
+		old.Advice = "原账号有唯一匹配作品。原任务缺少提交摘要，保留未知状态，勿重发。"
 		return old
 	}
 	done := Verified(old.Account, ref)

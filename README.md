@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.7.1
+# AI Social MCP · v3.7.2
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -12,7 +12,11 @@
 | 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
 | 抖音 `douyin` | MP4，公开或仅自己可见 |
 
-v3.7.1 兼容视频号空正文作品卡片，避免阻塞下次发布。只读页跳转登录时提示先核对账号。更新后重连 MCP。
+v3.7.2 修复视频号回执识别。编辑器缺少作品编号时，自动比对原账号作品列表、发表时间、短标题、正文、公开状态和原视频校验值。更新后重连 MCP。
+
+视频号回执延迟时，用 `social_task` 传入原 `task_id` 和 `verify`，其中填写发布时的 `title`、`content`、`video` 和 `visibility`。旧任务缺少提交摘要时，`data.matched_receipt` 仅表示找到了唯一匹配作品，保留原账本状态，禁止重发。
+
+v3.7.1 兼容视频号空正文作品卡片，避免阻塞下次发布。只读页跳转登录时提示先核对账号。
 
 v3.7.0 修复视频号上传校验和位置选择，等待短暂的登录跳转结束再判断账号。
 

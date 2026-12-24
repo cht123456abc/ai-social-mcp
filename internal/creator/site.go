@@ -1,9 +1,15 @@
 // Package creator manages the common creator-center workflow. Sites own their DOM contracts.
 package creator
 
-import "time"
+import (
+	"time"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/publication"
+	"github.com/go-rod/rod"
+)
 
 type Site struct {
+	WatchReceipt                                                 func(*rod.Page, publication.Post, time.Time) func() (string, time.Time)
 	Platform, Origin, Home, List, Upload                         string
 	ProfileSelector, HandlePattern, QRSelector, QRText           string
 	QRSwitchSelector, UploadEntryButton                          string

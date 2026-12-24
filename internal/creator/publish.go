@@ -505,10 +505,10 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
  const nodes=docs.flatMap(d=>[...d.querySelectorAll(frame?'[data-object-id],[data-feed-id]':'[data-aweme-id]')])
  .filter(e=>e.getClientRects().length&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})
  &&!e.closest('[contenteditable],[aria-hidden=true],[inert]')&&/^(发布成功|发表成功)[!！。]?$/.test(e.innerText.trim()))
- if(!nodes.length && !frame && [...document.querySelectorAll('[role=alert],[role=status],div,span')].some(e=>
+ if(!nodes.length && docs.flatMap(d=>[...d.querySelectorAll('[role=alert],[role=status],div,span')]).some(e=>
    !e.children.length && !e.closest('[contenteditable],[aria-hidden=true],[inert]') &&
    e.getClientRects().length && e.checkVisibility({visibilityProperty:true,opacityProperty:true}) &&
-   /^发布成功[!！。]?$/.test(e.innerText.trim())))return 'success'
+   (frame?/^(发布成功|发表成功)[!！。]?$/:/^发布成功[!！。]?$/).test(e.innerText.trim())))return 'success'
  if(nodes.length!==1)return 'stop'
  const ids=[...new Set(frame?[nodes[0].dataset.objectId,nodes[0].dataset.feedId].filter(Boolean):[nodes[0].dataset.awemeId])]
  return ids.length===1&&/^[A-Za-z0-9_-]{1,128}$/.test(ids[0])?'id:'+ids[0]:'stop'
@@ -527,7 +527,11 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 				}
 			}
 			social.Observe(ctx, videoReceipt(expected, in))
-		} else if seconds <= 0 || (state.Value.Str() != "redirect" && state.Value.Str() != "success") {
+		} else if state.Value.Str() != "redirect" && state.Value.Str() != "success" {
+			return pending
+		} else if d.WatchReceipt != nil {
+			return d.confirmManaged(ctx, v, in, started, before)
+		} else if seconds <= 0 {
 			return pending
 		}
 		pending.Stage = "management_unconfirmed"
@@ -562,7 +566,41 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 				return pending
 			}
 		}
-		break
+		return pending
+	}
+	// A short success notification can disappear between polls. Only use
+	// independent media evidence after a confirmed click on the original site.
+	if d.WatchReceipt != nil && ctx.Err() == nil && browser.CheckRoute(p) == browser.RouteOK {
+		if at, err := p.Eval(`(origin,path)=>location.origin===origin&&location.pathname===path`, d.Origin, d.EditPath); err == nil && at.Value.Bool() {
+			return d.confirmManaged(ctx, v, in, started, before)
+		}
+	}
+	return pending
+}
+
+func (d Site) confirmManaged(ctx context.Context, v social.View, in publication.Post, started time.Time, before []post) social.Result {
+	// This checkpoint binds the delivered click and exact local file. A
+	// verified receipt still requires independent evidence from the list.
+	social.Observe(ctx, managedEvidence(in))
+	pending := social.Uncertain("")
+	pending.Stage = "management_unconfirmed"
+	deadline := time.Now().Add(d.receiptWindow())
+	const maxReads = 3
+	for attempt := 0; attempt < maxReads; attempt++ {
+		ref, res := d.managedReceipt(ctx, v, in, started, before, "")
+		if res.Code == "verification" {
+			return d.challenge(v.Page)
+		}
+		if res.Code != "" {
+			return pending
+		}
+		if ref != "" {
+			return social.Verified(v.Account, ref)
+		}
+		delay := d.receiptStep() << attempt
+		if attempt+1 == maxReads || time.Until(deadline) <= delay || browser.Sleep(ctx, delay) != nil {
+			break
+		}
 	}
 	return pending
 }

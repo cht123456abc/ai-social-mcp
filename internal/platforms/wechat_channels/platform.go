@@ -24,6 +24,7 @@ func Site() creator.Site {
 	return creator.Site{Platform: "wechat_channels", Origin: "https://channels.weixin.qq.com", Home: "/platform", List: "/platform/post/list", Upload: "/platform/post/create",
 		ProfileSelector: `.finder-card.finder-info,.account-info,header`, HandlePattern: `视频号\s*(?:ID|id|帐号|账号)\s*[:：]\s*([\w.@-]+)`,
 		QRSelector: ".login-qrcode-wrap .qrcode-wrap iframe", QRSwitchSelector: "button.js_switchToNormal", UploadEntryButton: "发表视频", Frame: true, ShadowHost: shadowHost,
+		WatchReceipt:      watchReceipt,
 		ReplacementUpload: ".ant-upload-drag .ant-upload-btn > input[type=file][multiple]",
 		LoginGrace:        1500 * time.Millisecond,
 		Button:            "发表", EditPath: "/platform/post/create", Read: posts, Editor: publish}

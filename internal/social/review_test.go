@@ -146,3 +146,34 @@ func TestPreflightHasNoSubmitGrant(t *testing.T) {
 		t.Fatal("unexpected preflight task", count, err)
 	}
 }
+
+func TestUnboundMatchNeverBecomesTaskReceipt(t *testing.T) {
+	d := &reviewOnly{page: testutil.NewRodTarget(t.Context(), "https://demo.example/").Page}
+	s, err := New(filepath.Join(t.TempDir(), "tasks.sqlite"), map[string]Session{"demo": d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	account := "other"
+	if err = s.Install([]Platform{{Name: "demo", Home: "https://demo.example/", Identify: func(context.Context, *rod.Page) Result { return DataResult(account, nil) }, Review: d.Review, AllowUnboundMatch: true}}); err != nil {
+		t.Fatal(err)
+	}
+	old := Uncertain("unbound")
+	old.Platform, old.Source, old.Action, old.Account = "demo", d.Source(), "demo.write", "owner"
+	old.Data = map[string]any{"started_at": "2026-01-01T01:02:03Z"}
+	if !s.store.createTask(old) {
+		t.Fatal("create task")
+	}
+	q := Task{ID: old.ID, Verify: map[string]any{"title": "matching"}}
+	if got := s.CheckTask(t.Context(), q); got.Data["matched_receipt"] != nil || d.reads != 0 {
+		t.Fatal("wrong owner", got)
+	}
+	account = "owner"
+	got := s.CheckTask(t.Context(), q)
+	if got.Submission != "unknown" || got.Receipt != "" || got.Data["matched_receipt"] != "post-1" || d.reads != 1 {
+		t.Fatal(got)
+	}
+	if stored := s.TaskStatus(old.ID); stored.Submission != "unknown" || stored.Data["matched_receipt"] != nil {
+		t.Fatal("changed original", stored)
+	}
+}

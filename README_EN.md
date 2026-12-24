@@ -1,8 +1,12 @@
-# AI Social MCP · v3.7.1
+# AI Social MCP · v3.7.2
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 
-v3.7.1 recognizes captionless WeChat Channels posts so they no longer block subsequent uploads. A login redirect in a read-only tab now prompts an account check. Reconnect after upgrading.
+v3.7.2 fixes WeChat Channels receipts when the editor supplies no post ID. The adapter checks the original account, publication time, short title, caption, public visibility and video checksum against the management list. Reconnect after upgrading.
+
+For delayed Channels receipts, call `social_task` with the original `task_id` and a `verify` object containing the original `title`, `content`, `video` and `visibility`. For older tasks without a submission digest, `data.matched_receipt` reports a unique matching post while preserving the original task status. Do not resubmit.
+
+v3.7.1 recognizes captionless WeChat Channels posts so they no longer block subsequent uploads. A login redirect in a read-only tab now prompts an account check.
 
 v3.7.0 fixes video validation and location selection in WeChat Channels and lets transient login redirects settle before checking identity.
 
