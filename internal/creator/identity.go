@@ -55,11 +55,28 @@ func (s Site) readIdentity(ctx context.Context, page *rod.Page) social.Result {
 	}
 	committed()
 	var res identityProbe
+	var loginSince time.Time
 	for p.GetContext().Err() == nil {
-		if browser.CheckRoute(p) == browser.RouteVerification {
+		route := browser.CheckRoute(p)
+		if route == browser.RouteVerification {
 			return social.Fail("verification", "account", "平台跳转至安全验证页，暂停操作。")
 		}
 		res = s.evalIdentity(p)
+		// A cold SPA can briefly show login before restoring the profile.
+		// A login route never proves ownership, even with a stale badge.
+		if route == browser.RouteLogin && res.State != "verify" && res.State != "mismatch" {
+			res = identityProbe{State: "login"}
+		}
+		if res.State == "login" && s.LoginGrace > 0 {
+			if loginSince.IsZero() {
+				loginSince = time.Now()
+			}
+			if time.Since(loginSince) < s.LoginGrace {
+				res = identityProbe{}
+			}
+		} else {
+			loginSince = time.Time{}
+		}
 		if res.State != "" {
 			break
 		}

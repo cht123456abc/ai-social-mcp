@@ -634,6 +634,16 @@ func testWeChatPublication(t *testing.T, outerEditor, outerList, list, controls,
 // the JS realm and overrides ownerDocument/getRootNode on adopted nodes.
 func TestWeChatShadowPublication(t *testing.T) {
 	t.Parallel()
+	for _, replacement := range []string{"none", "empty", "occupied", "unexpected", "location", "preflight", "conflicts"} {
+		t.Run(replacement, func(t *testing.T) {
+			t.Parallel()
+			testWeChatShadowPublication(t, replacement)
+		})
+	}
+}
+
+func testWeChatShadowPublication(t *testing.T, replacement string) {
+	t.Helper()
 	root := t.TempDir()
 	site := wechat_channels.Site()
 	var clicks atomic.Int32
@@ -675,24 +685,90 @@ func TestWeChatShadowPublication(t *testing.T) {
 			e.getRootNode=()=>view
 		}
 		const button=shadow.querySelector("button")
-		if(button)button.onclick=async()=>{
-			if(!shadow.querySelector("input").files.length)return
-			await fetch("/click",{method:"POST"})
-			body.innerHTML='<div data-feed-id="new">发表成功</div>'
+		if(button){
+			const replacement=%q, original=shadow.querySelector('input[type=file]')
+			const position=shadow.querySelector('.position-display')
+			if(replacement==='conflicts'){
+				position.remove()
+				shadow.querySelector('input[type=radio]').checked=false
+				button.disabled=true
+			}
+			if(replacement==='location'||replacement==='preflight'){
+				position.innerHTML='<div class="position-display-wrap">示例位置</div>'
+				const menu=document.createElement('div')
+				menu.className='location-filter-wrap'
+				menu.hidden=true
+				menu.innerHTML='<div class="location-item"><div class="location-item-info">'+
+					'<div class="name">不显示位置</div></div></div>'
+				position.after(menu)
+				position.firstElementChild.onclick=()=>{menu.hidden=false}
+				menu.firstElementChild.onclick=()=>{
+					position.firstElementChild.textContent='不显示位置'
+					menu.hidden=true
+				}
+			}
+			let selected=false
+			original.addEventListener('change',()=>{
+				selected=original.files.length===1
+				if(replacement==='none'||replacement==='location')return
+				const controls=document.createElement('div')
+				controls.innerHTML='<div class="ant-upload ant-upload-drag"><span class="ant-upload ant-upload-btn">'+
+					'<input type="file" accept="video/mp4,video/x-m4v,video/*" multiple hidden></span></div>'+
+					'<div class="single-cover-uploader-wrap"><input type="file" accept="image/jpeg,image/png" hidden></div>'
+				const input=controls.querySelector('input')
+				if(replacement==='unexpected'||replacement==='conflicts') input.parentElement.className='other-upload'
+				if(replacement==='occupied'){
+					const files=new DataTransfer()
+					files.items.add(new File(['unrelated'],'different.mp4',{type:'video/mp4'}))
+					input.files=files.files
+				}
+				original.replaceWith(controls)
+			})
+			button.onclick=async()=>{
+				if(!selected||position.innerText!=='不显示位置')return
+				await fetch("/click",{method:"POST"})
+				body.innerHTML='<div data-feed-id="new">发表成功</div>'
+			}
 		}
-		</script>`, markup)
+		</script>`, markup, replacement)
 	}))
 	defer srv.Close()
 	site.Origin = srv.URL
+	site.SetTestTiming(3*time.Second, 1500*time.Millisecond, 3*time.Second, 3*time.Second, 100*time.Millisecond, 70*time.Millisecond)
 	_, s := localService(t, root, site)
 	defer s.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	account := s.InspectAccount(ctx, site.Platform).Account
+	args := map[string]any{"title": "新作", "content": "", "video": prepareTestMedia(t, root, "sample.mp4"), "visibility": "公开可见"}
+	if replacement == "preflight" {
+		args["preflight_only"] = true
+	}
 	r := s.Run(ctx, social.RunArgs{
 		Scope: social.Scope{Action: "post.publish", Platform: site.Platform, Account: account, Confirm: true},
-		Args:  map[string]any{"title": "新作", "content": "", "video": prepareTestMedia(t, root, "sample.mp4"), "visibility": "公开可见"},
+		Args:  args,
 	})
+	if replacement == "preflight" {
+		if clicks.Load() != 0 || r.State != "ok" || r.Submission != "not_sent" || r.Data["ready"] != true || r.ID != "" || r.Receipt != "" {
+			t.Fatalf("expected ready without submission: clicks=%d result=%+v", clicks.Load(), r)
+		}
+		return
+	}
+	if replacement == "conflicts" {
+		issues := fmt.Sprint(r.Data["issues"])
+		for _, reason := range []string{"upload_unverified", "schedule_not_ready", "location_missing", "submit_button_disabled"} {
+			if clicks.Load() != 0 || r.Submission != "not_sent" || !strings.Contains(issues, reason) || strings.Contains(issues, "新作") {
+				t.Fatalf("missing redacted issue %s: %+v", reason, r)
+			}
+		}
+		return
+	}
+	if replacement == "occupied" || replacement == "unexpected" {
+		if clicks.Load() != 0 || r.Submission != "not_sent" || r.Data["reason"] != "upload_unverified" {
+			t.Fatalf("replacement must block submission: clicks=%d result=%+v", clicks.Load(), r)
+		}
+		return
+	}
 	if clicks.Load() != 1 || r.Submission != "verified" || r.Receipt != "new" {
 		t.Fatalf("clicks=%d result=%+v", clicks.Load(), r)
 	}

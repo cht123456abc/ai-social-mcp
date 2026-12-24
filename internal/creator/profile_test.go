@@ -87,6 +87,8 @@ func TestInspectCreatorAccount(t *testing.T) {
 					doc = tc.guest
 				case 3:
 					doc += tc.conflict
+				case 5:
+					doc = tc.guest + `<script>history.replaceState({},'', '/login.html');setTimeout(()=>{history.replaceState({},'', '/platform');document.body.innerHTML='<header>视频号ID：owner</header>'},450)</script>`
 				case 4:
 					doc = "<div hidden>" + doc + "</div>"
 				}
@@ -105,6 +107,12 @@ func TestInspectCreatorAccount(t *testing.T) {
 			got = s.InspectAccount(ctx, slot)
 			if got.Code != "" || got.Account == "" || got.Account == owner {
 				t.Fatal("changed account", got)
+			}
+			if tc.platform == "wechat_channels" {
+				mode.Store(5)
+				if got = s.InspectAccount(ctx, slot); got.Account != owner {
+					t.Fatal("transient login should resolve to the current owner", got)
+				}
 			}
 			mode.Store(2)
 			got = s.InspectAccount(ctx, slot)

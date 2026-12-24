@@ -11,10 +11,11 @@ import (
 )
 
 type VideoPost struct {
-	Title      string `json:"title"`
-	Content    string `json:"content,omitempty"`
-	Video      string `json:"video" jsonschema:"MP4 绝对路径"`
-	Visibility string `json:"visibility"`
+	Title         string `json:"title"`
+	Content       string `json:"content,omitempty"`
+	Video         string `json:"video" jsonschema:"MP4 绝对路径"`
+	Visibility    string `json:"visibility"`
+	PreflightOnly bool   `json:"preflight_only,omitempty" jsonschema:"仅预检，会上传但不发表"`
 }
 
 func (s Site) ValidatePost(in VideoPost) error {
@@ -30,7 +31,9 @@ func (s Site) ValidatePost(in VideoPost) error {
 
 func (s Site) prepare(ctx context.Context, v social.View, in VideoPost) (social.Intent, social.Result) {
 	post := publication.Post{Title: in.Title, Content: in.Content, Video: in.Video, Visibility: in.Visibility}
-	return publication.Prepare(ctx, v, post, s.publish)
+	plan, r := publication.Prepare(ctx, v, post, s.publish)
+	plan.PreflightOnly = in.PreflightOnly
+	return plan, r
 }
 
 func (s Site) Registration(summary string) social.Platform {

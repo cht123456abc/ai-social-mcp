@@ -8,10 +8,11 @@ type Site struct {
 	ProfileSelector, HandlePattern, QRSelector, QRText           string
 	QRSwitchSelector, UploadEntryButton                          string
 	Read, Editor, Button, EditPath, Verification                 string
-	EditQuery, ShadowHost                                        string
+	EditQuery, ShadowHost, ReplacementUpload                     string
 	PrivateCardReceipt                                           bool
 	Private                                                      bool
 	Frame                                                        bool
+	LoginGrace                                                   time.Duration
 	fillTimeout, configureTimeout, submitTimeout, receiptTimeout time.Duration
 	receiptInterval, pollInterval                                time.Duration
 }

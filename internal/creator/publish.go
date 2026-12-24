@@ -20,7 +20,7 @@ import (
 // A separate creator-home check is required even on pages without an account
 // badge. A conflicting badge on the upload/edit page always vetoes the action.
 type publishOwner struct {
-	Selector, Pattern, Handle, ShadowHost string
+	Selector, Pattern, Handle, ShadowHost, ReplacementUpload string
 }
 
 //go:embed publish_guard.js
@@ -76,11 +76,15 @@ const uploadInput = `(originURL,path,frame,owner,expected,name,size)=>{` + publi
  if(el.files.length)return
  if(!expected)return el
  if(el!==expected)return false
+ const root=rootOf(el)
  const original=()=>{
    const inputs=candidates()
-   return el.isConnected?inputs.length===1&&inputs[0]===el:inputs.length===0
+   if(el.isConnected)return inputs.length===1&&inputs[0]===el
+   if(!inputs.length)return true
+   // Some editors mount an empty replace-video control after accepting the original file.
+   return !!owner.ReplacementUpload&&inputs.length===1&&root.host&&rootOf(inputs[0])===root&&
+     inputs[0].matches(owner.ReplacementUpload)&&inputs[0].files.length===0
  }
- const root=rootOf(el)
  return windowOf(root).__creatorPublish?.bind(el,name,size,()=>rootOf(el)===root&&locate()===el,original)===true
 }`
 
@@ -144,16 +148,33 @@ func (d Site) openUpload(p *rod.Page) bool {
 // form both on entry and in the window and target capture handlers.
 const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button,stage)=>{` + publishPage + `
  const visible=(d,s)=>[...d.querySelectorAll(s)].filter(isVisible)
+ const siteEditor=SITE_EDITOR
+ const buttons=doc=>visible(doc,'button,[role=button]').filter(e=>e.innerText.trim()===button)
+ const buttonIssue=btns=>btns.length!==1?'submit_button_missing':btns[0].matches(':disabled,[aria-disabled=true]')?'submit_button_disabled':''
  const resolve=()=>{
    if(!onPage(editQuery))return 'route_mismatch'
    if(!sameOwner())return 'account_mismatch'
    const docs=documents()
    const fields=docs.flatMap(d=>visible(d,'input[placeholder*="标题"]'))
    const editors=docs.flatMap(d=>visible(d,'[contenteditable]:not([contenteditable=false])'))
-   if(fields.length!==1||editors.length!==1||rootOf(fields[0])!==rootOf(editors[0]))return 'editor_missing'
-   const field=fields[0],editor=editors[0],doc=rootOf(field)
-   if(!docs.includes(doc)||!windowOf(doc).__creatorPublish?.ready(doc))return 'upload_unverified'
    const norm=s=>String(s||'').replace(/\u200b/g,'').replace(/\r\n?/g,'\n').replace(/[\t \u00a0]+/g,' ').replace(/ *\n */g,'\n').replace(/\n+/g,'\n').trim()
+   const unique=fields.length===1&&editors.length===1&&rootOf(fields[0])===rootOf(editors[0])
+   const field=fields[0],editor=editors[0],doc=unique?rootOf(field):docs.length===1?docs[0]:null
+   const uploaded=doc&&docs.includes(doc)&&windowOf(doc).__creatorPublish?.ready(doc)
+   if(stage==='diagnose'){
+     const issues=[]
+     if(!unique)issues.push('editor_missing')
+     if(!uploaded)issues.push('upload_unverified')
+     if(doc){
+       const checks=siteEditor(doc,stage,visibility,()=>null,()=>{})
+       if(Array.isArray(checks))issues.push(...checks)
+       else if(typeof checks==='string')issues.push(checks)
+       issues.push(buttonIssue(buttons(doc)))
+     }
+     return {issues:[...new Set(issues.filter(Boolean))]}
+   }
+   if(!unique)return 'editor_missing'
+   if(!uploaded)return 'upload_unverified'
    if(stage==='fill'||stage==='title'){
      if(field.value||norm(editor.innerText))return 'fields_not_empty'
      return field
@@ -162,16 +183,16 @@ const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button
    if(stage==='body')return norm(editor.innerText)?'fields_not_empty':editor
    if(norm(editor.innerText)!==norm(body))return 'content_mismatch'
    const controls=[field,editor]
-   const res=(SITE_EDITOR)(doc,stage,visibility,el=>el,(...nodes)=>controls.push(...nodes))
+   const res=siteEditor(doc,stage,visibility,el=>el,(...nodes)=>controls.push(...nodes))
    if(typeof res==='string')return res
    if(stage==='configure'&&res?.nodeType===1)return {target:res,controls}
    if(res!==true)return 'configure_control_unavailable'
-   const btns=visible(doc,'button,[role=button]').filter(e=>e.innerText.trim()===button)
-   if(btns.length!==1)return 'submit_button_missing'
-   if(btns[0].matches(':disabled,[aria-disabled=true]'))return 'submit_button_disabled'
+   const btns=buttons(doc),issue=buttonIssue(btns)
+   if(issue)return issue
    return {target:btns[0],controls,ready:true}
  }
  const initial=resolve()
+ if(stage==='diagnose')return typeof initial==='string'?{issues:[initial]}:initial
  if(stage==='title'||stage==='body')return typeof initial==='string'?undefined:initial
  if(typeof initial==='string')return stage==='submit'?initial:{ok:false,reason:initial}
  if(stage==='fill'||(stage==='configure'&&initial.ready))return {ok:true}
@@ -203,8 +224,9 @@ const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button
 }`
 
 type formState struct {
-	OK     bool   `json:"ok"`
-	Reason string `json:"reason,omitempty"`
+	Issues []string `json:"issues,omitempty"`
+	OK     bool     `json:"ok"`
+	Reason string   `json:"reason,omitempty"`
 }
 
 var publishReasonText = map[string]string{
@@ -340,7 +362,7 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	if handle == "" || v.Identity.Account != v.Account {
 		return publishFail("account_mismatch", "upload_input", "account_mismatch", "")
 	}
-	badge := publishOwner{d.ProfileSelector, d.HandlePattern, handle, d.ShadowHost}
+	badge := publishOwner{d.ProfileSelector, d.HandlePattern, handle, d.ShadowHost, d.ReplacementUpload}
 	file := d.input(p, badge, in.Video)
 	if file == nil {
 		return publishFail("page_changed", "upload_input", "upload_input_missing", "未找到视频上传控件，尚未点击发布。")
@@ -364,14 +386,34 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 		}
 		return st, nil
 	}
-	if r := d.waitFormStage(ctx, p, run, "fill", d.fillWindow()); r.Code != "" {
+	// One read-only pass over the same document on failure. Never return
+	// free-form page data or perform another upload for diagnostics.
+	diagnose := func(r social.Result) social.Result {
+		if r.Data == nil || ctx.Err() != nil || (r.Code != "timeout" && r.Code != "page_changed") {
+			return r
+		}
+		st, err := run("diagnose")
+		if err == nil {
+			var issues []string
+			for _, reason := range st.Issues {
+				if publishReasonText[reason] != "" {
+					issues = append(issues, reason)
+				}
+			}
+			if len(issues) > 0 {
+				r.Data["issues"] = issues
+			}
+		}
 		return r
+	}
+	if r := d.waitFormStage(ctx, p, run, "fill", d.fillWindow()); r.Code != "" {
+		return diagnose(r)
 	}
 	if !fillFields(p, field, in.Title, in.Content) {
-		return publishFail("page_changed", "fill_fields", "type_failed", "填写标题或正文失败，尚未点击发布。")
+		return diagnose(publishFail("page_changed", "fill_fields", "type_failed", "填写标题或正文失败，尚未点击发布。"))
 	}
 	if r := d.waitFormStage(ctx, p, run, "configure", d.configureWindow()); r.Code != "" {
-		return r
+		return diagnose(r)
 	}
 	// Read only the selected snapshot's metadata. Without it, require a platform ID.
 	seconds := 0
@@ -415,6 +457,11 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 			reason = "eval_failed"
 		}
 		return publishFail("page_changed", "submit_preflight", reason, "")
+	}
+	if submit == nil {
+		r := social.DataResult(v.Account, map[string]any{"ready": true})
+		r.Stage = "publish_preflight"
+		return r
 	}
 	started := time.Now()
 	attempted := false

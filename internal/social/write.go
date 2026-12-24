@@ -9,8 +9,9 @@ import (
 )
 
 type Intent struct {
-	Execute func(context.Context, Submit) Result
-	Cleanup func()
+	Execute       func(context.Context, Submit) Result
+	Cleanup       func()
+	PreflightOnly bool
 }
 
 type Submit func(click func() error) error
@@ -51,6 +52,16 @@ func Observe(ctx context.Context, evidence any) {
 func (s *Service) executeIntent(ctx context.Context, source string, scope Scope, plan Intent, pageOK func(bool) bool) (out Result) {
 	if ctx.Err() != nil {
 		return Fail("cancelled", "preflight", "任务登记前已取消。")
+	}
+	// Rehearsals still require write permission and identity checks. Never
+	// create a submission record or hand the adapter a click grant.
+	if plan.PreflightOnly {
+		r := plan.Execute(ctx, nil)
+		if r.Submission != "not_sent" || r.ID != "" || r.Receipt != "" ||
+			(r.Code == "" && (r.State != "ok" || ctx.Err() != nil || !pageOK(false))) {
+			return PageError()
+		}
+		return r
 	}
 	id := rand.Text()
 	pending := guidance(Uncertain(id))

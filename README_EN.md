@@ -1,8 +1,12 @@
-# AI Social MCP · v3.6.0
+# AI Social MCP · v3.7.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 
-v3.6.0 treats an explicit publish request as approval for that post, fixes WeChat Channels list and editor detection, and prevents Chrome launches in the restricted Codex command sandbox on macOS. Reconnect after upgrading.
+v3.7.0 fixes video validation and location selection in WeChat Channels and lets transient login redirects settle before checking identity. Reconnect after upgrading.
+
+WeChat Channels and Douyin still publish in one call. For troubleshooting, pass `"preflight_only": true` in the `args` of `post.publish`. This requires write approval, uploads the video, fills the form and checks the account without clicking Publish. Success returns `ready=true` and `submission=not_sent`. Form failures can include multiple checks in `data.issues`.
+
+v3.6.0 treats an explicit publish request as approval for that post, fixes WeChat Channels list and editor detection, and prevents Chrome launches in the restricted Codex command sandbox on macOS.
 
 v3.5.1 sets a UTF-8 locale for isolated Chrome on Linux to support Chinese media filenames.
 

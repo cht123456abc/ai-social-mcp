@@ -114,3 +114,35 @@ func TestReceiptCheckpoint(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPreflightHasNoSubmitGrant(t *testing.T) {
+	s, err := New(filepath.Join(t.TempDir(), "tasks.sqlite"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	scope := Scope{Platform: "demo", Account: "owner", Action: "demo.write"}
+	for _, tc := range []struct {
+		result          Result
+		onOrigin, ready bool
+	}{
+		{DataResult("owner", map[string]any{"ready": true}), true, true},
+		{DataResult("owner", map[string]any{"ready": true}), false, false},
+		{Verified("owner", "unexpected"), true, false},
+	} {
+		plan := Intent{PreflightOnly: true, Execute: func(_ context.Context, submit Submit) Result {
+			if submit != nil {
+				t.Fatal("preflight received a submit grant")
+			}
+			return tc.result
+		}}
+		r := s.executeIntent(t.Context(), "fixture", scope, plan, func(bool) bool { return tc.onOrigin })
+		if (r.State == "ok") != tc.ready || r.Submission != "not_sent" || r.ID != "" || r.Receipt != "" {
+			t.Fatal(r)
+		}
+	}
+	var count int
+	if err := s.store.QueryRow("SELECT count(*) FROM tasks").Scan(&count); err != nil || count != 0 {
+		t.Fatal("unexpected preflight task", count, err)
+	}
+}
