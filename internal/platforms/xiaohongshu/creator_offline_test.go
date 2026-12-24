@@ -300,16 +300,8 @@ func TestRodOfflineCreator(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := s.Run(ctx, publishRequest(map[string]any{"title": "样例video", "content": "离线正文", "video": path}))
-		if r.Next != "act" || r.Data["op"] != "upload" || r.Submission != "not_sent" {
+		if r.Receipt != "created-video" || r.Submission != "verified" || r.Next != "" {
 			t.Fatal(r)
-		}
-		if err := os.WriteFile(path, []byte("changed"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		act := social.BrowserArgs{Platform: "xiaohongshu", Action: "act", Op: "upload", Ref: r.Data["ref"].(string)}
-		got := s.RunBrowser(ctx, act)
-		if got.Next != "deliver_then_repair" || got.Receipt != "created-video" || s.RunBrowser(ctx, act).Code != "invalid_input" {
-			t.Fatal(got)
 		}
 		site.mu.Lock()
 		defer site.mu.Unlock()

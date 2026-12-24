@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.8.0
+# AI Social MCP · v3.9.0
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -12,7 +12,9 @@
 | 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
 | 抖音 `douyin` | MP4，公开或仅自己可见 |
 
-v3.8.0 恢复智能层控件操作。确定层失效后，优先在原授权内接管，核实交付后再按成功路径自主修复。兼容抖音空替换控件和小红书视频预览。更新后重连 MCP。
+v3.9.0 支持在无平台驱动的站点自主探索和执行授权任务。已有能力失效时从现场接管，沿真实成功路径修复。升级后请重连 MCP。
+
+v3.8.0 恢复智能层控件操作，兼容抖音空替换控件和小红书视频预览。
 
 v3.7.2 修复视频号回执识别。编辑器缺少作品编号时，自动比对原账号作品列表、发表时间、短标题、正文、公开状态和原视频校验值。更新后重连 MCP。
 
@@ -33,7 +35,7 @@ v3.5.0 支持一次查齐发布条件。抖音私密视频可凭新增作品卡�
 ## 三大宗旨
 
 - **轻量化**。单个 Go 程序，浏览器按需启动，常规任务少读文档、少调用。
-- **自我进化**。智能层接管已有任务，先交付再修复。未覆盖的查询可探索，高频需求经用户同意后固化。
+- **自我进化**。智能层观察页面并自主操作，先交付再修复。未覆盖业务也可在授权内完成，高频需求经同意后固化。
 - **高扩展性**。平台包独立增删，共享会话、授权和任务账本。详见[项目宗旨](VISION.md)。
 
 ## 安装
@@ -61,7 +63,7 @@ go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
 
 - `social_connect` 接收 `platform` 和官方 HTTPS 首页 `url`。预置或已登记站点可省略网址。提示用户登录后关闭本次所有窗口，放弃时取消调用。接入成功即停，登录状态留待实际任务核验。
 - `social_inspect` 返回当前连接的运行版本。传 `platform` 列能力，加 `action` 查参数，可同时传 `live=true` 核对账号和写入开关。副账号写作 `douyin:work`。
-- `social_browser` 用 `open/snapshot/act/screenshot/wait/close` 探索登记主机和指定的 `read_pages`。按快照中的 `ref` 和 `ops` 操作查询控件。写入仅用 `next=act` 返回的一次性编号继续原任务，可能直接提交。见[接管说明](docs/configuration.md#智能层接管)。
+- `social_browser` 在登记站点自主探索。查询用 `open`，未覆盖的授权写入用 `begin`，确定层未提交且返回 `next=act` 时用原 `grant` 取快照。按页面反馈选择操作，最终用 `submit`，独立核实用 `verify`。见[接管说明](docs/configuration.md#智能层接管)。
 - `social_run` 执行已注册能力。在已启用写入的配置中，用户明确说“发布”或“发到某平台”即授权本次发布。Agent 核对本人账号、素材、文案和可见范围后直接传 `confirm=true`，只问缺失或冲突的内容。用户可委托选材或拟稿，Agent 将选定素材的绝对路径传给工具。
 - `social_task` 按 `task_id` 查原账本。断线丢失任务号时，到原账号的作品管理页核实。小红书传 `verify: {}` 可在原账号复核关联作品。已核实的回执无需再查。结果不明时，在原账号只读核实。
 

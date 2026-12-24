@@ -9,7 +9,7 @@ import (
 )
 
 type Intent struct {
-	path          string
+	Files, Values []string // Frozen inputs available to an authorized browser task.
 	Execute       func(context.Context, Submit) Result
 	Cleanup       func()
 	PreflightOnly bool
@@ -85,22 +85,11 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 	// A grant expires even on panic. A failed click may already have reached the site.
 	var mu sync.Mutex
 	var delivered, closed bool
-	var traceMu sync.Mutex
 	var sent time.Time
-	trace := plan.path
-	if trace != "" {
-		ctx = context.WithValue(ctx, stepKey{}, func(name string) {
-			traceMu.Lock()
-			defer traceMu.Unlock()
-			if len(trace) < 192 {
-				trace += "." + name
-			}
-		})
-	}
 	submit := func(click func() error) error {
 		mu.Lock()
 		defer mu.Unlock()
-		if closed || plan.path != "" && !sent.IsZero() || click == nil || ctx.Err() != nil || !pageOK(true) {
+		if closed || click == nil || ctx.Err() != nil || !pageOK(true) {
 			return errors.New("submission unavailable")
 		}
 		delivered = false
@@ -115,15 +104,6 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 			return err
 		}
 		delivered = true
-		if plan.path != "" {
-			traceMu.Lock()
-			trace += ".submit"
-			defer traceMu.Unlock()
-			if pending.Data == nil {
-				pending.Data = map[string]any{}
-			}
-			pending.Data["pending_path"] = trace
-		}
 		pending.Stage = "click_confirmed"
 		_ = s.store.complete(pending)
 		return nil
@@ -166,10 +146,6 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 	}
 	done := Verified(scope.Account, r.Receipt)
 	done.ID, done.Platform, done.Action, done.Source, done.AdapterVersion = id, scope.Platform, scope.Action, source, Version
-	if plan.path != "" {
-		path, _ := pending.Data["pending_path"].(string)
-		repairPath(&done, path)
-	}
 	if !s.store.complete(done) {
 		return pending
 	}

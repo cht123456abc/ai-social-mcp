@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
-	"github.com/go-rod/rod/lib/proto"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -292,10 +291,6 @@ func writesEnabled(d Session) bool {
 	return ok && gate.WritesEnabled()
 }
 func (s *Service) withPage(ctx context.Context, p Platform, c Capability, in Scope, run func(context.Context, View) Result) (out Result) {
-	return s.usePage(ctx, p, c, in, nil, run)
-}
-
-func (s *Service) usePage(ctx context.Context, p Platform, c Capability, in Scope, h *handoff, run func(context.Context, View) Result) (out Result) {
 	timeout := time.Minute
 	if c.write {
 		timeout = 5 * time.Minute
@@ -322,15 +317,7 @@ func (s *Service) usePage(ctx context.Context, p Platform, c Capability, in Scop
 	start := time.Now()
 	session.Acquire(30 * time.Second)
 	defer d.Release()
-	if h != nil {
-		if !s.offers.CompareAndDelete(in.Platform, h) {
-			return expired()
-		}
-		h.timer.Stop()
-		defer h.dispose()
-	} else {
-		s.forget(in.Platform)
-	}
+	s.forget(in.Platform)
 	pace := in.Action
 	if c.write {
 		pace = "write"
@@ -365,23 +352,7 @@ func (s *Service) usePage(ctx context.Context, p Platform, c Capability, in Scop
 		v.Root = root.DataRoot()
 	}
 	if c.access == Self {
-		identityPage := v.Page
-		if h != nil {
-			if time.Now().After(h.until) || !writesEnabled(d) {
-				return expired()
-			}
-			same, err := v.Page.Evaluate(rod.Eval(`function(){return this===document}`).This(h.document))
-			if err != nil || !same.Value.Bool() {
-				return expired()
-			}
-			check, err := v.Page.Browser().Context(ctx).Page(proto.TargetCreateTarget{Background: true})
-			if err != nil {
-				return BrowserUnavailable("browser", err)
-			}
-			defer check.Close()
-			identityPage = check
-		}
-		id := p.Identify(ctx, identityPage)
+		id := p.Identify(ctx, v.Page)
 		if id.Code != "" {
 			return id
 		}
@@ -391,14 +362,14 @@ func (s *Service) usePage(ctx context.Context, p Platform, c Capability, in Scop
 		if in.Account != "" && in.Account != id.Account {
 			return Fail("account_mismatch", "account", "账号不符，请核对登录状态。")
 		}
-		if !onOrigin(identityPage, p.Home) {
+		if !onOrigin(v.Page, p.Home) {
 			return Fail("origin_mismatch", "preflight", "账号页来源不符。")
 		}
 		v.Account, v.Identity = id.Account, id
 	}
 	if c.write {
 		v.commit = func(plan *Intent) Result {
-			if !onOrigin(v.Page, p.Home) && !(h != nil && c.submitOrigin != "" && onOrigin(v.Page, c.submitOrigin)) {
+			if !onOrigin(v.Page, p.Home) {
 				return Fail("origin_mismatch", "preflight", "目标页来源不符。")
 			}
 			pageOK := func(submitting bool) bool {
@@ -416,13 +387,10 @@ func (s *Service) usePage(ctx context.Context, p Platform, c Capability, in Scop
 				return onOrigin(v.Page, p.Home)
 			}
 			r := s.executeIntent(ctx, d.Source(), in, *plan, pageOK)
-			if h == nil && r.option != nil && pageOK(false) {
-				return s.offer(ctx, d, v.Page, in, plan, r)
+			if !plan.PreflightOnly && r.Submission == "not_sent" && r.State == "failed" && r.ID == "" && (r.Code == "page_changed" || r.Code == "timeout") && ctx.Err() == nil && pageOK(false) {
+				return s.handoff(d, in, c, plan, r)
 			}
 			return r
-		}
-		if h != nil {
-			return v.commit(&Intent{Execute: h.run, path: h.route})
 		}
 		return run(ctx, v)
 	}

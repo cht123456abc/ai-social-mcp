@@ -2,9 +2,8 @@ package xiaohongshu
 
 import (
 	"context"
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"time"
-
-	"github.com/go-rod/rod/lib/proto"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
@@ -14,7 +13,7 @@ func prepare(ctx context.Context, v social.View, in publication.Post) (social.In
 	return publication.Prepare(ctx, v, in, execute)
 }
 
-func execute(ctx context.Context, v social.View, in publication.Post, submit social.Submit) social.Result {
+func execute(ctx context.Context, v social.View, in publication.Post, submit social.Submit) (result social.Result) {
 	page := v.Page.Context(ctx)
 	public := in.Visibility == "公开可见"
 	red, _ := v.Identity.Data["red_id"].(string)
@@ -39,11 +38,11 @@ func execute(ctx context.Context, v social.View, in publication.Post, submit soc
 			return social.Fail("page_changed", stage, "无法核实原账号的笔记管理页，未提交。")
 		}
 	}
-	remove, err := page.EvalOnNewDocument(publishGuard)
+	remove, err := browser.EditorGuard(page, publishGuard)
 	if err != nil {
 		return social.Fail("page_changed", "publish_preflight", "无法启用提交保护。")
 	}
-	defer remove()
+	defer remove(&result)
 	if in.Visibility == "仅自己可见" {
 		removePrivate, err := page.EvalOnNewDocument(privateGuard)
 		if err != nil {
@@ -52,30 +51,6 @@ func execute(ctx context.Context, v social.View, in publication.Post, submit soc
 		defer removePrivate()
 	}
 	fn, err := prepareNote(ctx, page, in, badge)
-	if err == errUploadTab {
-		r := social.Fail("page_changed", "publish_preflight", "上传入口改用标签页角色。")
-		return social.Offer(r, "upload", "role.tab", func(ctx context.Context, grant social.Submit) social.Result {
-			v.Page = v.Page.Context(ctx)
-			if current, err := creatorIdentity(v.Page, red); err != nil || current != badge {
-				return social.Fail("account_mismatch", "publish_preflight", "上传前创作者身份变化。")
-			}
-			if ok, err := v.Page.Eval(`()=>window.__socialPublish('upload')`); err != nil || !ok.Value.Bool() {
-				return social.PageError()
-			}
-			social.Step(ctx, "select_tab")
-			fn, err := uploadNote(ctx, v.Page, in)
-			if err == nil {
-				social.Step(ctx, "upload")
-				social.Step(ctx, "fill")
-			}
-			return finishNote(ctx, v, in, grant, red, badge, prior, managed, fn, err)
-		})
-	}
-	return finishNote(ctx, v, in, submit, red, badge, prior, managed, fn, err)
-}
-
-func finishNote(ctx context.Context, v social.View, in publication.Post, submit social.Submit, red string, badge creatorBadge, prior profileSnapshot, managed map[string]managedNote, fn *proto.RuntimeRemoteObject, err error) social.Result {
-	page, public := v.Page.Context(ctx), in.Visibility == "公开可见"
 	if err != nil {
 		return social.Fail("page_changed", "publish_preflight", "未能核实创作账号、素材或发布表单，请核对页面。")
 	}

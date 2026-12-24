@@ -1,4 +1,4 @@
-const runSmartSnapshot = (limit, prefix) => {
+const runSmartSnapshot = (limit, prefix, edit) => {
   const maxItems = Math.max(1, Math.min(120, Number(limit) || 60))
   const clip = (s, n) => {
     const t = String(s || '').replace(/\s+/g, ' ').trim()
@@ -40,7 +40,14 @@ const runSmartSnapshot = (limit, prefix) => {
     }
   }
 
+  // Include open shadow trees and same-origin frames, even on unregistered sites.
+  for (const entry of docs) {
+    for(const host of entry.doc.querySelectorAll('*')) {
+      if(host.shadowRoot && docs.length < 60) docs.push({doc:host.shadowRoot,frame:entry.frame})
+    }
+  }
   const selector = [
+    'label','[tabindex]','[onclick]','[role=option]','[role=radio]','[role=combobox]',
     'summary', 'a[href]', 'button', 'input', 'textarea', 'select',
     '[role="button"]', '[role="link"]', '[role="tab"]', '[role="menuitem"]',
     '[role="checkbox"]', '[role="switch"]', '[role="combobox"]', '[role="textbox"]',
@@ -52,9 +59,24 @@ const runSmartSnapshot = (limit, prefix) => {
   const controls = new Map()
   const url = location.href
   const operations = el => {
-    if (el.matches(':disabled,[aria-disabled=true],input[type=password],input[type=file]') ||
+    if (el.matches(':disabled,[aria-disabled=true],input[type=password],input[autocomplete=one-time-code],input[autocomplete^=cc-]') ||
         el.closest('[inert],[aria-hidden=true]')) return []
+    if(el.matches('input[type=file]')) return edit && !el.webkitdirectory ? ['upload'] : []
     const ops = ['scroll']
+    if(edit) {
+      const link=el.closest('a[href]')
+      if(link && (link.download || link.hasAttribute('download') || link.target && link.target!=='_self' ||
+        !['http:','https:'].includes(link.protocol) || link.origin!==location.origin))return ops
+      ops.push('click')
+      if(el.matches('select') && !el.multiple) ops.push('select')
+      if(!el.readOnly && (el.matches('textarea') || el.isContentEditable ||
+          (el.matches('input') && ['text','url','email','tel','number','search','date','time'].includes(el.type))))
+        ops.push('type')
+      ops.push('press')
+      return ops
+    }
+    if (el.matches('a[href]') && !el.hasAttribute('download') && (!el.target || el.target==='_self') &&
+        el.origin===location.origin && ['http:','https:'].includes(el.protocol)) ops.push('click')
     if (el.closest('form,a,[form],[contenteditable]')) return ops
     if (el.matches('summary,[role=tab],button[aria-expanded][aria-controls]')) ops.push('click')
     if (el.matches('input[type=search],input[role=searchbox]') && ['search','text'].includes(el.type) && !el.readOnly)
@@ -64,14 +86,29 @@ const runSmartSnapshot = (limit, prefix) => {
   }
   const fingerprint = el => [el.ownerDocument.URL, el.tagName, el.type, el.value,
     el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-controls'),
-    el.getAttribute('aria-expanded'), clip(el.innerText, 100)].join('\n')
-  const act = (ref,op,text) => {
+    el.getAttribute('aria-expanded'), el.getAttribute('href'), el.getAttribute('accept'), el.checked, el.innerText].join('\n')
+  const resolve = (ref,op) => {
     const bound = controls.get(ref)
     if (!bound || location.href !== url || !bound.ops.includes(op)) return false
     const {el,stamp} = bound
-    if (!el.isConnected || !isVisible(el) || fingerprint(el)!==stamp || !operations(el).includes(op)) return false
+    if (!el.isConnected || (op!=='upload' && !isVisible(el)) || fingerprint(el)!==stamp || !operations(el).includes(op)) return false
     const win = el.ownerDocument.defaultView
     if (!win || (win!==window && win.frameElement?.contentDocument!==el.ownerDocument)) return false
+    return el
+  }
+  const describe = (ref,op,final,text) => {
+    const el=resolve(ref,op)
+    if(!el)return ''
+    if (!final && el.form && ((op==='click' && ['submit','image'].includes(el.type)) ||
+        (op==='press' && text==='Enter'))) return ''
+    const kind=el.isContentEditable?'editable':el.tagName.toLowerCase()
+    const safe=['input','button','label','select','textarea','editable','a','summary'].includes(kind)?kind:'element'
+    return safe
+  }
+  const act = (ref,op,text) => {
+    const el=resolve(ref,op)
+    if(!el)return false
+    const win=el.ownerDocument.defaultView
     switch(op) {
       case 'scroll':
         if (text) return false
@@ -82,13 +119,26 @@ const runSmartSnapshot = (limit, prefix) => {
         win.HTMLElement.prototype.click.call(el)
         break
       case 'type':
-        if (!text) return false
-        Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value').set.call(el,text)
+        if (!edit && !text) return false
+        if(el.isContentEditable){
+          el.focus()
+          if(resolve(ref,op)!==el)return false
+          const range=el.ownerDocument.createRange()
+          range.selectNodeContents(el)
+          const selection=win.getSelection()
+          selection.removeAllRanges()
+          selection.addRange(range)
+          if(!el.ownerDocument.execCommand('insertText',false,text))return false
+          break
+        }
+        const proto=el.matches('textarea')?win.HTMLTextAreaElement.prototype:win.HTMLInputElement.prototype
+        Object.getOwnPropertyDescriptor(proto,'value').set.call(el,text)
         el.dispatchEvent(new win.Event('input',{bubbles:true}))
         break
       case 'press':
-        if (!['ArrowUp','ArrowDown','Escape'].includes(text)) return false
-        el.dispatchEvent(new win.KeyboardEvent('keydown',{key:text,bubbles:true}))
+        if (!['ArrowUp','ArrowDown','Escape'].includes(text) && !(edit && ['Enter','Tab','ArrowLeft','ArrowRight',' '].includes(text))) return false
+        el.dispatchEvent(new win.KeyboardEvent('keydown',{key:text,bubbles:true,cancelable:true}))
+        el.dispatchEvent(new win.KeyboardEvent('keyup',{key:text,bubbles:true}))
         break
       case 'select': {
         const matches=[...el.options].filter(o=>!o.matches(':disabled') && o.label===text)
@@ -155,7 +205,10 @@ const runSmartSnapshot = (limit, prefix) => {
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') item.disabled = true
       if (isFileInput && !visible) item.hidden = true
 
-      const ops = visible ? operations(el) : []
+      if(edit && isFileInput) item.accept=clip(el.accept,100)
+      if(edit && ['checkbox','radio'].includes(inputType)) item.checked=el.checked
+      if(edit && (tag==='textarea' || tag==='select' || ['text','search'].includes(inputType))) item.value=clip(el.value,100)
+      const ops = visible || isFileInput ? operations(el) : []
       if (ops.length) {
         item.ref = prefix + elements.length
         item.ops = ops
@@ -171,7 +224,9 @@ const runSmartSnapshot = (limit, prefix) => {
   let textBudget = 2400
   for (const entry of docs) {
     if (textBudget <= 0) break
-    const raw = String(entry.doc.body?.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+    const content = entry.doc.body?.innerText ?? [...entry.doc.children]
+      .filter(isVisible).map(el=>el.innerText).join('\n')
+    const raw = String(content).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
     if (!raw) continue
     if (raw.length > textBudget) {
       textParts.push(raw.slice(0, textBudget) + '…')
@@ -190,5 +245,5 @@ const runSmartSnapshot = (limit, prefix) => {
     element_count: elements.length,
   }
   if (iframes.length > 0) out.iframes = iframes
-  return {out,act}
+  return {out,act,resolve,describe}
 }

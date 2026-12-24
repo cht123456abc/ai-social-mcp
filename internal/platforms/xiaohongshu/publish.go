@@ -30,8 +30,6 @@ const (
 	aiDeclarationOption = "笔记含AI合成内容"
 )
 
-var errUploadTab = errors.New("upload tab changed")
-
 func prepareNote(ctx context.Context, page *rod.Page, in publication.Post, badge creatorBadge) (*proto.RuntimeRemoteObject, error) {
 	setup := page.Timeout(20 * time.Second)
 	defer setup.CancelTimeout()
@@ -69,9 +67,6 @@ func prepareNote(ctx context.Context, page *rod.Page, in publication.Post, badge
 	}
 	v, err := setup.Eval(`expected => window.__socialPublish("start",expected)`, expected)
 	if err != nil || !v.Value.Bool() {
-		if alt, e := page.Eval(`()=>window.__socialPublish('alternative')`); e == nil && alt.Value.Bool() {
-			return nil, errUploadTab
-		}
 		return nil, errors.New("creator account or tab mismatch")
 	}
 	return uploadNote(ctx, page, in)

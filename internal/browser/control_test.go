@@ -1,0 +1,300 @@
+package browser
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
+)
+
+// The fixture has no platform driver, known control IDs, or scripted fallback.
+// The test client discovers controls from successive live snapshots.
+func TestIndependentBrowser(t *testing.T) {
+	var posts atomic.Int32
+	const account = "owner-test"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/entry":
+			fmt.Fprintf(w, `<header>owner-test</header><main></main><script>
+const root=document.querySelector('main').attachShadow({mode:'open'})
+root.innerHTML='<button>Compose</button>'
+const compose=root.querySelector('button')
+compose.onclick=()=>{
+ if(%d && compose.innerText==='Compose'){compose.innerText='Advance';return}
+ root.innerHTML='<textarea placeholder="message"></textarea><input hidden type="file"><select><option>Public</option><option>Only me</option></select><button>Review</button>'
+ root.querySelector('button').onclick=async()=>{
+  const file=root.querySelector('input').files[0]
+  if(!file || await file.text()!=='frozen' || root.querySelector('textarea').value!=='approved' || root.querySelector('select').value!=='Only me')return
+  root.innerHTML='<form><button type="submit">Finish</button></form>'
+  root.querySelector('button').onclick=async(event)=>{
+    event.preventDefault()
+    const reply=await fetch('/send',{method:'POST'})
+    document.body.insertAdjacentHTML('beforeend','<p>'+await reply.text()+'</p>')
+  }
+ }
+}
+</script>`, posts.Load()%2)
+		case "/send":
+			if r.Method == "POST" {
+				fmt.Fprintf(w, "receipt-%d", posts.Add(1))
+			}
+		case "/history":
+			fmt.Fprintf(w, "<header>owner-test</header><article>receipt-%d</article>", posts.Load())
+		case "/wrong":
+			fmt.Fprintf(w, "<header>other</header><article>receipt-%d</article>", posts.Load())
+		}
+	}))
+	defer srv.Close()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewProfile("unlisted", root, os.Getenv("AI_SOCIAL_CHROME"))
+	d.Host = strings.TrimPrefix(srv.URL, "http://")
+	d.AllowLoopbackSmartURL = true
+	const slot = "unlisted:work"
+	db := filepath.Join(root, "tasks.sqlite")
+	s, err := social.New(db, map[string]social.Session{slot: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if s != nil {
+			_ = s.Close()
+		}
+	})
+	ctx := t.Context()
+	path := filepath.Join(root, "asset.txt")
+	begin := social.BrowserArgs{Platform: slot, Action: "begin", Business: "media.create", Key: "first", URL: srv.URL + "/entry", Authorize: &social.Authorization{Account: account, Confirm: true, Files: []string{path}, Values: []string{"approved", "Only me"}}}
+	if s.RunBrowser(ctx, begin).Code != "permission" {
+		t.Fatal("writes disabled")
+	}
+	d.AllowWrites = true
+	begin.Authorize.Confirm = false
+	if s.RunBrowser(ctx, begin).Code != "confirmation_required" {
+		t.Fatal("no authorization")
+	}
+	begin.Authorize.Confirm = true
+	for i := 1; i <= 3; i++ {
+		if err = os.WriteFile(path, []byte("frozen"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		begin.Key = fmt.Sprint(i)
+		r := s.RunBrowser(ctx, begin)
+		if r.Code != "" {
+			t.Fatal("begin", r)
+		}
+		if err = os.WriteFile(path, []byte("modified"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		grant := r.Data["grant"].(string)
+		cmd := func(action, op, ref, text string) social.BrowserArgs {
+			return social.BrowserArgs{Platform: slot, Grant: grant, Action: action, Op: op, Ref: ref, Text: text}
+		}
+		find := func(name string) string {
+			t.Helper()
+			for _, raw := range r.Data["elements"].([]any) {
+				el := raw.(map[string]any)
+				if el["text"] == name || el["type"] == name || el["placeholder"] == name || el["tag"] == name {
+					return el["ref"].(string)
+				}
+			}
+			t.Fatal("not found", name, r)
+			return ""
+		}
+		step := func(op, name, text string) {
+			t.Helper()
+			req := cmd("act", op, find(name), text)
+			r = s.RunBrowser(ctx, req)
+			if r.Code != "" || r.Submission != "in_progress" {
+				t.Fatal(op, r)
+			}
+			if old := s.RunBrowser(ctx, req); old.Code == "" {
+				t.Fatal("reused control")
+			}
+		}
+		if s.RunBrowser(ctx, social.BrowserArgs{Platform: slot, Grant: grant, Action: "open", URL: "https://elsewhere.invalid/"}).Code != "permission" {
+			t.Fatal("cross origin")
+		}
+		step("click", "Compose", "")
+		if strings.Contains(r.Data["text"].(string), "Advance") {
+			step("click", "Advance", "")
+		}
+		if s.RunBrowser(ctx, cmd("act", "select", find("select"), "Public")).Code == "" {
+			t.Fatal("changed audience")
+		}
+		if s.RunBrowser(ctx, cmd("act", "type", find("message"), "different")).Code == "" || s.RunBrowser(ctx, cmd("act", "upload", find("file"), path)).Code == "" {
+			t.Fatal("replaced text or file")
+		}
+		if i%2 == 0 {
+			step("select", "select", "Only me")
+		}
+		step("type", "message", "approved")
+		step("upload", "file", "1")
+		if i%2 != 0 {
+			step("select", "select", "Only me")
+		}
+		step("click", "Review", "")
+		if got := s.RunBrowser(ctx, cmd("act", "click", find("Finish"), "")); got.Code == "" || posts.Load() != int32(i-1) {
+			t.Fatal("form submitted during preparation", got)
+		}
+		final := cmd("submit", "click", find("Finish"), "")
+		r = s.RunBrowser(ctx, final)
+		if r.Submission != "unknown" || r.ID == "" || posts.Load() != int32(i) || s.RunBrowser(ctx, final).Submission != "unknown" {
+			t.Fatal("commit", r, posts.Load())
+		}
+		verify := cmd("verify", "", "", fmt.Sprintf("receipt-%d", i))
+		verify.URL = srv.URL + "/entry#again"
+		if s.RunBrowser(ctx, verify).Submission != "unknown" {
+			t.Fatal("same document")
+		}
+		verify.URL = srv.URL + "/wrong"
+		if s.RunBrowser(ctx, verify).Submission != "unknown" {
+			t.Fatal("wrong account")
+		}
+		verify.URL = srv.URL + "/history"
+		wrong := verify
+		wrong.Text = account
+		if s.RunBrowser(ctx, wrong).Submission != "unknown" {
+			t.Fatal("account echoed as receipt")
+		}
+		done := s.RunBrowser(ctx, verify)
+		if done.Submission != "verified" || done.ID != r.ID || done.Data["repair_path"] == nil || (done.Data["evolution"] != nil) != (i == 3) {
+			t.Fatal("verify", done)
+		}
+		if replay := s.RunBrowser(ctx, begin); replay.ID != done.ID || posts.Load() != int32(i) {
+			t.Fatal("duplicate", replay)
+		}
+		if strings.Contains(fmt.Sprint(done.Data), "approved") {
+			t.Fatal("text leaked")
+		}
+	}
+	// Losing the process after input must never create a second submission.
+	begin.Key = "interrupted"
+	task := s.RunBrowser(ctx, begin)
+	if task.Code != "" {
+		t.Fatal(task)
+	}
+	first := task.Data["elements"].([]any)[0].(map[string]any)
+	op := social.BrowserArgs{Platform: slot, Grant: task.Data["grant"].(string), Action: "act", Op: "click", Ref: first["ref"].(string)}
+	interrupted := s.RunBrowser(ctx, op)
+	if interrupted.Submission != "in_progress" || interrupted.ID == "" {
+		t.Fatal(interrupted)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = nil
+	next, err := social.New(db, map[string]social.Session{slot: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if replay := next.RunBrowser(ctx, begin); replay.ID != interrupted.ID || replay.Submission != "unknown" || posts.Load() != 3 {
+		t.Fatal(replay)
+	}
+	if next.RunBrowser(ctx, op).Code == "" {
+		t.Fatal("stale grant after restart")
+	}
+	paths, _ := filepath.Glob(filepath.Join(root, "upload-*"))
+	if len(paths) != 0 {
+		t.Fatal("snapshot leaked")
+	}
+}
+
+// A registered write that fails before submission must not need a fallback
+// callback, selector, or even an editor described by the driver.
+func TestGenericHandoff(t *testing.T) {
+	const home = "https://demo.example/"
+	root := t.TempDir()
+	d := NewProfile("demo", root, os.Getenv("AI_SOCIAL_CHROME"))
+	d.AllowWrites = true
+	s, err := social.New(filepath.Join(root, "ledger"), map[string]social.Session{"demo": d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	if err := d.Start(); err != nil {
+		t.Fatal(err)
+	}
+	router := d.Browser.Context(ctx).HijackRequests()
+	if err := router.Add("*", "", func(h *rod.Hijack) {
+		u := h.Request.URL()
+		if u.Host != "demo.example" {
+			h.Response.Fail(proto.NetworkErrorReasonBlockedByClient)
+			return
+		}
+		html := "<header>owner</header>"
+		switch u.Path {
+		case "/editor":
+			html += `<button onclick="this.outerHTML='<p>record-317</p>'">Finish</button>`
+		case "/history":
+			html += "<p>record-317</p>"
+		}
+		h.Response.SetHeader("Content-Type", "text/html; charset=utf-8").SetBody(html)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	go router.Run()
+	cap := social.Write("record.create", "demo", func(struct{}) error { return nil }, func(ctx context.Context, v social.View, _ struct{}) (social.Intent, social.Result) {
+		return social.Intent{Execute: func(context.Context, social.Submit) social.Result {
+			v.Page.MustNavigate(home + "editor").MustWaitLoad()
+			return social.Fail("page_changed", "editor", "form missing")
+		}}, social.Success()
+	})
+	var changed atomic.Bool
+	identify := func(ctx context.Context, p *rod.Page) social.Result {
+		p.MustNavigate(home).MustWaitLoad()
+		if changed.Load() {
+			return social.DataResult("other", nil)
+		}
+		return social.DataResult("owner", nil)
+	}
+	if err := s.Install([]social.Platform{{Name: "demo", Home: home, Identify: identify, Capabilities: []social.Capability{cap}}}); err != nil {
+		t.Fatal(err)
+	}
+	r := s.Run(ctx, social.RunArgs{Scope: social.Scope{Platform: "demo", Account: "owner", Action: "record.create", Confirm: true}})
+	if r.Next != "act" || r.Submission != "not_sent" {
+		t.Fatal(r)
+	}
+	req := social.BrowserArgs{Platform: "demo", Action: "snapshot", Grant: r.Data["grant"].(string)}
+	snap := s.RunBrowser(ctx, req)
+	if snap.Code != "" {
+		t.Fatal(snap)
+	}
+	for _, row := range snap.Data["elements"].([]any) {
+		el := row.(map[string]any)
+		if el["text"] == "Finish" {
+			req.Ref = el["ref"].(string)
+		}
+	}
+	req.Action = "submit"
+	req.Op = "click"
+	changed.Store(true)
+	if res := s.RunBrowser(ctx, req); res.Code != "account_mismatch" || res.ID != "" {
+		t.Fatal(res)
+	}
+	changed.Store(false)
+	pending := s.RunBrowser(ctx, req)
+	if pending.Submission != "unknown" || s.TaskStatus(pending.ID).Submission != "unknown" {
+		t.Fatal(pending)
+	}
+	done := s.RunBrowser(ctx, social.BrowserArgs{Platform: "demo", Grant: req.Grant, Action: "verify", Text: "record-317", URL: home + "history"})
+	if done.Submission != "verified" || done.Next != "deliver_then_repair" || done.ID != pending.ID || fmt.Sprint(done.Data["repair_path"]) != "[snapshot submit.click.button verified]" {
+		t.Fatal(done)
+	}
+	if again := s.RunBrowser(ctx, req); again.Code == "" {
+		t.Fatal("grant still valid")
+	}
+}

@@ -1,12 +1,13 @@
 (origin, button) => {
   if (location.origin !== origin) return
+  const capture = typeof guardOptions === "undefined" ? true : guardOptions
   const block = e => {
     e.preventDefault()
     e.stopImmediatePropagation()
   }
 
   // A replacement document never inherits a selected file or a submit grant.
-  let pending, uploaded, alternate
+  let pending, uploaded
   const rootOf = el => Node.prototype.getRootNode.call(el)
   const fileEvent = e => {
     const input = e.composedPath()[0]
@@ -27,11 +28,11 @@
       }
     }
   }
-  for (const type of ['input', 'change']) window.addEventListener(type, fileEvent, true)
+  for (const type of ['input', 'change']) window.addEventListener(type, fileEvent, capture)
 
   let attempt
   // Match the click to its bound button and check the form at delivery.
-  window.addEventListener('submit', block, true)
+  window.addEventListener('submit', block, capture)
   window.addEventListener('click', e => {
     const clicked = e.composedPath()[0]
     if (clicked !== attempt?.target && !e.composedPath().some(node =>
@@ -44,15 +45,9 @@
     } finally {
       if (!valid) block(e)
     }
-  }, true)
+  }, capture)
 
   Object.defineProperty(window, '__creatorPublish', {value: Object.freeze({
-    pin(node) {
-      if (alternate || !uploaded || rootOf(node) !== uploaded.root) return false
-      alternate = node
-      return true
-    },
-    same(node) { return alternate === node && node.isConnected },
     bind(input, name, size, current, original) {
       if (pending || uploaded || !current()) return false
       const root = rootOf(input)
@@ -61,8 +56,8 @@
         // File changes and form submissions can stop at the shadow boundary.
         for (const type of ['input', 'change']) root.addEventListener(type, e => {
           if (!e.composed) fileEvent(e)
-        }, true)
-        root.addEventListener('submit', block, true)
+        }, capture)
+        root.addEventListener('submit', block, capture)
       }
       pending = {root, input, name, size, current, original}
       return true

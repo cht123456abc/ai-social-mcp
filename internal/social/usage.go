@@ -27,6 +27,9 @@ func (s *Service) recordBusiness(c BrowserArgs, result *Result) {
 		}
 		return
 	}
+	if steps, ok := result.Data["steps"].([]string); ok && len(steps) > 0 {
+		result.Data["repair_path"] = steps
+	}
 	count, err := s.store.completeBusiness(c.Platform, name, c.Key, time.Now())
 	if err == nil && count >= suggestionThreshold {
 		result.Data["evolution"] = map[string]any{"action": name, "count": count, "suggest": true}

@@ -93,6 +93,11 @@ func Prepare(ctx context.Context, v social.View, in Post, execute func(context.C
 		}
 	}
 	var plan social.Intent
+	plan.Files = in.Images
+	if in.Video != "" {
+		plan.Files = []string{in.Video}
+	}
+	plan.Values = append([]string{in.Title, in.Content, in.Visibility}, in.Tags...)
 	plan.Cleanup = clean
 	plan.Execute = func(ctx context.Context, submit social.Submit) social.Result {
 		return execute(ctx, v, in, submit)

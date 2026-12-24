@@ -58,7 +58,9 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 			}
 		}
 		if r.Next == "act" {
-			text += " op=" + r.Data["op"].(string) + " ref=" + r.Data["ref"].(string)
+			if token, ok := r.Data["grant"].(string); ok {
+				text += " grant=" + token
+			}
 		}
 		if r.Next == "deliver_then_repair" {
 			text += " 先交付并停止业务操作，再按 repair_path 自主修复，写入仅离线回归。"
@@ -83,7 +85,7 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 	})
 }
 func server(s *social.Service) *mcp.Server {
-	instructions := "social_connect 一次，已知官网免搜索。登录后关本次全部窗口，成功即停不验登。参数齐 social_run，只问缺项或冲突。明确要求发布即授权本次，核对账号、素材、文案、范围，按委托选材拟稿，传 confirm=true。各平台独立交付。未知按 task_id 或原管理页只读核实，禁止重发。只读查询失效或 not_sent 且 next=act 优先 social_browser 接管，禁止用浏览器替代受保护提交。verified 停写，先交付再按成功路径自主修复。无路径先只读诊断。"
+	instructions := "social_connect 一次，已知官网免搜索。登录后关本次全部窗口，成功即停不验登。参数齐 social_run。明确要求发布即授权本次，核对账号、素材、文案、范围，按委托拟稿选材，confirm=true。缺能力、explore 或 not_sent 且 next=act 用 social_browser 自主探索。未知只读核实，禁止重发。各平台独立交付，再按成功路径自主修复。无路径先只读诊断。"
 	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions})
 	register(srv, "social_run", "执行已注册能力。写入传准确 account。用户明确要求发布时直接传 confirm=true，无需再次确认。", s.Run)
 	register(srv, "social_inspect", "查运行版本和平台。传 platform 列能力，加 action 查参数，可同时传 live=true 核验账号与写入开关。session 可选 release、qr 或 cdp。", func(ctx context.Context, v struct {
@@ -137,6 +139,6 @@ func server(s *social.Service) *mcp.Server {
 		}
 		return s.Connect(ctx, v.Platform, home, v.Relogin)
 	})
-	register(srv, "social_browser", "智能层 open/snapshot/screenshot/wait/close。act 传 ref、op。探索按 ops 配 text，写入仅用 next=act 的原编号，可能直接提交。完成查询 close 带 business、key。提示固化时询问，拒绝用 decline。", s.RunBrowser)
+	register(srv, "social_browser", "查询 open/snapshot/act/wait/screenshot，成功 close 带 business、key，拒绝固化 decline。授权新写入 begin 传 url、business、key、authorize。接管用原 grant 取 snapshot。按 ref、op、text 操作，上传序号从 1 起。最终动作 submit 一次，verify 传新回执 text 和独立页 url。", s.RunBrowser)
 	return srv
 }

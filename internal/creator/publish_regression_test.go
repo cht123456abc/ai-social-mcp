@@ -293,7 +293,7 @@ func TestPublishConfigureTimeoutReturnsNotSent(t *testing.T) {
 	}
 
 	res := s.Run(ctx, cmd)
-	if res.State != "failed" || res.Submission != "not_sent" || res.Code != "timeout" || res.Stage != "publish_preflight" || res.Next != "stop" || res.ID != "" {
+	if res.State != "failed" || res.Submission != "not_sent" || res.Code != "timeout" || res.Stage != "publish_preflight" || res.Next != "act" || res.Data["grant"] == nil || res.ID != "" {
 		t.Fatalf("expected clean not_sent preflight timeout, got %+v", res)
 	}
 	if res.Data["phase"] != "configure" || res.Data["reason"] != "uploading" {

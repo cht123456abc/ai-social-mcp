@@ -1,8 +1,10 @@
-# AI Social MCP · v3.8.0
+# AI Social MCP · v3.9.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
 
-v3.8.0 restores interactive exploration and protected handoff. Deliver each verified result first, then repair the adapter using the successful steps. Also handles the empty Douyin replacement control and the Xiaohongshu video preview. Reconnect MCP after upgrading.
+v3.9.0 lets an Agent explore live pages and complete authorized tasks without a platform driver. When an existing capability fails, deliver the result first and use the successful steps to repair the adapter. Reconnect MCP after upgrading.
+
+v3.8.0 restored interactive exploration and updated Douyin and Xiaohongshu media checks.
 
 v3.7.2 fixes WeChat Channels receipts when the editor supplies no post ID. The adapter checks the original account, publication time, short title, caption, public visibility and video checksum against the management list. Reconnect after upgrading.
 
@@ -57,7 +59,7 @@ Configure a client that supports structured results. Use absolute paths for the 
 
 - Call `social_connect` once with `platform` and the official HTTPS homepage in `url`. Registered or bundled origins can omit the URL. Ask the user to sign in and close all windows opened by this call, or cancel to abandon it. Stop on connection success.
 - Use `social_inspect` for discovery. Supply a platform to list actions, then an action to get its input schema. For example, `{"platform":"douyin","action":"post.publish"}` is static. Add `live=true` to the same request to check the account and write setting.
-- Use `social_browser` to explore the registered host and declared `read_pages`. Use `act` with a snapshot reference for query controls. Protected writes require the one-time continuation from `next=act`. See [handoff](docs/configuration-en.md#smart-handoff).
+- Use `social_browser` for live exploration. Start queries with `open` and new authorized writes with `begin`. On `not_sent` plus `next=act`, take a snapshot with the original grant. Choose actions from live feedback, use `submit` once and check the outcome with `verify`. See [handoff](docs/configuration-en.md#smart-handoff).
 - Call `social_run` directly when inputs are known. On an enabled profile, an explicit publish request authorizes that post. Check the account, media, text and visibility, then pass `confirm=true` without asking again. Ask only about missing or conflicting details. Users may delegate media selection or drafting.
 - Query `social_task` by `task_id`. If a disconnect loses the ID, check the original account’s post list. Add `verify: {}` to recheck a linked Xiaohongshu receipt in the original profile. A verified receipt ends the task.
 

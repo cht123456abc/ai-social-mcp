@@ -6,7 +6,7 @@ type Service struct {
 	platforms    map[string]Platform
 	newBrowser   func(string, string) Connector
 	readFailures sync.Map // most recent failed read per profile
-	offers       sync.Map // one expiring protected continuation per slot
+	grants       sync.Map // active browser tasks, isolated by exact slot
 	sessions     sync.Map // exact account slot -> Session
 	store        *ledger
 	guard        *RiskGuard
@@ -39,7 +39,7 @@ func (s *Service) SetCDPEnabled(enabled bool) { s.cdpEnabled = enabled }
 
 func (s *Service) Close() error {
 	s.sessions.Range(func(_, d any) bool { d.(Session).Close(); return true })
-	s.offers.Range(func(k, _ any) bool { s.forget(k.(string)); return true })
+	s.grants.Range(func(k, _ any) bool { s.forget(k.(string)); return true })
 	return s.store.Close()
 }
 

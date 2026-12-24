@@ -1,6 +1,7 @@
 // Installed before the creator application's own event handlers. Bound to this
 // document only. A navigation drops all upload references and the armed button.
 (() => {
+  const capture = typeof guardOptions === "undefined" ? true : guardOptions
   const editorURL = 'https://creator.xiaohongshu.com/publish/publish?source=official'
   const onEditor = () => location.href === editorURL || location.href === editorURL + '&from=tab_switch'
   if (window !== top || !onEditor()) return
@@ -128,7 +129,7 @@
         input.value = ''
       }
     }
-  }, true)
+  }, capture)
   // The video editor replaces the upload panel. Only trust preview URLs
   // created from the exact File observed during the authorized change.
   const previewURLs = new Set()
@@ -203,7 +204,7 @@
       } finally {
         if (!allow) stop(event)
       }
-    }, true)
+    }, capture)
   }
   function commit(target) {
     if (!matches(target)) return false
@@ -231,20 +232,9 @@
       case 'start': {
         if (expected) return false
         expected = data
-        const tab = one(shown('.creator-tab').filter(selectable).filter(el => label(el) === expected.tab))
+        const tab = one(shown('.creator-tab').filter(selectable).filter(el => label(el) === expected.tab)) || (smartTab = alternateTab())
         if (!owner() || !enabled(tab)) return false
         tab.click()
-        return true
-      }
-      case 'alternative': {
-        const tab = alternateTab()
-        if (!tab) return false
-        smartTab = tab
-        return true
-      }
-      case 'upload': {
-        if (!smartTab || smartTab !== alternateTab()) return false
-        HTMLElement.prototype.click.call(smartTab)
         return true
       }
       case 'input': {

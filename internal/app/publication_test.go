@@ -273,7 +273,7 @@ func TestRepairGuidance(t *testing.T) {
 		clicks                 int32
 	}{
 		{"challenge", "user", "not_sent", 0},
-		{"changed", "diagnose", "not_sent", 0},
+		{"changed", "act", "not_sent", 0},
 		{"unknown", "verify_first", "unknown", 1},
 	} {
 		s := publicationService(t, path, "demo", f)
@@ -290,7 +290,7 @@ func TestRepairGuidance(t *testing.T) {
 		if json.Unmarshal(raw, &r) != nil || r.Next != tc.next || r.Submission != tc.submission || f.clicks.Load() != tc.clicks {
 			t.Fatalf("%s: %s clicks=%d", tc.mode, raw, f.clicks.Load())
 		}
-		if tc.mode == "changed" && (!strings.Contains(r.Advice, "missing button") || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "只读诊断")) {
+		if tc.mode == "changed" && (!strings.Contains(r.Advice, "missing button") || r.Data["grant"] == nil || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "grant=")) {
 			t.Fatal(r)
 		}
 	}

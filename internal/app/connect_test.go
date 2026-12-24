@@ -267,8 +267,8 @@ func TestCandidateSessionTools(t *testing.T) {
 	}
 	client := publicationClient(t, s)
 	instructions := client.InitializeResult().Instructions
-	if strings.Contains(instructions, "未覆盖操作用 social_browser") || !strings.Contains(instructions, "只读查询") ||
-		!strings.Contains(instructions, "禁止用浏览器替代") {
+	if strings.Contains(instructions, "未覆盖操作用 social_browser") || !strings.Contains(instructions, "自主探索") ||
+		!strings.Contains(instructions, "禁止重发") {
 		t.Fatal(instructions)
 	}
 	call := func(tool string, args map[string]any) social.Result {

@@ -3,132 +3,361 @@ package social
 import (
 	"context"
 	"crypto/rand"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/media"
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 )
 
-// Only compiled adapters can offer a continuation. No caller-provided JS,
-// selectors, files, arguments or submit callback enter the editor.
-type alternative struct {
-	op, route string
-	run       func(context.Context, Submit) Result
+// BrowserWork is a permission boundary. It contains no step list, editor
+// selector, callback into a business driver, or caller-supplied executable code.
+type BrowserWork struct {
+	Home, SubmitOrigin, Account string
+	Files, Values               []string
+	Page                        *rod.Page
+	Close                       func()
+	Controls                    *proto.RuntimeRemoteObject
+	Before                      map[string]bool
+	Submitted                   bool
+	CheckAccount                func(context.Context, *rod.Page) Result
 }
 
-func Offer(failure Result, op, route string, run func(context.Context, Submit) Result) Result {
-	if failure.State == "failed" && failure.ID == "" && failure.Receipt == "" && failure.Submission == "not_sent" && (failure.Code == "page_changed" || failure.Code == "timeout") &&
-		ValidName(op) && validBusiness(route) && run != nil {
-		failure.option = &alternative{op, route, run}
-	}
-	return failure
+type controller interface {
+	Session
+	Acquire(time.Duration)
+	KeepEditor(time.Duration)
+	DataRoot() string
+	Control(context.Context, *BrowserWork, BrowserArgs, func(string) bool) Result
 }
 
-type handoff struct {
-	*alternative
-	scope    Scope
-	ref      string
-	document *proto.RuntimeRemoteObject
-	cleanup  func()
-	until    time.Time
-	timer    *time.Timer
+type grant struct {
+	mu              sync.Mutex
+	work            BrowserWork
+	scope           Scope
+	key, token, id  string
+	repair, started bool
+	steps           []string
+	until           time.Time
+	timer           *time.Timer
+	cleanup         func()
 }
 
-func (h *handoff) dispose() {
-	if h.cleanup != nil {
-		h.cleanup()
-	}
-}
+const lifetime = 10 * time.Minute
 
-func (s *Service) forget(slot string) {
-	if old, ok := s.offers.LoadAndDelete(slot); ok {
-		h := old.(*handoff)
-		h.timer.Stop()
-		h.dispose()
-	}
-}
-
-const offerTTL = 2 * time.Minute
-
-// Called with the platform lease held, only after the ledger discarded
-// an unsubmitted attempt. A new use of the editor revokes the old option.
-func (s *Service) offer(ctx context.Context, d Session, page *rod.Page, scope Scope, plan *Intent, r Result) Result {
-	if r.option == nil || plan.PreflightOnly || ctx.Err() != nil || r.ID != "" || r.Submission != "not_sent" || !scope.Confirm {
-		return r
-	}
-	doc, err := page.Evaluate(rod.Eval(`()=>document`).ByObject())
-	if err != nil || doc.ObjectID == "" {
-		return r
-	}
-	h := &handoff{alternative: r.option, scope: scope, document: doc, ref: "w_" + rand.Text(), cleanup: plan.Cleanup, until: time.Now().Add(offerTTL)}
-	plan.Cleanup = nil
-	h.timer = time.AfterFunc(offerTTL, func() {
-		if s.offers.CompareAndDelete(scope.Platform, h) {
-			h.dispose()
+func (s *Service) revoke(g *grant) {
+	if s.grants.CompareAndDelete(g.scope.Platform, g) {
+		g.timer.Stop()
+		if g.work.Close != nil {
+			g.work.Close()
 		}
-	})
-	s.offers.Store(scope.Platform, h)
-	if keep, ok := d.(interface{ KeepEditor(time.Duration) }); ok {
-		keep.KeepEditor(offerTTL)
+		if g.cleanup != nil {
+			g.cleanup()
+		}
 	}
+}
+func (s *Service) forget(slot string) {
+	if value, ok := s.grants.Load(slot); ok {
+		g := value.(*grant)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		s.revoke(g)
+	}
+}
+
+func (s *Service) installGrant(d controller, g *grant) {
+	g.token = rand.Text()
+	g.until = time.Now().Add(lifetime)
+	g.timer = time.AfterFunc(lifetime, func() { g.mu.Lock(); defer g.mu.Unlock(); s.revoke(g) })
+	s.grants.Store(g.scope.Platform, g)
+	d.KeepEditor(lifetime)
+}
+
+// Called under the original profile lease after the unused submit grant
+// was revoked and the unsubmitted ledger reservation was discarded.
+func (s *Service) handoff(session Session, scope Scope, c Capability, plan *Intent, r Result) Result {
+	d, ok := session.(controller)
+	if !ok || !scope.Confirm || !writesEnabled(d) {
+		return r
+	}
+	p := s.platform(scope.Platform)
+	g := &grant{scope: scope, id: rand.Text(), repair: true, cleanup: plan.Cleanup}
+	g.work = BrowserWork{Home: p.Home, SubmitOrigin: c.submitOrigin, Account: scope.Account, Files: plan.Files, Values: plan.Values, CheckAccount: p.Identify}
+	s.installGrant(d, g)
+	plan.Cleanup = nil
 	if r.Data == nil {
 		r.Data = map[string]any{}
 	}
-	r.Data["op"], r.Data["ref"], r.Data["route"] = h.op, h.ref, h.route
-	r.option = nil
+	r.Data["grant"] = g.token
 	r.Next = "act"
-	r.Advice += " 优先用原 platform 和返回的 op、ref 调 social_browser(action=act)，沿用原授权。"
+	r.Advice += " 携原配置和 grant 调 social_browser(snapshot)，根据现场自主接管。用 act 准备，最终操作仅用一次 submit。"
 	return r
 }
 
 func expired() Result {
-	return Fail("invalid_input", "handoff", "接管编号不匹配、已用或失效。若有提交可能，先只读核实原任务。")
+	return Fail("invalid_input", "grant", "授权已失效或不属于此配置。可能已提交时先只读核实。")
 }
 
-func (s *Service) resume(ctx context.Context, in BrowserArgs) Result {
-	v, ok := s.offers.Load(in.Platform)
-	if !ok {
-		return expired()
+func freeze(ctx context.Context, root string, files []string) ([]string, func(), error) {
+	if len(files) == 0 {
+		return nil, nil, nil
 	}
-	h := v.(*handoff)
-	if in.Ref != h.ref || in.Op != h.op || in.Text != "" || in.Limit != 0 {
-		return expired()
+	if root == "" || len(files) > 18 {
+		return nil, nil, os.ErrInvalid
 	}
-	p := s.platform(in.Platform)
-	c, ok := p.find(h.scope.Action)
-	if !ok || !c.write || !h.scope.Confirm {
-		return expired()
+	dir, err := os.MkdirTemp(root, "upload-*")
+	if err != nil {
+		return nil, nil, err
 	}
-	r := s.usePage(ctx, p, c, h.scope, h, nil)
-	r.Platform, r.Action, r.AdapterVersion = in.Platform, h.scope.Action, Version
-	return guidance(r)
+	clean := func() { _ = os.RemoveAll(dir) }
+	var paths []string
+	for i, path := range files {
+		dest := filepath.Join(dir, strconv.Itoa(i), filepath.Base(path))
+		if err = os.Mkdir(filepath.Dir(dest), 0700); err == nil {
+			var f *os.File
+			if f, err = os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400); err == nil {
+				err = media.Copy(ctx, path, f)
+				if e := f.Close(); err == nil {
+					err = e
+				}
+			}
+		}
+		if err != nil {
+			clean()
+			return nil, nil, err
+		}
+		paths = append(paths, dest)
+	}
+	return paths, clean, nil
 }
 
-// Keep only adapter-defined step names in the task, never DOM or arguments.
-func repairPath(r *Result, path string) {
-	if path == "" || r.Submission != "verified" {
-		return
+func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*grant, Result) {
+	a := in.Authorize
+	if !Valid(in.URL, 2048) || a == nil || !a.Confirm || !Valid(a.Account, 128) || !validBusiness(in.Business) || !Valid(in.Key, 128) || in.Grant != "" || len(a.Values) > 64 {
+		return nil, Fail("confirmation_required", "grant", "明确授权后传 business、稳定 key 和 authorize 的 account、confirm、values、files。")
 	}
-	steps := strings.Split(path, ".")
-	if len(steps) > 16 {
-		return
-	}
-	for _, step := range steps {
-		if !ValidName(step) {
-			return
+	for _, v := range a.Values {
+		if len(v) > 16000 {
+			return nil, expired()
 		}
 	}
-	r.Data = map[string]any{"repair_path": append(steps, "verified")}
-	r.Next = "deliver_then_repair"
+	p := s.platform(in.Platform)
+	if _, covered := p.find(in.Business); covered {
+		return nil, Fail("invalid_input", "grant", "已注册能力先调 social_run，仅用原授权接管。")
+	}
+	id := Digest([]string{"browser", in.Platform, in.Business, in.Key})
+	if old := s.TaskStatus(id); old.Code != "not_found" {
+		return nil, old
+	}
+	if _, busy := s.grants.Load(in.Platform); busy {
+		return nil, Fail("busy", "grant", "先结束该配置中的智能层任务。")
+	}
+	files, clean, err := freeze(ctx, d.DataRoot(), a.Files)
+	if err != nil {
+		return nil, Fail("invalid_asset", "grant", "核对授权素材的绝对路径。")
+	}
+	g := &grant{scope: Scope{Platform: in.Platform, Account: a.Account, Action: in.Business, Confirm: true}, key: in.Key, id: id, cleanup: clean}
+	g.work = BrowserWork{Home: p.Home, Account: a.Account, Values: slices.Clone(a.Values), Files: files}
+	s.installGrant(d, g)
+	return g, Success()
 }
 
-// Step records a completed adapter step only while continuing a protected
-// operation. Pass a constant operation name, never data from the page.
-type stepKey struct{}
+func (g *grant) pending() Result {
+	r := guidance(Uncertain(g.id))
+	r.Platform, r.Action, r.Account, r.Source, r.AdapterVersion = g.scope.Platform, g.scope.Action, g.scope.Account, "smart-browser", Version
+	r.Stage = "interacting"
+	if g.work.Submitted {
+		r.Stage = "submit_attempted"
+	}
+	return r
+}
 
-func Step(ctx context.Context, name string) {
-	if report, ok := ctx.Value(stepKey{}).(func(string)); ok && ValidName(name) {
-		report(name)
+// Journal before dispatch, including preparatory events. A web application
+// may save on change. Never assume an interrupted browser task was not sent.
+func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
+	bad := Fail("invalid_input", "grant", "检查授权、操作、控件编号与参数。")
+	if in.Limit < 0 || in.Limit > 120 || in.WaitMS < 0 || in.WaitMS > 10000 || len(in.Text) > 16000 || len(in.URL) > 2048 ||
+		(in.Action != "begin" && (in.Authorize != nil || in.Business != "" || in.Key != "")) ||
+		(in.Action != "open" && in.Action != "begin" && in.Action != "verify" && in.URL != "") {
+		return bad
+	}
+	event := in.Action == "act" || in.Action == "submit"
+	if event && (!Valid(in.Ref, 96) || !ValidName(in.Op)) || !event && (in.Op != "" || in.Ref != "") {
+		return bad
+	}
+	d, ok := s.session(in.Platform).(controller)
+	if !ok || !writesEnabled(d) {
+		return Fail("permission", "grant", "原配置未开启写入。")
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if check := s.checkHome(ctx, s.platform(in.Platform), in.Platform); check.Code != "" {
+		return check
+	}
+	d.Acquire(lifetime)
+	defer func() {
+		if _, live := s.grants.Load(in.Platform); !live {
+			d.KeepEditor(30 * time.Second)
+		}
+		d.Release()
+	}()
+	if ctx.Err() != nil || !writesEnabled(d) {
+		return expired()
+	}
+	var g *grant
+	if in.Action == "begin" {
+		var r Result
+		g, r = s.begin(ctx, d, in)
+		if g == nil {
+			return r
+		}
+		in.Action = "open"
+	} else {
+		v, ok := s.grants.Load(in.Platform)
+		if !ok {
+			return expired()
+		}
+		g = v.(*grant)
+		if g.token != in.Grant {
+			return expired()
+		}
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if current, _ := s.grants.Load(in.Platform); current != g || time.Now().After(g.until) {
+		s.revoke(g)
+		return expired()
+	}
+	defer func() {
+		if recover() != nil {
+			out = PageError()
+			if g.started {
+				out = g.pending()
+			}
+			s.revoke(g)
+		}
+	}()
+	defer func() {
+		if g.started && out.Submission == "not_sent" {
+			if g.work.Submitted {
+				out = g.pending()
+			} else {
+				out.ID = g.id
+				out.Submission = "in_progress"
+			}
+		}
+	}()
+	if in.Action == "close" {
+		s.revoke(g)
+		if g.started {
+			return g.pending()
+		}
+		return DataResult("", map[string]any{"closed": true})
+	}
+	if g.work.Submitted && (event || in.Action == "open") {
+		return g.pending()
+	}
+	if in.Action == "verify" && !g.work.Submitted {
+		return bad
+	}
+	if (in.Op == "type" || in.Op == "select") && !slices.Contains(g.work.Values, in.Text) {
+		return bad
+	}
+	if in.Action == "submit" && in.Op == "scroll" {
+		return bad
+	}
+	if len(g.steps) >= 128 && event {
+		return bad
+	}
+	pace := "browser.interact"
+	if in.Action == "submit" {
+		pace = "write"
+	}
+	if r := s.guard.Before(ctx, in.Platform, pace); r.Code != "" {
+		if in.Authorize != nil {
+			s.revoke(g)
+		}
+		return r
+	}
+	defer func() { s.guard.After(in.Platform, pace, out) }()
+	acted := false
+	before := func(step string) bool {
+		if acted || !event || ctx.Err() != nil || !writesEnabled(d) || time.Now().After(g.until) {
+			return false
+		}
+		if in.Action == "submit" {
+			g.work.Submitted = true
+		}
+		if !g.started {
+			if !s.store.createTask(g.pending()) {
+				return false
+			}
+			g.started = true
+		} else if g.work.Submitted && !s.store.complete(g.pending()) {
+			return false
+		}
+		acted = true
+		g.steps = append(g.steps, step)
+		return true
+	}
+	r := d.Control(ctx, &g.work, in, before)
+	if r.Code != "" {
+		if in.Authorize != nil {
+			s.revoke(g)
+		}
+		if acted || g.work.Submitted {
+			g.work.Submitted = true
+			pending := g.pending()
+			pending.Advice += " " + r.Advice
+			return pending
+		}
+		return guidance(r)
+	}
+	if in.Action == "verify" {
+		if !Valid(r.Receipt, 128) || !g.started {
+			return g.pending()
+		}
+		done := Verified(g.scope.Account, r.Receipt)
+		done.ID, done.Platform, done.Action, done.Source, done.AdapterVersion = g.id, in.Platform, g.scope.Action, "smart-browser", Version
+		done.Data = map[string]any{"repair_path": append(g.steps, "verified")}
+		if g.repair {
+			done.Next = "deliver_then_repair"
+		}
+		if !s.store.complete(done) {
+			return g.pending()
+		}
+		if !g.repair {
+			s.recordBusiness(BrowserArgs{Platform: in.Platform, Business: g.scope.Action, Key: g.key}, &done)
+		}
+		s.revoke(g)
+		return done
+	}
+	if !event && len(g.steps) < 128 {
+		g.steps = append(g.steps, in.Action)
+	}
+	if g.work.Submitted {
+		pending := g.pending()
+		pending.Data = r.Data
+		pending.Advice = "只读查看新回执，用同一 grant、verify、text 和独立核实页 url 核对，禁止重发。"
+		return pending
+	}
+	if r.Data == nil {
+		r.Data = map[string]any{}
+	}
+	r.Data["grant"] = g.token
+	return r
+}
+
+// Older task records may have been created by the v3.8 continuation model.
+func repairPath(r *Result, path string) {
+	if path != "" && r.Submission == "verified" {
+		r.Data = map[string]any{"repair_path": append(strings.Split(path, "."), "verified")}
+		r.Next = "deliver_then_repair"
 	}
 }

@@ -48,7 +48,8 @@ func TestDouyinPublishGuards(t *testing.T) {
 		{"navigate", "window.onstorage=()=>location.replace('/replacement')", "", "submit_preflight", 0},
 		{"smart_title", "heading.placeholder='';heading.ariaLabel='作品标题';pub.onclick=()=>fetch('/clicked').then(()=>location.href='/creator-micro/content/manage')", "", "", 1},
 		{"smart_button", "pub.innerText='';pub.ariaLabel='发布';pub.onclick=()=>fetch('/clicked').then(()=>location.href='/creator-micro/content/manage')", "", "", 1},
-		{"smart_replaced", "heading.placeholder='';heading.ariaLabel='标题'", "", "", 0},
+		{"smart_resume", "heading.placeholder='新版名称';pub.onclick=()=>{if(heading.value==='标题' && bodyField.innerText==='正文' && priv.firstChild.checked && !pubScope.firstChild.checked){localStorage.sent=Number(localStorage.sent||0)+1;document.body.innerHTML='<p>work-591</p>'}}", "", "", 1},
+		{"smart_replaced", "heading.placeholder='新版名称'", "", "", 0},
 		{"smart_owner", "heading.placeholder='';heading.ariaLabel='标题'", "", "", 0},
 		{"smart_unknown", "heading.placeholder='';heading.ariaLabel='标题'", "", "", 1},
 		{"private_card", "pub.onclick=()=>fetch('/clicked').then(()=>location.href='/creator-micro/content/manage')", "", "", 1},
@@ -79,6 +80,10 @@ func TestDouyinPublishGuards(t *testing.T) {
 				case "/replacement":
 					fmt.Fprint(w, `<button style="position:fixed;inset:0" onclick="fetch('/clicked')">发布</button>`)
 				case site.List:
+					if tc.name == "smart_resume" {
+						fmt.Fprint(w, `<div>暂无作品</div><script>if(localStorage.sent==="1")document.body.innerHTML="<p>work-591</p>"</script>`)
+						return
+					}
 					if clicks.Load() == 0 {
 						fmt.Fprint(w, `<div>暂无作品</div>`)
 						return
@@ -151,47 +156,77 @@ func TestDouyinPublishGuards(t *testing.T) {
 				Args:  map[string]any{"title": "标题", "content": "正文", "video": prepareTestMedia(t, root, "local.mp4"), "visibility": "仅自己可见"},
 			}
 			r := s.Run(ctx, cmd)
-			if strings.HasPrefix(tc.name, "smart_") {
-				if r.Next != "act" || r.ID != "" || r.Submission != "not_sent" || clicks.Load() != 0 {
+			if tc.name == "smart_title" || tc.name == "smart_button" {
+				if r.Submission != "verified" || files.Load() != 1 || clicks.Load() != 1 || r.Next != "" {
+					t.Fatal("known alternatives must be deterministic", r)
+				}
+				return
+			}
+			if tc.name == "smart_owner" {
+				if r.Code != "account_mismatch" || r.Data["grant"] != nil || clicks.Load() != 0 {
 					t.Fatal(r)
 				}
-				ref, _ := r.Data["ref"].(string)
-				op := "type"
-				if tc.name == "smart_button" {
-					op = "click"
-				}
-				act := social.BrowserArgs{Platform: "douyin", Action: "act", Ref: ref, Op: op}
-				bad := act
-				bad.Text = "different"
-				if s.RunBrowser(ctx, bad).Code != "invalid_input" {
-					t.Fatal("changed intent")
-				}
-				bad = act
-				bad.Platform = "douyin:other"
-				if s.RunBrowser(ctx, bad).Code != "invalid_input" {
-					t.Fatal("other profile")
-				}
-				if tc.name == "smart_replaced" {
-					session.Page.MustEval(`()=>heading.replaceWith(heading.cloneNode())`)
-				}
-				r = s.RunBrowser(ctx, act)
-				if tc.clicks == 0 {
-					if r.Code == "" || r.Submission != "not_sent" || r.Next == "act" || clicks.Load() != 0 || s.RunBrowser(ctx, act).Code != "invalid_input" {
-						t.Fatal(r)
-					}
-					return
-				}
-				if s.RunBrowser(ctx, act).Code != "invalid_input" || files.Load() != 1 || clicks.Load() != 1 {
-					t.Fatal("replay or repeated upload", r, files.Load(), clicks.Load())
-				}
-				if tc.name == "smart_unknown" {
-					if r.Next != "verify_first" || r.Submission != "unknown" || r.Data["repair_path"] != nil {
-						t.Fatal(r)
-					}
-					return
-				}
-				if r.Next != "deliver_then_repair" || r.Submission != "verified" || s.TaskStatus(r.ID).Data["repair_path"] == nil {
+				return
+			}
+			if tc.name == "smart_resume" {
+				if r.Next != "act" || clicks.Load() != 0 || files.Load() != 1 {
 					t.Fatal(r)
+				}
+				in := social.BrowserArgs{Platform: "douyin", Action: "snapshot", Grant: r.Data["grant"].(string)}
+				snap := s.RunBrowser(ctx, in)
+				for _, step := range [][3]string{{"type", "新版名称", "标题"}, {"type", "div", "正文"}, {"click", "仅自己可见", ""}, {"click", "发布", ""}} {
+					in.Ref = ""
+					for _, el := range snap.Data["elements"].([]any) {
+						m := el.(map[string]any)
+						if m["placeholder"] == step[1] || m["tag"] == step[1] || m["text"] == step[1] {
+							in.Ref, _ = m["ref"].(string)
+							break
+						}
+					}
+					in.Action = "act"
+					if step[1] == "发布" {
+						in.Action = "submit"
+					}
+					in.Op, in.Text = step[0], step[2]
+					snap = s.RunBrowser(ctx, in)
+					if snap.Code != "" && snap.Submission != "unknown" {
+						t.Fatal(step, snap)
+					}
+				}
+				if snap.Submission != "unknown" || snap.Data["text"] != "work-591" || files.Load() != 1 {
+					t.Fatal(snap, clicks.Load(), files.Load())
+				}
+				result := s.RunBrowser(ctx, social.BrowserArgs{Platform: "douyin", Grant: in.Grant, Action: "verify", Text: "work-591", URL: sites["douyin"].Origin + site.List})
+				if result.Submission != "verified" || result.Next != "deliver_then_repair" {
+					t.Fatal(result)
+				}
+				return
+			}
+			if tc.name == "smart_replaced" {
+				if r.Next != "act" || clicks.Load() != 0 {
+					t.Fatal(r)
+				}
+				in := social.BrowserArgs{Platform: "douyin", Action: "snapshot", Grant: r.Data["grant"].(string)}
+				editor := session.Page
+				snap := s.RunBrowser(ctx, in)
+				if snap.Code != "" {
+					t.Fatal(snap)
+				}
+				for _, el := range snap.Data["elements"].([]any) {
+					m := el.(map[string]any)
+					if m["placeholder"] == "新版名称" {
+						in.Ref = m["ref"].(string)
+					}
+				}
+				if in.Ref == "" {
+					t.Fatal("missing runtime control")
+				}
+				in.Action = "act"
+				in.Op = "type"
+				in.Text = "标题"
+				editor.MustEval(`()=>heading.replaceWith(heading.cloneNode())`)
+				if got := s.RunBrowser(ctx, in); got.Code != "invalid_input" || clicks.Load() != 0 {
+					t.Fatal(got)
 				}
 				return
 			}

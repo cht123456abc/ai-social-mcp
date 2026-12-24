@@ -9,7 +9,7 @@ mkdir -p "$scratch/source/internal" "$scratch/data"
 cp go.mod go.sum main.go "$scratch/source/"
 # Exclude every platform implementation, including the shared editors.
 mkdir "$scratch/source/internal/platforms"
-cp -R internal/app internal/browser internal/social internal/testutil "$scratch/source/internal/"
+cp -R internal/app internal/media internal/browser internal/social internal/testutil "$scratch/source/internal/"
 cd "$scratch/source"
 registry=internal/platforms/registry.go
 site=internal/platforms/community

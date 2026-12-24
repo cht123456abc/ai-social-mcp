@@ -8,7 +8,7 @@ import (
 // Review reads the original account and attaches a receipt to the recorded task.
 func (s *Service) CheckTask(ctx context.Context, q Task) Result {
 	old := s.TaskStatus(q.ID)
-	if q.Verify == nil || old.Submission != "unknown" {
+	if old.Source == "smart-browser" || q.Verify == nil || old.Submission != "unknown" {
 		return old
 	}
 	p := s.platform(old.Platform)

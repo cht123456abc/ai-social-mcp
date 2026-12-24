@@ -21,7 +21,6 @@ import (
 // badge. A conflicting badge on the upload/edit page always vetoes the action.
 type publishOwner struct {
 	Selector, Pattern, Handle, ShadowHost, ReplacementUpload string
-	Smart                                                    string
 }
 
 //go:embed publish_guard.js
@@ -152,7 +151,7 @@ const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button
  const siteEditor=SITE_EDITOR
  const accessibleButton=e=>!e.innerText.trim() && e.getAttribute('aria-label')===button && !e.closest('a,form')
  const buttons=doc=>visible(doc,'button,[role=button]').filter(e=>e.innerText.trim()===button ||
-   (owner.Smart==='click' && accessibleButton(e)))
+   (accessibleButton(e)))
  const accessibleTitle=el=>el.type==='text'&&!el.readOnly&&!el.disabled&&
    [el.getAttribute('aria-label'),...[...el.labels||[]].map(l=>l.innerText.trim())].some(v=>/^(作品|视频|短)?标题$/.test(v))
  const buttonIssue=btns=>btns.length!==1?'submit_button_missing':btns[0].matches(':disabled,[aria-disabled=true]')?'submit_button_disabled':''
@@ -161,11 +160,7 @@ const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button
    if(!sameOwner())return 'account_mismatch'
    const docs=documents()
    const fields=docs.flatMap(d=>visible(d,'input[placeholder*="标题"]'))
-   if(owner.Smart==='type'){
-     if(fields.length)return 'control_replaced'
-     fields.push(...docs.flatMap(d=>visible(d,'input').filter(accessibleTitle)))
-     if(fields.length!==1||!windowOf(rootOf(fields[0])).__creatorPublish?.same(fields[0]))return 'control_replaced'
-   }
+   if(!fields.length)fields.push(...docs.flatMap(d=>visible(d,'input').filter(accessibleTitle)))
    const editors=docs.flatMap(d=>visible(d,'[contenteditable]:not([contenteditable=false])'))
    const norm=s=>String(s||'').replace(/\u200b/g,'').replace(/\r\n?/g,'\n').replace(/[\t \u00a0]+/g,' ').replace(/ *\n */g,'\n').replace(/\n+/g,'\n').trim()
    const unique=fields.length===1&&editors.length===1&&rootOf(fields[0])===rootOf(editors[0])
@@ -183,13 +178,7 @@ const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button
      }
      return {issues:[...new Set(issues.filter(Boolean))]}
    }
-   if(!unique) {
-     if(stage==='fill'&&!fields.length&&editors.length===1&&uploaded){
-       const alt=visible(doc,'input').filter(accessibleTitle)
-       if(alt.length===1&&windowOf(doc).__creatorPublish.pin(alt[0]))return 'accessible_title'
-     }
-     return 'editor_missing'
-   }
+   if(!unique)return 'editor_missing'
    if(!uploaded)return 'upload_unverified'
    if(stage==='fill'||stage==='title'){
      if(field.value||norm(editor.innerText))return 'fields_not_empty'
@@ -204,14 +193,7 @@ const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button
    if(stage==='configure'&&res?.nodeType===1)return {target:res,controls}
    if(res!==true)return 'configure_control_unavailable'
    const btns=buttons(doc),issue=buttonIssue(btns)
-   if(issue){
-     if(stage==='configure'&&!btns.length&&owner.Smart===''){
-       const alt=visible(doc,'button,[role=button]').filter(accessibleButton)
-       if(alt.length===1&&!buttonIssue(alt)&&windowOf(doc).__creatorPublish.pin(alt[0]))return 'accessible_submit'
-     }
-     return issue
-   }
-   if(owner.Smart==='click'&&(!accessibleButton(btns[0])||!windowOf(doc).__creatorPublish.same(btns[0])))return 'control_replaced'
+   if(issue)return issue
    return {target:btns[0],controls,ready:true}
  }
  const initial=resolve()
@@ -253,8 +235,6 @@ type formState struct {
 }
 
 var publishReasonText = map[string]string{
-	"accessible_title":              "标题框改用无障碍名称",
-	"accessible_submit":             "提交按钮改用无障碍名称",
 	"route_mismatch":                "发布页路由变化或未停留在预期编辑页",
 	"editor_missing":                "未找到唯一的标题输入框或正文编辑器",
 	"fields_not_empty":              "发布表单初始字段非空",
@@ -340,7 +320,7 @@ func (d Site) waitFormStage(ctx context.Context, p *rod.Page, run func(string) (
 		if st.OK {
 			return social.Success()
 		}
-		if st.Reason == "control_replaced" || st.Reason == "accessible_title" || st.Reason == "accessible_submit" {
+		if st.Reason == "control_replaced" {
 			return publishFail("page_changed", stage, st.Reason, "")
 		}
 		if st.Reason == "account_mismatch" {
@@ -363,7 +343,7 @@ func (d Site) waitFormStage(ctx context.Context, p *rod.Page, run func(string) (
 	return publishFail("timeout", stage, lastReason, "")
 }
 
-func (d Site) publish(ctx context.Context, v social.View, in publication.Post, submit social.Submit) social.Result {
+func (d Site) publish(ctx context.Context, v social.View, in publication.Post, submit social.Submit) (result social.Result) {
 	before, r := d.list(ctx, v)
 	if r.Code != "" {
 		if r.Submission == "not_sent" {
@@ -378,11 +358,11 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	defer p.CancelTimeout()
 	origin, _ := json.Marshal(d.Origin)
 	button, _ := json.Marshal(d.Button)
-	remove, err := p.EvalOnNewDocument("(" + publishGuard + ")(" + string(origin) + "," + string(button) + ")")
+	remove, err := browser.EditorGuard(p, "("+publishGuard+")("+string(origin)+","+string(button)+")")
 	if err != nil {
 		return publishFail("page_changed", "open_upload", "eval_failed", "")
 	}
-	defer remove()
+	defer remove(&result)
 	if !d.openUpload(p) {
 		return publishFail("page_changed", "open_upload", "route_or_button_missing", "打开发布上传页超时或路由异常，尚未点击发布。")
 	}
@@ -390,7 +370,7 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	if handle == "" || v.Identity.Account != v.Account {
 		return publishFail("account_mismatch", "upload_input", "account_mismatch", "")
 	}
-	badge := publishOwner{d.ProfileSelector, d.HandlePattern, handle, d.ShadowHost, d.ReplacementUpload, ""}
+	badge := publishOwner{d.ProfileSelector, d.HandlePattern, handle, d.ShadowHost, d.ReplacementUpload}
 	file := d.input(p, badge, in.Video)
 	if file == nil {
 		return publishFail("page_changed", "upload_input", "upload_input_missing", "未找到视频上传控件，尚未点击发布。")
@@ -398,16 +378,6 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	if file.SetFiles([]string{in.Video}) != nil {
 		return publishFail("page_changed", "set_files", "set_files_failed", "选择上传视频文件失败，尚未点击发布。")
 	}
-	return d.finishEditor(ctx, v, in, submit, before, badge)
-}
-
-// Continue in the guarded document without opening another editor or
-// uploading again. Re-resolve the fields, policy and account before submit.
-func (d Site) finishEditor(ctx context.Context, v social.View, in publication.Post, submit social.Submit, before []post, badge publishOwner) social.Result {
-	v.Page = v.Page.Context(ctx)
-	p := v.Page.Timeout(3 * time.Minute)
-	defer p.CancelTimeout()
-	handle := badge.Handle
 	script := strings.ReplaceAll(form, "SITE_EDITOR", d.Editor)
 	eval := func(stage string) *rod.EvalOptions {
 		return rod.Eval(script, d.Origin, d.EditPath, d.EditQuery, d.Frame, badge, in.Title, in.Content, in.Visibility, d.Button, stage)
@@ -444,40 +414,14 @@ func (d Site) finishEditor(ctx context.Context, v social.View, in publication.Po
 		}
 		return r
 	}
-	alternate := func(r social.Result, op, route string) social.Result {
-		if badge.Smart != "" || submit == nil {
-			return r
-		}
-		badge.Smart = op
-		return social.Offer(r, op, route, func(next context.Context, grant social.Submit) social.Result {
-			return d.finishEditor(next, v, in, grant, before, badge)
-		})
-	}
-	if badge.Smart != "click" {
-		if r := d.waitFormStage(ctx, p, run, "fill", d.fillWindow()); r.Code != "" {
-			if r.Data["reason"] == "accessible_title" {
-				return alternate(r, "type", "upload.title")
-			}
-			return diagnose(r)
-		}
-		if !fillFields(p, field, in.Title, in.Content) {
-			return diagnose(publishFail("page_changed", "fill_fields", "type_failed", "填写标题或正文失败，尚未点击发布。"))
-		}
-	}
-	if badge.Smart == "type" {
-		social.Step(ctx, "accessible_title")
-	}
-	if r := d.waitFormStage(ctx, p, run, "configure", d.configureWindow()); r.Code != "" {
-		if r.Data["reason"] == "accessible_submit" {
-			return alternate(r, "click", "upload.fill.button")
-		}
+	if r := d.waitFormStage(ctx, p, run, "fill", d.fillWindow()); r.Code != "" {
 		return diagnose(r)
 	}
-	if badge.Smart == "click" {
-		social.Step(ctx, "accessible_button")
+	if !fillFields(p, field, in.Title, in.Content) {
+		return diagnose(publishFail("page_changed", "fill_fields", "type_failed", "填写标题或正文失败，尚未点击发布。"))
 	}
-	if badge.Smart != "" {
-		social.Step(ctx, "configure")
+	if r := d.waitFormStage(ctx, p, run, "configure", d.configureWindow()); r.Code != "" {
+		return diagnose(r)
 	}
 	// Read only the selected snapshot's metadata. Without it, require a platform ID.
 	seconds := 0

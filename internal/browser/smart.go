@@ -234,21 +234,25 @@ func (d *Session) requireSmartPage(ctx context.Context) (*rod.Page, social.Resul
 }
 
 func (d *Session) captureSmartSnapshot(ctx context.Context, page *rod.Page, limit int) (map[string]any, error) {
+	return captureControls(ctx, page, limit, &d.smartControls, false)
+}
+
+func captureControls(ctx context.Context, page *rod.Page, limit int, slot **proto.RuntimeRemoteObject, edit bool) (map[string]any, error) {
 	if limit <= 0 {
 		limit = 60
 	}
-	if d.smartControls != nil {
-		_ = page.Release(d.smartControls)
-		d.smartControls = nil
+	if *slot != nil {
+		_ = page.Release(*slot)
+		*slot = nil
 	}
 	p := page.Context(ctx).Timeout(15 * time.Second)
 	defer p.CancelTimeout()
-	script := fmt.Sprintf(`(limit,prefix) => { %s; return runSmartSnapshot(limit,prefix) }`, smartSnapshotJS)
-	controls, err := p.Evaluate(rod.Eval(script, limit, "e"+rand.Text()[:8]+"_").ByObject())
+	script := fmt.Sprintf(`(limit,prefix,edit) => { %s; return runSmartSnapshot(limit,prefix,edit) }`, smartSnapshotJS)
+	controls, err := p.Evaluate(rod.Eval(script, limit, "e"+rand.Text()[:8]+"_", edit).ByObject())
 	if err != nil {
 		return nil, err
 	}
-	d.smartControls = controls
+	*slot = controls
 	v, err := p.Evaluate(rod.Eval(`function(){return this.out}`).This(controls))
 	if err != nil {
 		return nil, err

@@ -66,6 +66,9 @@ func (s *Service) SessionAction(ctx context.Context, slot, action string, headed
 	return Unsupported()
 }
 func (s *Service) RunBrowser(ctx context.Context, in BrowserArgs) (out Result) {
+	if in.Grant != "" || in.Authorize != nil || in.Action == "begin" || in.Action == "submit" || in.Action == "verify" {
+		return s.interact(ctx, in)
+	}
 	bad := Fail("invalid_input", "validate", "检查浏览动作、网址或任务标识。")
 	if in.Action != "act" && (in.Op != "" || in.Ref != "") {
 		return bad
@@ -80,9 +83,6 @@ func (s *Service) RunBrowser(ctx context.Context, in BrowserArgs) (out Result) {
 	case "act":
 		if !Valid(in.Ref, 96) || !ValidName(in.Op) || in.Key != "" || in.URL != "" || in.FullPage || in.WaitMS != 0 {
 			return bad
-		}
-		if strings.HasPrefix(in.Ref, "w_") {
-			return s.resume(ctx, in)
 		}
 	case "open":
 		if !Valid(in.URL, 2048) || strings.ContainsAny(in.URL, "\r\n\t") {
