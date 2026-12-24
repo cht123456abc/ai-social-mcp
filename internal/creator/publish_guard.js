@@ -51,6 +51,23 @@
       pending = {input, name, size, current, original}
       return true
     },
+    duration() {
+      if (!uploaded) return 0
+      return new Promise(resolve => {
+        const video = document.createElement('video')
+        const url = URL.createObjectURL(uploaded.file)
+        const done = seconds => {
+          clearTimeout(timer)
+          URL.revokeObjectURL(url)
+          resolve(seconds)
+        }
+        const timer = setTimeout(() => done(0), 1500)
+        video.preload = 'metadata'
+        video.onloadedmetadata = () => done(Number.isFinite(video.duration) ? Math.round(video.duration) : 0)
+        video.onerror = () => done(0)
+        video.src = url
+      })
+    },
     ready() {
       // The upload input can legitimately disappear when the SPA opens its editor.
       return !!uploaded && uploaded.original() && (!uploaded.input.isConnected || uploaded.input.files[0] === uploaded.file)

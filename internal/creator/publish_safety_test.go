@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,7 +45,9 @@ func TestDouyinPublishGuards(t *testing.T) {
 		{"change_query", "", "history.replaceState({},'', '?draftId=other')", "", 0},
 		{"change_fragment", "", "history.replaceState({},'', '#other')", "", 0},
 		{"remove_owner", "", "badge.remove()", "", 0},
-		{"navigate", "window.onstorage=()=>location.replace('/replacement')", "", "", 0},
+		{"navigate", "window.onstorage=()=>location.replace('/replacement')", "", "submit_preflight", 0},
+		{"private_card", "pub.onclick=()=>fetch('/clicked').then(()=>location.href='/creator-micro/content/manage')", "", "", 1},
+		{"duration_conflict", "pub.onclick=()=>fetch('/clicked').then(()=>location.href='/creator-micro/content/manage')", "", "", 1},
 		{"wrong_receipt_owner", "", "", "", 1},
 		{"conflicting_receipt", "", "", "", 1},
 	} {
@@ -75,6 +78,17 @@ func TestDouyinPublishGuards(t *testing.T) {
 						fmt.Fprint(w, `<div>暂无作品</div>`)
 						return
 					}
+					if tc.name == "private_card" || tc.name == "duration_conflict" {
+						duration := "00:08"
+						if tc.name == "duration_conflict" {
+							duration = "00:09"
+						}
+						fmt.Fprintf(w, `<article class="creator-work-card-test">
+						<button class="creator-work-card__cover-test" data-private="true"><span>%s</span><span role="img" aria-label="私密作品">锁</span></button>
+						<button class="creator-work-card__title-test">标题 正文</button>
+						<span>%s</span><span>私密</span></article>`, duration, time.Now().In(time.FixedZone("CST", 8*3600)).Format("2006年1月2日 15:04"))
+						return
+					}
 					if tc.name == "wrong_receipt_owner" {
 						fmt.Fprint(w, `<header>抖音号：other</header>`)
 					}
@@ -96,6 +110,9 @@ func TestDouyinPublishGuards(t *testing.T) {
 					<label data-checked="false"><input type="checkbox">定时发布</label>
 					<button id="pub">发布</button>
 					<script>
+					// The synthetic file has no codec. Supply only its metadata to the browser.
+					const create=document.createElement.bind(document)
+					document.createElement=(tag,...rest)=>tag==='video'?{duration:8,set src(v){queueMicrotask(()=>this.onloadedmetadata())}}:create(tag,...rest)
 					file.onchange=()=>{fetch('/file'); history.replaceState({},'', '/creator-micro/content/post/video?enter_from=publish_page')}
 					priv.onchange=()=>{
 					  pubScope.dataset.checked=false;pubScope.firstChild.checked=false
@@ -141,11 +158,19 @@ func TestDouyinPublishGuards(t *testing.T) {
 				}
 				return
 			}
-			wantCaptures := int32(1)
-			if tc.name == "navigate" {
-				wantCaptures = 0
+			if tc.name == "private_card" {
+				if r.Submission != "verified" || !strings.HasPrefix(r.Receipt, "card_") || s.TaskStatus(r.ID).Receipt != r.Receipt {
+					t.Fatalf("missing private card receipt: %+v", r)
+				}
+				return
 			}
-			if r.Submission != "unknown" || r.ID == "" || captures.Load() != wantCaptures {
+			if tc.name == "change_scope" && (r.Stage != "visibility_not_ready" || s.TaskStatus(r.ID).Stage != r.Stage) {
+				t.Fatalf("lost guard failure: %+v", r)
+			}
+			if tc.name == "replace_button" && r.Stage != "submit_button_replaced" {
+				t.Fatalf("lost target failure: %+v", r)
+			}
+			if r.Submission != "unknown" || r.ID == "" || captures.Load() != 1 {
 				t.Fatalf("expected captured click with unknown outcome, got %+v, captures=%d", r, captures.Load())
 			}
 		})

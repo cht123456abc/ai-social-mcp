@@ -118,7 +118,7 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 		r.ID = ""
 		return r
 	}
-	if delivered && r.Submission == "unknown" && r.Stage != "receipt" && ValidName(r.Stage) {
+	if !sent.IsZero() && r.Submission == "unknown" && r.Stage != "receipt" && ValidName(r.Stage) {
 		pending.Stage = r.Stage
 		_ = s.store.complete(pending)
 	}

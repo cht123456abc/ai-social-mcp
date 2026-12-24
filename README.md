@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.4.1
+# AI Social MCP · v3.5.0
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -11,6 +11,8 @@
 | 小红书 `xiaohongshu` | 1–18 张图片或单个视频。支持话题、原创和 AI 声明，公开、仅自己或仅互关好友可见 |
 | 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
 | 抖音 `douyin` | MP4，公开或仅自己可见 |
+
+v3.5.0 支持一次查齐发布条件。抖音私密视频可凭新增作品卡片核实。点击异常保留具体阶段。升级后在客户端重连，核对 `social_inspect` 的 `data.version`。
 
 ## 三大宗旨
 
@@ -42,7 +44,7 @@ go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
 ## 使用五个工具
 
 - `social_connect` 接收 `platform` 和官方 HTTPS 首页 `url`。预置或已登记站点可省略网址。提示用户登录后关闭本次所有窗口，放弃时取消调用。接入成功即停，登录状态留待实际任务核验。
-- `social_inspect` 不带参数列平台，传 `platform` 列能力，再加 `action` 查参数。实际任务需要账号时传 `live=true`。副账号写作 `douyin:work`。
+- `social_inspect` 返回当前连接的运行版本。传 `platform` 列能力，加 `action` 查参数，可同时传 `live=true` 核对账号和写入开关。副账号写作 `douyin:work`。
 - `social_browser` 在原账号配置中只读探索登记主机和平台声明的具体页面（见 `social_inspect` 的 `read_pages`）。未覆盖的查询可用 `open`、`snapshot`、`screenshot`、`wait` 和 `close`。不得借浏览器执行写入。高频需求经同意后[固化](docs/add-capability.md)。
 - `social_run` 执行已注册能力。发布需要对应账号开启写入、本人账号标识和当次明确授权。授权覆盖平台、账号、素材、文案及可见范围。用户可委托选材或拟稿，Agent 将选定素材的绝对路径传给工具。
 - `social_task` 按 `task_id` 查原账本。断线丢失任务号时，到原账号的作品管理页核实。小红书传 `verify: {}` 可在原账号复核关联作品。已核实的回执无需再查。结果不明时，在原账号只读核实。

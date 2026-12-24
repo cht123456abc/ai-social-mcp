@@ -1,6 +1,8 @@
-# AI Social MCP · v3.4.1
+# AI Social MCP · v3.5.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+
+In v3.5.0 one inspection can check the publishing requirements. Private Douyin videos can be verified against new creator cards. Click failures retain their stage. Reconnect after upgrading and check `data.version` in `social_inspect`.
 
 A local stdio MCP server with five tools. The only bundled action is `post.publish`. Writes are off by default.
 
@@ -38,7 +40,7 @@ Configure a client that supports structured results. Use absolute paths for the 
 ```
 
 - Call `social_connect` once with `platform` and the official HTTPS homepage in `url`. Registered or bundled origins can omit the URL. Ask the user to sign in and close all windows opened by this call, or cancel to abandon it. Stop on connection success.
-- Use `social_inspect` for discovery. Supply a platform to list actions, then an action to get its input schema. For example, `{"platform":"douyin","action":"post.publish"}` is static. Use `live=true` for account verification when needed.
+- Use `social_inspect` for discovery. Supply a platform to list actions, then an action to get its input schema. For example, `{"platform":"douyin","action":"post.publish"}` is static. Add `live=true` to the same request to check the account and write setting.
 - Use `social_browser` for uncovered read-only work on the registered host and exact `read_pages` declared by the platform. Stay in the original profile. Never use it for writes. Report only completed tasks. Ask before implementing a frequent capability.
 - Call `social_run` directly when inputs are known. Require the exact account, an enabled profile and explicit approval for this publication, its media, text and visibility. Users may delegate media selection or drafting.
 - Query `social_task` by `task_id`. If a disconnect loses the ID, check the original account’s post list. Add `verify: {}` to recheck a linked Xiaohongshu receipt in the original profile. A verified receipt ends the task.

@@ -16,6 +16,8 @@ Only after explicit approval, pass `platform`, `action="post.publish"`, the prec
 
 Stop after `verified`. If the submission is uncertain, disconnected or contradictory, use `social_task` with the original `task_id`. For WeChat Channels and Douyin, optional `verify` takes the original title, content, video path, visibility and the actual displayed publication time in `published`. The editor success message must identify the same new work as the management list. Missing evidence leaves the outcome unknown.
 
+Private Douyin videos also support an in-session check when the card has no ID. After a confirmed click and editor success or redirect, the original account must have one new matching card with the full text, publication time, video duration, privacy markers and a completed status. A `card_` receipt is local evidence. It cannot verify an older task by title.
+
 If the ID was lost, check the original account’s post list. Queries without `verify` use SQLite only.
 
 For Xiaohongshu, add `"verify":{}` to check a linked receipt against the creator console in the original profile. Private posts need matching ID, title, visibility and account evidence. If the success page omits the ID for a non-public note, the original account must show exactly one new note with that title, matching visibility and a publication minute within the submission window. An editor confirmation (`accepted`) or a processing row (`processing`) is insufficient. Only `submission=verified` confirms success. Use the exact `read_pages` URL returned by `social_inspect` for read-only viewing. Old tasks without linked evidence remain unresolved.

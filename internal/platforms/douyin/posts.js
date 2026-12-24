@@ -31,8 +31,21 @@
       .map(t => t === '私密' ? '仅自己可见' : t === '公开' ? '公开可见' : t))
     // An invalid row stops both receipt matching and read-only review. Missing
     // visibility alone is still valid for older public cards.
-    if (scopes.size > 1) return null
+    const covers = [...row.querySelectorAll('button[class*="creator-work-card__cover-"][data-private]')].filter(visible)
+    const privateCover = covers.length === 1 && covers[0].dataset.private === 'true'
+    const privateIcon = privateCover && [...covers[0].querySelectorAll('[aria-label="私密作品"]')].some(visible)
+    if (scopes.size > 1 || covers.length > 1 ||
+        (privateCover && scopes.size && !scopes.has('仅自己可见')) ||
+        (covers[0]?.dataset.private === 'false' && scopes.has('仅自己可见'))) return null
+    const clocks = privateIcon && title && visible(title) ?
+      [...covers[0].querySelectorAll('*')].filter(e => !e.children.length && visible(e))
+        .map(e => /^(?:(\d+):)?(\d+):([0-5]\d)$/.exec(e.innerText?.trim())).filter(Boolean) : []
+    const clock = clocks.length === 1 && clocks[0]
+    // Private cards can omit the platform ID. Require both the cover and the textual privacy label.
+    const privateSeconds = clock && scopes.has('仅自己可见') ?
+      Number(clock[1] || 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3]) : 0
     return {
+      privateSeconds,
       id: row.dataset.awemeId || '',
       title: title?.innerText.trim() || '',
       published: field(/^\d{4}年\d+月\d+日\s*\d+:\d+$/),

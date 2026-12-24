@@ -132,6 +132,29 @@ func publicationClient(t *testing.T, s *social.Service) *mcp.ClientSession {
 	return cs
 }
 
+func TestInspectLiveContract(t *testing.T) {
+	f := &publicationFixture{}
+	s := publicationService(t, filepath.Join(t.TempDir(), "tasks.sqlite"), "demo", f)
+	t.Cleanup(func() { s.Close() })
+	client := publicationClient(t, s)
+	for _, live := range []bool{false, true} {
+		args := map[string]any{}
+		if live {
+			args = map[string]any{"platform": "demo", "action": "post.publish", "live": true}
+		}
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "social_inspect", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(res.StructuredContent)
+		var r social.Result
+		if json.Unmarshal(raw, &r) != nil || r.Data["version"] != client.InitializeResult().ServerInfo.Version ||
+			live && (r.Account != fixtureAccount || r.Data["writes_enabled"] != true || r.Data["args"] == nil) || f.clicks.Load() != 0 {
+			t.Errorf("inspect live=%v: %s", live, raw)
+		}
+	}
+}
+
 func TestPublicationConcurrentRequests(t *testing.T) {
 	for _, slot := range []string{"douyin:work", "xiaohongshu"} {
 		t.Run(slot, func(t *testing.T) {

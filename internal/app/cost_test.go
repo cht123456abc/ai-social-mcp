@@ -235,16 +235,12 @@ func (w costWorkload) inputs(root, phase string) map[string]any {
 }
 
 func (c *costConnection) inspect(s *costSample, w costWorkload, fields map[string]any) error {
-	listed, err := c.call(s, "social_inspect", map[string]any{"platform": w.platform})
+	contract, err := c.call(s, "social_inspect", map[string]any{"platform": w.platform, "action": "post.publish", "live": true})
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(listed.Capabilities, "post.publish") {
-		return fmt.Errorf("post.publish is absent from %s discovery", w.platform)
-	}
-	contract, err := c.call(s, "social_inspect", map[string]any{"platform": w.platform, "action": "post.publish"})
-	if err != nil {
-		return err
+	if contract.Account != costAccount || contract.Data["writes_enabled"] != true || contract.Data["version"] != s.Version {
+		return fmt.Errorf("incomplete runtime inspection for %s", w.platform)
 	}
 	schema, _ := contract.Data["args"].(map[string]any)
 	props, _ := schema["properties"].(map[string]any)

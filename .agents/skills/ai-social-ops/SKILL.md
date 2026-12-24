@@ -3,9 +3,9 @@ name: ai-social-ops
 description: 发布、只读探索与阻塞故障分流。
 ---
 
-接入调一次 social_connect，成功即停。已知参数直接 social_run，否则 social_inspect 查参数，live=true 核对本人。副账号用 platform:profile。
+接入调一次 social_connect，成功即停。参数齐直接 social_run。否则 social_inspect 传 platform、action、live=true 一次查运行版本、参数、本人和写入开关。副账号用 platform:profile。
 
-post.publish 须启用 AI_SOCIAL_CONNECTED_WRITES 对应槽位，当次明确授权账号、文案、素材和可见范围。用户可委托选材或拟稿，沿用已定范围，由 Agent 填素材绝对路径。传 account、confirm=true 和 args。verified 即停。结果不明时用 social_task 按 task_id 核实，丢失任务号时只读核对原账号管理页。
+post.publish 须启用 AI_SOCIAL_CONNECTED_WRITES 对应槽位，当次明确授权账号、文案、素材和可见范围。缺项一次分栏问齐，明确委托可选材拟稿，填绝对路径。传 account、confirm=true 和 args。verified 即停。未知用 social_task 按 task_id 查，证据不足只读核对原账号管理页。已获重试授权沿用原范围。
 
 未覆盖的只读需求用 social_browser，禁止替代写入。完整成功才在最后 close 传点分 business 和 key。仅 evolution.suggest 时询问固化，拒绝用 decline，同意后转维护卡。
 

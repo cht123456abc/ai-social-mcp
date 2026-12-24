@@ -23,6 +23,6 @@ var verification string
 func Site() creator.Site {
 	return creator.Site{Platform: "douyin", Origin: "https://creator.douyin.com", Home: "/creator-micro/home", List: "/creator-micro/content/manage", Upload: "/creator-micro/content/upload",
 		ProfileSelector: `[class*="unique_id-"],header,aside,[class*="user-info"]`, HandlePattern: `抖音号\s*[:：]\s*([\w.-]+)`,
-		QRSelector: "div", QRText: "如何扫码", Private: true, Verification: verification,
+		QRSelector: "div", QRText: "如何扫码", Private: true, PrivateCardReceipt: true, Verification: verification,
 		Button: "发布", EditPath: "/creator-micro/content/post/video", EditQuery: "?enter_from=publish_page", Read: posts, Editor: publish}
 }

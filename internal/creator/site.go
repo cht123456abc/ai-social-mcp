@@ -9,6 +9,7 @@ type Site struct {
 	QRSwitchSelector, UploadEntryButton                          string
 	Read, Editor, Button, EditPath, Verification                 string
 	EditQuery                                                    string
+	PrivateCardReceipt                                           bool
 	Private                                                      bool
 	Frame                                                        bool
 	fillTimeout, configureTimeout, submitTimeout, receiptTimeout time.Duration

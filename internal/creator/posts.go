@@ -14,6 +14,7 @@ import (
 
 type post struct {
 	ID, Title, Published, Visibility, Status string
+	PrivateSeconds                           int
 }
 
 func pendingStatus(status string) bool {

@@ -164,20 +164,28 @@ const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button
  const {target,controls}=initial
  const win=target.ownerDocument.defaultView
  const targetURL=win.location.href
- const current=()=>{
-   if(win.location.href!==targetURL)return false
+ const changed=()=>{
+   if(win.location.href!==targetURL)return 'route_mismatch'
    const now=resolve()
-   return now.target===target&&now.ready===initial.ready&&now.controls.length===controls.length&&
-     controls.every((node,i)=>node===now.controls[i]&&node.isConnected)
+   if(typeof now==='string')return now
+   if(now.target!==target)return 'submit_button_replaced'
+   if(now.ready!==initial.ready||now.controls.length!==controls.length||
+     controls.some((node,i)=>node!==now.controls[i]||!node.isConnected))return 'control_replaced'
+   return ''
  }
  if(stage==='configure'){
-   if(target.closest('button,[role=button],a')||target.querySelector('button,[role=button],a')||!current())
+   if(target.closest('button,[role=button],a')||target.querySelector('button,[role=button],a')||changed())
      return {ok:false,reason:'configure_control_unavailable'}
    win.HTMLElement.prototype.click.call(target)
    return {ok:false,reason:'configure_control'}
  }
  if(stage!=='submit')return 'invalid_stage'
- return ()=>win.__creatorPublish.commit(target,current)
+ return checkOnly=>{
+   let reason=changed()
+   if(checkOnly||reason)return reason
+   const ok=win.__creatorPublish.commit(target,()=>!(reason=changed()))
+   return ok?'clicked':reason||'click_intercepted'
+ }
 }`
 
 type formState struct {
@@ -203,6 +211,9 @@ var publishReasonText = map[string]string{
 	"configure_control":             "发布选项仍在等待切换生效",
 	"configure_control_unavailable": "发布选项控件当前不可点击",
 	"submit_button_missing":         "未找到唯一的发布按钮",
+	"submit_button_replaced":        "发布按钮已被替换",
+	"control_replaced":              "表单控件已被替换",
+	"click_intercepted":             "发布点击未到达目标控件",
 	"submit_button_disabled":        "发布按钮处于禁用状态",
 	"eval_failed":                   "读取发布表单状态失败",
 	"account_mismatch":              "编辑页显示的账号与当前账号不一致",
@@ -345,6 +356,13 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	if r := d.waitFormStage(ctx, p, run, "configure", d.configureWindow()); r.Code != "" {
 		return r
 	}
+	// Read only the selected snapshot's metadata. Without it, require a platform ID.
+	seconds := 0
+	if d.PrivateCardReceipt && in.Visibility == "仅自己可见" {
+		if duration, err := p.Eval(`()=>window.__creatorPublish.duration()`); err == nil {
+			seconds = duration.Value.Int()
+		}
+	}
 	// Bind before the independent owner check. A navigation while that check
 	// is running invalidates the function instead of targeting a new document.
 	commit, err := p.Evaluate(eval("submit").ByObject())
@@ -370,15 +388,30 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 		}
 		return publishFail("account_mismatch", "owner_check", "account_mismatch", "发布前核对账号不一致，尚未点击发布。")
 	}
+	// Recheck the bound document after the separate owner tab, before journaling a click.
+	checkForm, err := p.Evaluate(rod.Eval(`function(){return this(true)}`).This(commit))
+	if err != nil {
+		return publishFail("page_changed", "submit_preflight", "eval_failed", "")
+	}
+	if reason := checkForm.Value.Str(); reason != "" {
+		if publishReasonText[reason] == "" {
+			reason = "eval_failed"
+		}
+		return publishFail("page_changed", "submit_preflight", reason, "")
+	}
 	started := time.Now()
 	attempted := false
+	failure := "click_eval_failed"
 	if err := submit(func() error {
 		attempted = true
 		clicked, err := p.Evaluate(rod.Eval(`function(){return this()}`).This(commit).ByUser())
 		if err != nil {
 			return err
 		}
-		if !clicked.Value.Bool() {
+		if reason := clicked.Value.Str(); reason != "clicked" {
+			if publishReasonText[reason] != "" {
+				failure = reason
+			}
 			return errors.New("publication guard blocked the click")
 		}
 		return nil
@@ -386,18 +419,21 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 		if !attempted {
 			return publishFail("cancelled", "submit_preflight", "submit_blocked", "提交未获授权或已取消，尚未点击发布。")
 		}
-		return social.Uncertain("")
+		r := social.Uncertain("")
+		r.Stage = failure
+		return r
 	}
-	// A matching title in the management list alone cannot identify a
-	// submission. Require an ID on the editor's own visible success message.
+	// A title alone never identifies a publication. Prefer the editor's ID.
 	pending := social.Uncertain("")
+	pending.Stage = "editor_unconfirmed"
 	for time.Since(started) < d.submitWindow() && ctx.Err() == nil {
 		time.Sleep(500 * time.Millisecond)
 		if browser.CheckRoute(p) == browser.RouteVerification {
 			return d.challenge(p)
 		}
 		state, err := p.Eval(`(origin,path,frame)=>{
- if(location.origin!==origin||location.pathname===path)return 'stop'
+ if(location.origin!==origin)return 'stop'
+ if(location.pathname===path)return 'redirect'
  const docs=frame?[...document.querySelectorAll('iframe')].filter(e=>e.getClientRects().length)
  .map(e=>e.contentDocument).filter(d=>d?.location.origin===origin):[document]
  const text=docs.map(d=>d.body?.innerText||'').join('\n')
@@ -406,6 +442,10 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
  const nodes=docs.flatMap(d=>[...d.querySelectorAll(frame?'[data-object-id],[data-feed-id]':'[data-aweme-id]')])
  .filter(e=>e.getClientRects().length&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})
  &&!e.closest('[contenteditable],[aria-hidden=true],[inert]')&&/^(发布成功|发表成功)[!！。]?$/.test(e.innerText.trim()))
+ if(!nodes.length && !frame && [...document.querySelectorAll('[role=alert],[role=status],div,span')].some(e=>
+   !e.children.length && !e.closest('[contenteditable],[aria-hidden=true],[inert]') &&
+   e.getClientRects().length && e.checkVisibility({visibilityProperty:true,opacityProperty:true}) &&
+   /^发布成功[!！。]?$/.test(e.innerText.trim())))return 'success'
  if(nodes.length!==1)return 'stop'
  const ids=[...new Set(frame?[nodes[0].dataset.objectId,nodes[0].dataset.feedId].filter(Boolean):[nodes[0].dataset.awemeId])]
  return ids.length===1&&/^[A-Za-z0-9_-]{1,128}$/.test(ids[0])?'id:'+ids[0]:'stop'
@@ -416,16 +456,17 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 		if state.Value.Str() == "challenge" {
 			return d.challenge(p)
 		}
-		expected, ok := strings.CutPrefix(state.Value.Str(), "id:")
-		if !ok {
+		expected, hasID := strings.CutPrefix(state.Value.Str(), "id:")
+		if hasID {
+			for _, row := range before {
+				if row.ID == expected {
+					return pending
+				}
+			}
+			social.Observe(ctx, videoReceipt(expected, in))
+		} else if seconds <= 0 || (state.Value.Str() != "redirect" && state.Value.Str() != "success") {
 			return pending
 		}
-		for _, row := range before {
-			if row.ID == expected {
-				return pending
-			}
-		}
-		social.Observe(ctx, videoReceipt(expected, in))
 		pending.Stage = "management_unconfirmed"
 		deadline := time.Now().Add(d.receiptWindow())
 		for {
@@ -436,7 +477,11 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 				}
 				return pending
 			}
-			if ref := match(in, before, after, started, time.Now()); ref == expected {
+			if hasID {
+				if ref := match(in, before, after, started, time.Now()); ref == expected {
+					return social.Verified(v.Account, ref)
+				}
+			} else if ref := matchPrivateCard(in, before, after, seconds, started, time.Now()); ref != "" {
 				return social.Verified(v.Account, ref)
 			}
 			state := receiptState(in, before, after)
@@ -510,11 +555,28 @@ func titleMatches(actual, title, content string) bool {
 	return normActual == normTitle+" "+normBody || normActual == normBody
 }
 
+// Only after a confirmed click and editor success or redirect. The card reference
+// is local evidence, never a platform ID and never usable for historical lookup.
+func matchPrivateCard(in publication.Post, before, after []post, seconds int, start, end time.Time) string {
+	if seconds <= 0 || in.Visibility != "仅自己可见" || in.VideoDigest == "" {
+		return ""
+	}
+	ref := newMatch(in, before, after, start, end, seconds)
+	if ref == "" {
+		return ""
+	}
+	return "card_" + social.Digest(videoReceipt(ref, in))[:24]
+}
+
 func match(in publication.Post, before, after []post, start, end time.Time) string {
+	return newMatch(in, before, after, start, end, 0)
+}
+
+func newMatch(in publication.Post, before, after []post, start, end time.Time, privateSeconds int) string {
 	seen := map[string]bool{}
 	for _, row := range before {
 		// A prior processing row with no platform ID may gain one on completion.
-		if strings.HasPrefix(row.ID, "pending_") && titleMatches(row.Title, in.Title, in.Content) {
+		if (strings.HasPrefix(row.ID, "pending_") || privateSeconds > 0 && (row.Status != "" || row.Published == "")) && titleMatches(row.Title, in.Title, in.Content) {
 			return ""
 		}
 		seen[row.ID] = true
@@ -527,7 +589,14 @@ func match(in publication.Post, before, after []post, start, end time.Time) stri
 		if ref != "" || row.Status != "" || row.ID == "" {
 			return ""
 		}
-		if strings.HasPrefix(row.ID, "local_") || strings.HasPrefix(row.ID, "pending_") || row.Visibility != in.Visibility || normalizeSpace(row.Title) != normalizeSpace(in.Title+" "+in.Content) {
+		if privateSeconds > 0 {
+			if !strings.HasPrefix(row.ID, "local_") || row.PrivateSeconds != privateSeconds {
+				return ""
+			}
+		} else if strings.HasPrefix(row.ID, "local_") || strings.HasPrefix(row.ID, "pending_") {
+			return ""
+		}
+		if row.Visibility != in.Visibility || normalizeSpace(row.Title) != normalizeSpace(in.Title+" "+in.Content) {
 			return ""
 		}
 		at, e := parsePublished(row.Published)

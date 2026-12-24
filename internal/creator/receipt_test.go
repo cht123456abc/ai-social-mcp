@@ -157,3 +157,33 @@ func TestIncompleteReceiptEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateCardEvidence(t *testing.T) {
+	now := time.Now()
+	in := publication.Post{Title: "test", Content: "caption", Visibility: "仅自己可见", VideoDigest: social.Digest("video")}
+	row := post{ID: "local_123", Title: "test caption", Visibility: in.Visibility, Published: now.In(china).Format("2006年1月2日 15:04"), PrivateSeconds: 8}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*post)
+	}{
+		{"public", func(p *post) { p.Visibility = "公开可见" }},
+		{"missing_icon", func(p *post) { p.PrivateSeconds = 0 }},
+		{"pending", func(p *post) { p.Status = "审核中" }},
+		{"stale", func(p *post) { p.Published = now.Add(-time.Hour).In(china).Format("2006年1月2日 15:04") }},
+		{"missing_caption", func(p *post) { p.Title = in.Title }},
+	} {
+		r := row
+		tc.mutate(&r)
+		if matchPrivateCard(in, nil, []post{r}, 8, now, now) != "" {
+			t.Error(tc.name)
+		}
+	}
+	other := row
+	other.ID = "local_456"
+	if matchPrivateCard(in, []post{row}, []post{row}, 8, now, now) != "" ||
+		matchPrivateCard(in, nil, []post{row, other}, 8, now, now) != "" ||
+		matchPrivateCard(in, nil, []post{row}, 0, now, now) != "" ||
+		match(in, nil, []post{row}, now, now) != "" {
+		t.Fatal("incomplete evidence")
+	}
+}
