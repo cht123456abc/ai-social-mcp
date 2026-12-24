@@ -102,8 +102,8 @@ func (d *Session) connect(ctx context.Context, home string, headed, allowReuse b
 		return social.Fail("busy", "connect", "请先结束该平台已有的浏览器操作并 release。")
 	}
 	start := time.Now()
-	if d.ensureStarted(headed, true) != nil {
-		return social.Fail("browser_unavailable", "connect", "无法启动独立浏览器，请检查 Chrome 或会话占用。")
+	if err := d.ensureStarted(headed, true); err != nil {
+		return social.BrowserUnavailable("connect", err)
 	}
 	defer func() {
 		if d.Browser != nil {

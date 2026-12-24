@@ -37,7 +37,7 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 			return social.Fail("invalid_input", "validate", "目标网址超出允许范围："+err.Error())
 		}
 		if err := d.ensureSmartPage(); err != nil {
-			return social.Fail("browser_unavailable", "browser", "检查 Chrome、本地会话或端口占用。")
+			return social.BrowserUnavailable("browser", err)
 		}
 		p := d.SmartPage.Context(ctx)
 		if err := p.Timeout(30 * time.Second).Navigate(strings.TrimSpace(c.URL)); err != nil {

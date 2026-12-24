@@ -27,7 +27,7 @@ func TestInspectCreatorAccount(t *testing.T) {
 		Set("remote-debugging-port", "0").Set("disable-extensions").Set("disable-component-update").
 		Set("host-resolver-rules", "MAP * ~NOTFOUND").Set("proxy-server", "http://127.0.0.1:1").
 		Env("HOME="+tmp, "TMPDIR="+tmp, "PATH=/usr/bin:/bin")
-	url, err := l.Launch()
+	url, err := browser.Launch(l)
 	if err != nil {
 		t.Fatal(err)
 	}

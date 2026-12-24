@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
@@ -48,7 +50,7 @@ func startCostChrome(t *testing.T) string {
 		Set("host-resolver-rules", "MAP * ~NOTFOUND").
 		Set("proxy-server", "http://127.0.0.1:1").Set("proxy-bypass-list", "<-loopback>").
 		Env("HOME="+root, "TMPDIR="+root, "PATH=/usr/bin:/bin").Logger(&log)
-	endpoint, err := l.Launch()
+	endpoint, err := browser.Launch(l)
 	if err != nil {
 		t.Fatalf("launch offline Chrome: %v\n%s", err, log.String())
 	}

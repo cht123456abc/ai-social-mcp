@@ -44,7 +44,7 @@ func (d Site) list(ctx context.Context, v social.View) ([]post, social.Result) {
 		case browser.RouteLogin:
 			return nil, social.Fail("login_required", "account", "登录已失效，请重新登录。")
 		}
-		value, err := p.Eval(d.Read, d.Origin, d.List, handle)
+		value, err := p.Eval(d.Read, d.Origin, d.List, handle, d.ShadowHost)
 		var rows []post
 		if err != nil || value.Value.Unmarshal(&rows) != nil || rows == nil {
 			time.Sleep(350 * time.Millisecond)

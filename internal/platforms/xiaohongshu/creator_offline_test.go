@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
 	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
@@ -117,7 +118,7 @@ func TestRodOfflineCreator(t *testing.T) {
 	}
 	l := launcher.New().Context(ctx).Bin(d.Chrome).Headless(true).Leakless(false).UserDataDir(profile).
 		Set("remote-debugging-port", "0").Set("disable-extensions").Set("disable-component-update").Set("host-resolver-rules", "MAP * ~NOTFOUND").Set("proxy-server", "http://127.0.0.1:1").Env("HOME="+profile, "TMPDIR="+profile, "PATH=/usr/bin:/bin")
-	endpoint, e := l.Launch()
+	endpoint, e := browser.Launch(l)
 	if e != nil {
 		t.Fatal(e)
 	}

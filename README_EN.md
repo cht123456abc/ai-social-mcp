@@ -1,6 +1,8 @@
-# AI Social MCP · v3.5.1
+# AI Social MCP · v3.6.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+
+v3.6.0 treats an explicit publish request as approval for that post, fixes WeChat Channels list and editor detection, and prevents Chrome launches in the restricted Codex command sandbox on macOS. Reconnect after upgrading.
 
 v3.5.1 sets a UTF-8 locale for isolated Chrome on Linux to support Chinese media filenames.
 
@@ -44,7 +46,7 @@ Configure a client that supports structured results. Use absolute paths for the 
 - Call `social_connect` once with `platform` and the official HTTPS homepage in `url`. Registered or bundled origins can omit the URL. Ask the user to sign in and close all windows opened by this call, or cancel to abandon it. Stop on connection success.
 - Use `social_inspect` for discovery. Supply a platform to list actions, then an action to get its input schema. For example, `{"platform":"douyin","action":"post.publish"}` is static. Add `live=true` to the same request to check the account and write setting.
 - Use `social_browser` for uncovered read-only work on the registered host and exact `read_pages` declared by the platform. Stay in the original profile. Never use it for writes. Report only completed tasks. Ask before implementing a frequent capability.
-- Call `social_run` directly when inputs are known. Require the exact account, an enabled profile and explicit approval for this publication, its media, text and visibility. Users may delegate media selection or drafting.
+- Call `social_run` directly when inputs are known. On an enabled profile, an explicit publish request authorizes that post. Check the account, media, text and visibility, then pass `confirm=true` without asking again. Ask only about missing or conflicting details. Users may delegate media selection or drafting.
 - Query `social_task` by `task_id`. If a disconnect loses the ID, check the original account’s post list. Add `verify: {}` to recheck a linked Xiaohongshu receipt in the original profile. A verified receipt ends the task.
 
 Each profile must connect first. Data lives under `AI_SOCIAL_DATA_DIR/v3/`. Pass approved absolute file paths directly without staging assets or configuring a media directory. List exact authorized profiles in `AI_SOCIAL_CONNECTED_WRITES`.

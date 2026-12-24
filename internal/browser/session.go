@@ -161,7 +161,7 @@ func (d *Session) OpenCDP(ctx context.Context, headed bool) social.Result {
 	}
 	info, err := d.StartCDP(headed, DefaultCDPLease)
 	if err != nil {
-		return social.Fail("browser_unavailable", "browser", "检查 Chrome 或独立会话占用。")
+		return social.BrowserUnavailable("browser", err)
 	}
 	return CDPResult(info)
 }
@@ -229,7 +229,7 @@ func (d *Session) ensureStarted(headed, forceMode bool) error {
 		Set("remote-debugging-address", "127.0.0.1").
 		Set("remote-debugging-port", "0").Set("disable-extensions").Set("disable-component-update").Append("disable-features", "BackForwardCache").
 		Env(isolatedEnv(dir)...)
-	wsURL, err := l.Launch()
+	wsURL, err := Launch(l)
 	if err != nil {
 		return err
 	}

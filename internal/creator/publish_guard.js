@@ -7,38 +7,39 @@
 
   // A replacement document never inherits a selected file or a submit grant.
   let pending, uploaded
-  for (const type of ['input', 'change']) {
-    window.addEventListener(type, e => {
-      const input = e.target
-      if (!input.matches?.('input[type=file]')) return
-      let valid = false
-      try {
-        const file = input.files[0]
-        valid = pending?.input === input && input.files.length === 1 &&
-          file.name === pending.name && file.size === pending.size && pending.current()
-        if (valid && type === 'change') {
-          uploaded = {input, file, original: pending.original}
-          pending = null
-        }
-      } finally {
-        if (!valid) {
-          block(e)
-          input.value = ''
-        }
+  const rootOf = el => Node.prototype.getRootNode.call(el)
+  const fileEvent = e => {
+    const input = e.composedPath()[0]
+    if (!input.matches?.('input[type=file]')) return
+    let valid = false
+    try {
+      const file = input.files[0]
+      valid = pending?.input === input && input.files.length === 1 &&
+        file.name === pending.name && file.size === pending.size && pending.current()
+      if (valid && e.type === 'change') {
+        uploaded = {input, file, root: pending.root, original: pending.original}
+        pending = null
       }
-    }, true)
+    } finally {
+      if (!valid) {
+        block(e)
+        input.value = ''
+      }
+    }
   }
+  for (const type of ['input', 'change']) window.addEventListener(type, fileEvent, true)
 
   let attempt
   // Match the click to its bound button and check the form at delivery.
   window.addEventListener('submit', block, true)
   window.addEventListener('click', e => {
-    if (e.target !== attempt?.target && !e.composedPath().some(node =>
+    const clicked = e.composedPath()[0]
+    if (clicked !== attempt?.target && !e.composedPath().some(node =>
       node.matches?.('button,[role=button],input[type=submit]') &&
       (node.innerText || node.value || '').trim() === button)) return
     let valid = false
     try {
-      valid = attempt && !attempt.event && e.target === attempt.target && attempt.current()
+      valid = attempt && !attempt.event && clicked === attempt.target && attempt.current()
       if (valid) attempt.event = e
     } finally {
       if (!valid) block(e)
@@ -48,7 +49,16 @@
   Object.defineProperty(window, '__creatorPublish', {value: Object.freeze({
     bind(input, name, size, current, original) {
       if (pending || uploaded || !current()) return false
-      pending = {input, name, size, current, original}
+      const root = rootOf(input)
+      if (root !== document) {
+        if (!root.host || !document.contains(root.host)) return false
+        // File changes and form submissions can stop at the shadow boundary.
+        for (const type of ['input', 'change']) root.addEventListener(type, e => {
+          if (!e.composed) fileEvent(e)
+        }, true)
+        root.addEventListener('submit', block, true)
+      }
+      pending = {root, input, name, size, current, original}
       return true
     },
     duration() {
@@ -68,12 +78,12 @@
         video.src = url
       })
     },
-    ready() {
+    ready(root) {
       // The upload input can legitimately disappear when the SPA opens its editor.
-      return !!uploaded && uploaded.original() && (!uploaded.input.isConnected || uploaded.input.files[0] === uploaded.file)
+      return !!uploaded && uploaded.root === root && uploaded.original() && (!uploaded.input.isConnected || uploaded.input.files[0] === uploaded.file)
     },
     commit(target, current) {
-      if (target.ownerDocument !== document || !current()) return false
+      if (!uploaded || rootOf(target) !== uploaded.root || !current()) return false
       attempt = {target, current}
       let delivered = false
       const confirm = e => {

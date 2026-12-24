@@ -39,10 +39,11 @@
     return select(choices[0].parentElement)
   }
   const editorText = [...doc.querySelectorAll('[contenteditable]:not([contenteditable=false])')].map(e => e.innerText || '').join('\n')
-  let bodyText = doc.body.innerText
+  let bodyText = (doc.body || doc.querySelector('body'))?.innerText || ''
   if (editorText) bodyText = bodyText.replace(editorText, '')
   if (!bodyText.includes('封面预览')) return 'cover_not_ready'
   if (/上传失败/.test(bodyText)) return 'upload_failed'
   if (/上传中|正在上传/.test(bodyText)) return 'uploading'
+  if ([...doc.querySelectorAll('button.weui-desktop-btn_disabled')].some(e => visible(e) && e.innerText.trim() === '发表')) return 'submit_button_disabled'
   return true
 }

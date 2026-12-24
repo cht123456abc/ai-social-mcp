@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
@@ -59,6 +60,17 @@ func DataResult(account string, data map[string]any) Result {
 func Verified(account, ref string) Result {
 	return Result{State: "verified", Submission: "verified", Account: account, Receipt: ref}
 }
+
+var ErrBrowserSandbox = errors.New("当前 macOS 命令沙箱无法启动 Chrome。请使用已连接的 MCP 服务，或在允许启动应用的环境运行。")
+
+func BrowserUnavailable(stage string, err error) Result {
+	advice := "检查 Chrome 与会话占用。"
+	if errors.Is(err, ErrBrowserSandbox) {
+		advice = ErrBrowserSandbox.Error()
+	}
+	return Fail("browser_unavailable", stage, advice)
+}
+
 func PageError() Result {
 	return Fail("page_changed", "read", "页面结构或响应不符合预期。停止操作，检查网页适配器。")
 }

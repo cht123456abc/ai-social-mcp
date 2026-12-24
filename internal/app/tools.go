@@ -76,9 +76,9 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 	})
 }
 func server(s *social.Service) *mcp.Server {
-	instructions := "接入新平台调一次 social_connect，已知官网免搜索。提示用户登录后关闭本次全部窗口，成功即停，不验登。已知参数直接 social_run，缺少信息一次问齐。未覆盖的只读查询用 social_browser，禁止用浏览器替代写入。写入须当次授权，用户委托选材或拟稿时按已定账号和范围执行。未知时按 task_id 只读核实，证据不足查原账号管理页。已授权重试时沿用原范围，核实成功即停。故障先只读诊断。无可靠替代且确认程序缺陷阻塞任务时，有源码和权限的 Agent 自主修复并复验。"
+	instructions := "接入新平台调一次 social_connect，已知官网免搜索。提示用户登录后关闭本次全部窗口，成功即停，不验登。参数齐直接 social_run，只问缺项或冲突。未覆盖的只读查询用 social_browser，禁止用浏览器替代写入。用户明确要求发布即授权本次，直接传 confirm=true，不重复询问。按上下文核对账号、素材、文案与范围，可按委托选材拟稿。仅 not_sent 可修复后按原指令重试。未知时按 task_id 或原账号管理页只读核实，禁止重发。verified 即停。故障先只读诊断。确认缺陷阻塞且无可靠替代时，有源码和权限就自主修复并复验。"
 	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions})
-	register(srv, "social_run", "执行已注册能力。写入须提供准确账号和当次授权 confirm。", s.Run)
+	register(srv, "social_run", "执行已注册能力。写入传准确 account。用户明确要求发布时直接传 confirm=true，无需再次确认。", s.Run)
 	register(srv, "social_inspect", "查运行版本和平台。传 platform 列能力，加 action 查参数，可同时传 live=true 核验账号与写入开关。session 可选 release、qr 或 cdp。", func(ctx context.Context, v struct {
 		Platform string `json:"platform,omitempty"`
 		Action   string `json:"action,omitempty"`
@@ -123,7 +123,7 @@ func server(s *social.Service) *mcp.Server {
 		return r
 	})
 	register(srv, "social_task", "按 task_id 查回执。可加 verify 只读复核。", s.CheckTask)
-	register(srv, "social_connect", "接入一次，登录后关闭本次全部窗口。重登先 release，再传 relogin=true。", func(ctx context.Context, v social.ConnectArgs) social.Result {
+	register(srv, "social_connect", "接入一次，如 wechat_channels。登录后关闭本次全部窗口。重登先 release 再传 relogin=true。", func(ctx context.Context, v social.ConnectArgs) social.Result {
 		home, ok := browser.ConnectHome(v.URL)
 		if !ok || !validSlot(v.Platform) {
 			return social.Fail("invalid_input", "validate", "请核对平台标识与官方 HTTPS 首页。")

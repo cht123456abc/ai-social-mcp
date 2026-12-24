@@ -238,7 +238,7 @@ func (s *Service) Run(ctx context.Context, in RunArgs) (out Result) {
 	}
 	if c.write {
 		if !in.Confirm {
-			return Fail("confirmation_required", "validate", "变更操作需要当次明确授权。")
+			return Fail("confirmation_required", "validate", "写入须传 confirm=true。用户明确要求发布即为本次授权，无需重复询问。")
 		}
 		if !Valid(in.Account, 128) {
 			return Fail("invalid_account", "validate", "请核对账号。")
@@ -300,7 +300,7 @@ func (s *Service) withPage(ctx context.Context, p Platform, c Capability, in Sco
 		return Unsupported()
 	}
 	if c.write && !writesEnabled(d) {
-		return Fail("permission", "preflight", "该账号配置未开启写入。")
+		return Fail("permission", "preflight", "该配置未启用写入，请检查 AI_SOCIAL_CONNECTED_WRITES 和服务进程。")
 	}
 	start := time.Now()
 	session.Acquire(30 * time.Second)
@@ -332,7 +332,7 @@ func (s *Service) withPage(ctx context.Context, p Platform, c Capability, in Sco
 	}
 	page, err := session.CapabilityPage()
 	if err != nil || page == nil {
-		return Fail("browser_unavailable", "browser", "检查 Chrome 与会话占用。")
+		return BrowserUnavailable("browser", err)
 	}
 	v := View{Page: page.Context(ctx), Platform: in.Platform}
 	if root, ok := d.(interface{ DataRoot() string }); ok {

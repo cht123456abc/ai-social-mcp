@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.5.1
+# AI Social MCP · v3.6.0
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -11,6 +11,8 @@
 | 小红书 `xiaohongshu` | 1–18 张图片或单个视频。支持话题、原创和 AI 声明，公开、仅自己或仅互关好友可见 |
 | 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
 | 抖音 `douyin` | MP4，公开或仅自己可见 |
+
+v3.6.0 将明确的发布指令视为当次授权，修复微信视频号作品列表和编辑器识别，在 macOS 的 Codex 受限命令沙箱中提前拦截 Chrome 启动。更新后重连 MCP。
 
 v3.5.1 为 Linux 的隔离 Chrome 设置 UTF-8，支持中文素材文件名。
 
@@ -48,7 +50,7 @@ go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
 - `social_connect` 接收 `platform` 和官方 HTTPS 首页 `url`。预置或已登记站点可省略网址。提示用户登录后关闭本次所有窗口，放弃时取消调用。接入成功即停，登录状态留待实际任务核验。
 - `social_inspect` 返回当前连接的运行版本。传 `platform` 列能力，加 `action` 查参数，可同时传 `live=true` 核对账号和写入开关。副账号写作 `douyin:work`。
 - `social_browser` 在原账号配置中只读探索登记主机和平台声明的具体页面（见 `social_inspect` 的 `read_pages`）。未覆盖的查询可用 `open`、`snapshot`、`screenshot`、`wait` 和 `close`。不得借浏览器执行写入。高频需求经同意后[固化](docs/add-capability.md)。
-- `social_run` 执行已注册能力。发布需要对应账号开启写入、本人账号标识和当次明确授权。授权覆盖平台、账号、素材、文案及可见范围。用户可委托选材或拟稿，Agent 将选定素材的绝对路径传给工具。
+- `social_run` 执行已注册能力。在已启用写入的配置中，用户明确说“发布”或“发到某平台”即授权本次发布。Agent 核对本人账号、素材、文案和可见范围后直接传 `confirm=true`，只问缺失或冲突的内容。用户可委托选材或拟稿，Agent 将选定素材的绝对路径传给工具。
 - `social_task` 按 `task_id` 查原账本。断线丢失任务号时，到原账号的作品管理页核实。小红书传 `verify: {}` 可在原账号复核关联作品。已核实的回执无需再查。结果不明时，在原账号只读核实。
 
 例如，向 `social_inspect` 传入以下内容可静态查询抖音发布参数，不会启动 Chrome。

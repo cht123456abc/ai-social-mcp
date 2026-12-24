@@ -20,23 +20,36 @@ import (
 // A separate creator-home check is required even on pages without an account
 // badge. A conflicting badge on the upload/edit page always vetoes the action.
 type publishOwner struct {
-	Selector, Pattern, Handle string
+	Selector, Pattern, Handle, ShadowHost string
 }
 
 //go:embed publish_guard.js
 var publishGuard string
 
-const publishPage = `
+const editorDocuments = `
  const isVisible=e=>e.getClientRects().length&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})
  const frames=()=>Array.from(document.querySelectorAll('iframe'))
  const sameOriginFrames=frames=>frames.map(f=>f.contentDocument).filter(d=>d?.location.origin===originURL)
- const documents=()=>frame ? sameOriginFrames(frames().filter(isVisible)) : [document]
+ const shadowHosts=()=>shadowHost?[...document.querySelectorAll(shadowHost)].filter(isVisible):[]
+ const documents=()=>{
+   if(!frame)return [document]
+   const hosts=shadowHosts()
+   if(hosts.length>1||hosts.some(h=>!h.shadowRoot))return []
+   return [...sameOriginFrames(frames().filter(isVisible)),...hosts.map(h=>h.shadowRoot)]
+ }
+`
+
+const publishPage = editorDocuments + `
+ const shadowHost=owner.ShadowHost
+ // Adopted nodes can report the micro app's hidden iframe as their owner.
+ const rootOf=el=>Node.prototype.getRootNode.call(el)
+ const windowOf=root=>root.host ? window : root.defaultView
  // Query and fragment changes can select another draft without replacing the form.
  const onPage=(query='')=>location.href===originURL+path||(query!==''&&location.href===originURL+path+query)
  let badgeSeen=false
  const sameOwner=()=>{
    const pattern=new RegExp(owner.Pattern,'g')
-   const docs=frame?[document,...sameOriginFrames(frames())]:[document]
+   const docs=frame?[document,...sameOriginFrames(frames()),...shadowHosts().map(h=>h.shadowRoot).filter(Boolean)]:[document]
    const ids=docs.flatMap(d=>[...d.querySelectorAll(owner.Selector)].flatMap(el=>
      Array.from((el.innerText||'').matchAll(pattern),m=>m[1])))
    if(!ids.length)return !badgeSeen
@@ -67,7 +80,8 @@ const uploadInput = `(originURL,path,frame,owner,expected,name,size)=>{` + publi
    const inputs=candidates()
    return el.isConnected?inputs.length===1&&inputs[0]===el:inputs.length===0
  }
- return el.ownerDocument.defaultView.__creatorPublish?.bind(el,name,size,()=>locate()===el,original)===true
+ const root=rootOf(el)
+ return windowOf(root).__creatorPublish?.bind(el,name,size,()=>rootOf(el)===root&&locate()===el,original)===true
 }`
 
 func (d Site) input(p *rod.Page, owner publishOwner, asset string) *rod.Element {
@@ -100,17 +114,17 @@ func (d Site) openUpload(p *rod.Page) bool {
 	deadline := time.Now().Add(12 * time.Second)
 	clicked := false
 	for p.GetContext().Err() == nil && time.Now().Before(deadline) {
-		v, err := p.Eval(`(originURL, uploadPath, homePath, entryButton, clicked) => {
+		v, err := p.Eval(`(originURL, uploadPath, homePath, entryButton, clicked, frame, shadowHost) => {`+editorDocuments+`
 			if (location.origin !== originURL) return 'wait'
 			if (location.pathname === uploadPath) return 'ready'
 			if (clicked || location.pathname !== homePath) return 'wait'
-			const docs = [document, ...Array.from(document.querySelectorAll('iframe'), f => f.contentDocument).filter(Boolean)]
+			const docs = frame ? [document, ...documents()] : [document]
 			const buttons = docs.flatMap(d=>[...d.querySelectorAll('button,[role=button]')])
 			  .filter(e => e.getClientRects().length && e.innerText.trim() === entryButton)
 			if (buttons.length !== 1 || buttons[0].disabled) return 'wait'
 			buttons[0].click()
 			return 'clicked'
-		}`, d.Origin, d.Upload, d.Home, d.UploadEntryButton, clicked)
+		}`, d.Origin, d.Upload, d.Home, d.UploadEntryButton, clicked, d.Frame, d.ShadowHost)
 		if err == nil {
 			switch v.Value.Str() {
 			case "ready":
@@ -136,9 +150,9 @@ const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button
    const docs=documents()
    const fields=docs.flatMap(d=>visible(d,'input[placeholder*="标题"]'))
    const editors=docs.flatMap(d=>visible(d,'[contenteditable]:not([contenteditable=false])'))
-   if(fields.length!==1||editors.length!==1||fields[0].ownerDocument!==editors[0].ownerDocument)return 'editor_missing'
-   const field=fields[0],editor=editors[0],doc=field.ownerDocument
-   if(!doc.defaultView.__creatorPublish?.ready())return 'upload_unverified'
+   if(fields.length!==1||editors.length!==1||rootOf(fields[0])!==rootOf(editors[0]))return 'editor_missing'
+   const field=fields[0],editor=editors[0],doc=rootOf(field)
+   if(!docs.includes(doc)||!windowOf(doc).__creatorPublish?.ready(doc))return 'upload_unverified'
    const norm=s=>String(s||'').replace(/\u200b/g,'').replace(/\r\n?/g,'\n').replace(/[\t \u00a0]+/g,' ').replace(/ *\n */g,'\n').replace(/\n+/g,'\n').trim()
    if(stage==='fill'||stage==='title'){
      if(field.value||norm(editor.innerText))return 'fields_not_empty'
@@ -162,10 +176,10 @@ const form = `(originURL,path,editQuery,frame,owner,title,body,visibility,button
  if(typeof initial==='string')return stage==='submit'?initial:{ok:false,reason:initial}
  if(stage==='fill'||(stage==='configure'&&initial.ready))return {ok:true}
  const {target,controls}=initial
- const win=target.ownerDocument.defaultView
- const targetURL=win.location.href
+ const win=windowOf(rootOf(target))
+ const ownerDoc=target.ownerDocument, targetURL=ownerDoc.location.href
  const changed=()=>{
-   if(win.location.href!==targetURL)return 'route_mismatch'
+   if(target.ownerDocument!==ownerDoc||ownerDoc.location.href!==targetURL)return 'route_mismatch'
    const now=resolve()
    if(typeof now==='string')return now
    if(now.target!==target)return 'submit_button_replaced'
@@ -304,6 +318,9 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	if r.Code != "" {
 		if r.Submission == "not_sent" {
 			r.Stage = "publish_preflight"
+			if r.Code == "page_changed" {
+				return publishFail(r.Code, "list", "baseline_unavailable", "未能读取发布前的作品列表，尚未上传。")
+			}
 		}
 		return r
 	}
@@ -323,7 +340,7 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	if handle == "" || v.Identity.Account != v.Account {
 		return publishFail("account_mismatch", "upload_input", "account_mismatch", "")
 	}
-	badge := publishOwner{d.ProfileSelector, d.HandlePattern, handle}
+	badge := publishOwner{d.ProfileSelector, d.HandlePattern, handle, d.ShadowHost}
 	file := d.input(p, badge, in.Video)
 	if file == nil {
 		return publishFail("page_changed", "upload_input", "upload_input_missing", "未找到视频上传控件，尚未点击发布。")
@@ -431,12 +448,11 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 		if browser.CheckRoute(p) == browser.RouteVerification {
 			return d.challenge(p)
 		}
-		state, err := p.Eval(`(origin,path,frame)=>{
- if(location.origin!==origin)return 'stop'
+		state, err := p.Eval(`(originURL,path,frame,shadowHost)=>{`+editorDocuments+`
+ if(location.origin!==originURL)return 'stop'
  if(location.pathname===path)return 'redirect'
- const docs=frame?[...document.querySelectorAll('iframe')].filter(e=>e.getClientRects().length)
- .map(e=>e.contentDocument).filter(d=>d?.location.origin===origin):[document]
- const text=docs.map(d=>d.body?.innerText||'').join('\n')
+ const docs=documents()
+ const text=docs.map(d=>(d.body||d.querySelector('body'))?.innerText||'').join('\n')
  if(/接收短信验证码|使用原设备扫码|安全验证/.test(text))return 'challenge'
  if(!/发布成功|发表成功/.test(text))return ''
  const nodes=docs.flatMap(d=>[...d.querySelectorAll(frame?'[data-object-id],[data-feed-id]':'[data-aweme-id]')])
@@ -449,7 +465,7 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
  if(nodes.length!==1)return 'stop'
  const ids=[...new Set(frame?[nodes[0].dataset.objectId,nodes[0].dataset.feedId].filter(Boolean):[nodes[0].dataset.awemeId])]
  return ids.length===1&&/^[A-Za-z0-9_-]{1,128}$/.test(ids[0])?'id:'+ids[0]:'stop'
- }`, d.Origin, d.List, d.Frame)
+ }`, d.Origin, d.List, d.Frame, d.ShadowHost)
 		if err != nil || state.Value.Str() == "" {
 			continue
 		}

@@ -137,6 +137,9 @@ func TestInspectLiveContract(t *testing.T) {
 	s := publicationService(t, filepath.Join(t.TempDir(), "tasks.sqlite"), "demo", f)
 	t.Cleanup(func() { s.Close() })
 	client := publicationClient(t, s)
+	if instructions := client.InitializeResult().Instructions; !strings.Contains(instructions, "明确要求发布即授权本次") || !strings.Contains(instructions, "confirm=true") {
+		t.Fatal("missing direct publication guidance")
+	}
 	for _, live := range []bool{false, true} {
 		args := map[string]any{}
 		if live {

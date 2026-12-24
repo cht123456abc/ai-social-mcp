@@ -505,6 +505,7 @@ func TestWeChatEditorConflict(t *testing.T) {
 	for _, tc := range []struct {
 		name, outer, controls, capture string
 	}{
+		{"disabled_class", "", `<div class="position-display">不显示位置</div><label><input type="radio" checked>不定时</label><script>addEventListener("load",()=>document.getElementById("pub").className="weui-desktop-btn_disabled")</script>`, ""},
 		{"hidden_position", "", `<div hidden class="position-display">不显示位置</div><div class="position-display">测试地点</div><label><input type="radio" checked>不定时</label>`, ""},
 		{"hidden_schedule", "", `<div class="position-display">不显示位置</div><label hidden><input type="radio" checked>不定时</label><label><input type="radio" checked>定时发表</label>`, ""},
 		{"hidden_schedule_conflicting_aria", "", `<div class="position-display">不显示位置</div><label><input type="radio" checked>不定时</label><label hidden aria-checked="true"><input type="radio">定时发表</label>`, ""},
@@ -532,6 +533,7 @@ func TestPublishEmptyBaseline(t *testing.T) {
 		{"unloaded", "", `<div class="post-list"><div hidden>暂无作品</div>正在加载</div>`, false},
 		{"loading_placeholder", "", `<div class="post-list" aria-busy="true"><div>暂无作品</div></div>`, false},
 		{"wrong_owner", "", `<header>视频号ID：other</header><div class="post-list">暂无作品</div>`, false},
+		{"ambiguous_shadow", `<wujie-app data-wujie-id="other" style="display:block"></wujie-app><script>document.querySelector("wujie-app").attachShadow({mode:"open"}).innerHTML='<div class="post-list">暂无作品</div>'</script>`, `<div class="post-list">暂无作品</div>`, false},
 		{"multiple_lists", "", `<div class="post-list">暂无作品</div><div class="post-list">暂无作品</div>`, false},
 		{"missing_frame_evidence", `<div class="post-list">暂无作品</div>`, `<div>正在加载</div>`, false},
 	} {
@@ -625,5 +627,73 @@ func testWeChatPublication(t *testing.T, outerEditor, outerList, list, controls,
 		if captures.Load() != 0 || r.Submission != "not_sent" {
 			t.Fatalf("expected preflight to block conflict, count %d, result %+v", captures.Load(), r)
 		}
+	}
+}
+
+// The micro app renders in a visible shadow tree. Its hidden frame owns
+// the JS realm and overrides ownerDocument/getRootNode on adopted nodes.
+func TestWeChatShadowPublication(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	site := wechat_channels.Site()
+	var clicks atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		var markup string
+		switch r.URL.Path {
+		case site.Home:
+			fmt.Fprint(w, "<header>视频号ID：owner</header>")
+			return
+		case site.List:
+			markup = `<div class="post-list"><div class="post-feed-item"><div class="post-title">旧作</div><span class="time-label">2025年1月1日 12:00</span></div>`
+			if clicks.Load() > 0 {
+				now := time.Now().In(time.FixedZone("CST", 8*3600)).Format("2006年1月2日 15:04")
+				markup += `<div class="post-feed-item" data-feed-id="new"><div class="post-title">新作</div><span class="post-visibility">公开</span><span class="time-label">` + now + `</span></div>`
+			}
+			markup += "</div>"
+		case site.Upload:
+			markup = `<input type=file accept="video/mp4" hidden><input placeholder="短标题"><div contenteditable></div>
+			封面预览<div class="position-display">不显示位置</div><label><input type=radio checked>不定时</label>
+			<label><input type=radio>定时</label><button>发表</button>`
+		case "/click":
+			clicks.Add(1)
+			return
+		default:
+			return
+		}
+		fmt.Fprintf(w, `<iframe hidden data-wujie-flag name="app"></iframe>
+		<wujie-app style="display:block" data-wujie-id="app"></wujie-app>
+		<script>
+		const shadow=document.querySelector("wujie-app").attachShadow({mode:"open"})
+		const view=document.querySelector("iframe").contentDocument
+		view.body.innerHTML=%q
+		const body=view.body
+		shadow.append(body)
+		Object.defineProperty(shadow,"ownerDocument",{get:()=>view})
+		for(const e of body.querySelectorAll("*")){
+			Object.defineProperty(e,"ownerDocument",{get:()=>view})
+			e.getRootNode=()=>view
+		}
+		const button=shadow.querySelector("button")
+		if(button)button.onclick=async()=>{
+			if(!shadow.querySelector("input").files.length)return
+			await fetch("/click",{method:"POST"})
+			body.innerHTML='<div data-feed-id="new">发表成功</div>'
+		}
+		</script>`, markup)
+	}))
+	defer srv.Close()
+	site.Origin = srv.URL
+	_, s := localService(t, root, site)
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	account := s.InspectAccount(ctx, site.Platform).Account
+	r := s.Run(ctx, social.RunArgs{
+		Scope: social.Scope{Action: "post.publish", Platform: site.Platform, Account: account, Confirm: true},
+		Args:  map[string]any{"title": "新作", "content": "", "video": prepareTestMedia(t, root, "sample.mp4"), "visibility": "公开可见"},
+	})
+	if clicks.Load() != 1 || r.Submission != "verified" || r.Receipt != "new" {
+		t.Fatalf("clicks=%d result=%+v", clicks.Load(), r)
 	}
 }

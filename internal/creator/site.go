@@ -8,7 +8,7 @@ type Site struct {
 	ProfileSelector, HandlePattern, QRSelector, QRText           string
 	QRSwitchSelector, UploadEntryButton                          string
 	Read, Editor, Button, EditPath, Verification                 string
-	EditQuery                                                    string
+	EditQuery, ShadowHost                                        string
 	PrivateCardReceipt                                           bool
 	Private                                                      bool
 	Frame                                                        bool

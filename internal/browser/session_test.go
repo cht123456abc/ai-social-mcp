@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -252,5 +253,18 @@ func TestResolveChromeCrossPlatform(t *testing.T) {
 				t.Fatalf("TMPDIR too long for Unix SingletonSocket: %q", val)
 			}
 		}
+	}
+}
+
+func TestSeatbeltBlocksChromeBeforeLaunch(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	t.Setenv("CODEX_SANDBOX", "seatbelt")
+	s := New(t.TempDir(), "test-profile", "/usr/bin/false")
+	defer s.Close()
+	r := s.OpenCDP(t.Context(), false)
+	if r.Code != "browser_unavailable" || !strings.Contains(r.Advice, "沙箱") || r.Submission != "not_sent" {
+		t.Fatal(r)
 	}
 }

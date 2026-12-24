@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
@@ -20,7 +22,7 @@ func TestRodOffline(t *testing.T) {
 	d := fixtureSession(tmp, os.Getenv("AI_SOCIAL_CHROME"), false)
 	l := launcher.New().Context(ctx).Bin(d.Chrome).Headless(true).Leakless(false).UserDataDir(tmp).
 		Set("remote-debugging-port", "0").Set("disable-extensions").Set("disable-component-update").Set("host-resolver-rules", "MAP * ~NOTFOUND").Set("proxy-server", "http://127.0.0.1:1").Env("HOME="+tmp, "TMPDIR="+tmp, "PATH=/usr/bin:/bin")
-	endpoint, err := l.Launch()
+	endpoint, err := browser.Launch(l)
 	if err != nil {
 		t.Fatal(err)
 	}

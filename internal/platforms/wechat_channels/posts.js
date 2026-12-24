@@ -1,10 +1,13 @@
-(origin, path, handle) => {
+(origin, path, handle, shadowHost) => {
   if (location.href !== origin + path) return null
   const visible = el => el.getClientRects().length && el.checkVisibility({visibilityProperty:true,opacityProperty:true})
   // A parent empty state can appear before the management frame loads.
   if (document.readyState !== 'complete') return null
   const frames = [...document.querySelectorAll('iframe')]
-  const docs = [document, ...frames.map(f => f.contentDocument).filter(d => d?.location.origin === origin)]
+  const hosts = [...document.querySelectorAll(shadowHost)].filter(visible)
+  if (hosts.length > 1 || hosts.some(h => !h.shadowRoot)) return null
+  const roots = hosts.map(h => h.shadowRoot)
+  const docs = [document, ...roots, ...frames.map(f => f.contentDocument).filter(d => d?.location.origin === origin)]
   const invalid = () => [null]
   if (handle) {
     for (const d of docs) {
@@ -19,12 +22,12 @@
   if (visibleFrames.some(f => f.contentDocument?.location.origin === origin && f.contentDocument.readyState !== 'complete')) return null
   const empty = /^(没有发表过视频|暂无视频|暂无作品)[。！!]?$/
   const candidates = []
-  for (const d of [document, ...visibleFrames.map(f => f.contentDocument).filter(f => f?.location.origin === origin)]) {
+  for (const d of [document, ...roots, ...visibleFrames.map(f => f.contentDocument).filter(f => f?.location.origin === origin)]) {
     const lists = [...d.querySelectorAll('.post-list')].filter(visible)
     const cards = [...d.querySelectorAll('.post-feed-item')]
     const items = cards.filter(visible)
     if (lists.length > 1 || lists.length === 1 && items.some(row => !lists[0].contains(row))) return invalid()
-    const root = lists[0] || d.body
+    const root = lists[0] || d.body || d.querySelector('body')
     if (!root) continue
     const emptyState = [root, ...root.querySelectorAll('div,p,span')].some(el =>
       !el.closest('.post-feed-item') && visible(el) && empty.test(el.innerText.trim()))
@@ -36,7 +39,7 @@
   const [{d, root, items:rows, emptyState}] = candidates
   if (root.closest('[aria-busy=true]') ||
       [...root.querySelectorAll('[aria-busy=true],[role=progressbar]')].some(visible)) return null
-  if (!rows.length && (!emptyState || d === document && visibleFrames.length ||
+  if (!rows.length && (!emptyState || d === document && (visibleFrames.length || roots.length) ||
       [...root.querySelectorAll('div,p,span')].some(el =>
         visible(el) && /^(正在加载|加载中)[.。…]*$/.test(el.innerText.trim())))) return null
   const statusRe = /处理中|正在处理|转码中|发表中|发布中|审核中|未通过|已下架|发表失败|草稿/

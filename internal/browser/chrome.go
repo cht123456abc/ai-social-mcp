@@ -6,7 +6,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/cht123456abc/ai-social-mcp/internal/social"
+	"github.com/go-rod/rod/lib/launcher"
 )
+
+// Launch guards both live sessions and standalone offline fixtures. Even
+// headless Chrome aborts in RegisterApplication under Codex's macOS sandbox.
+func Launch(l *launcher.Launcher) (string, error) {
+	if runtime.GOOS == "darwin" && os.Getenv("CODEX_SANDBOX") == "seatbelt" {
+		return "", social.ErrBrowserSandbox
+	}
+	return l.Launch()
+}
 
 func defaultChrome() string {
 	return resolveChrome(runtime.GOOS, os.Getenv, func(p string) bool {
