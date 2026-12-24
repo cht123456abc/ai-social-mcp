@@ -35,7 +35,9 @@ func isolatedEnv(dir string) []string {
 		}
 	}
 	if runtime.GOOS == "linux" {
+		// Chromium converts native file names using the process locale, even with --lang.
 		env = append(env,
+			"LANG=C.UTF-8",
 			"XDG_CONFIG_HOME="+filepath.Join(dir, ".config"),
 			"XDG_CACHE_HOME="+filepath.Join(dir, ".cache"),
 		)

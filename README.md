@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.5.0
+# AI Social MCP · v3.5.1
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -11,6 +11,8 @@
 | 小红书 `xiaohongshu` | 1–18 张图片或单个视频。支持话题、原创和 AI 声明，公开、仅自己或仅互关好友可见 |
 | 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
 | 抖音 `douyin` | MP4，公开或仅自己可见 |
+
+v3.5.1 为 Linux 的隔离 Chrome 设置 UTF-8，支持中文素材文件名。
 
 v3.5.0 支持一次查齐发布条件。抖音私密视频可凭新增作品卡片核实。点击异常保留具体阶段。升级后在客户端重连，核对 `social_inspect` 的 `data.version`。
 

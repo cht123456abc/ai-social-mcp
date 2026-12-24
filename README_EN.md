@@ -1,6 +1,8 @@
-# AI Social MCP · v3.5.0
+# AI Social MCP · v3.5.1
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+
+v3.5.1 sets a UTF-8 locale for isolated Chrome on Linux to support Chinese media filenames.
 
 In v3.5.0 one inspection can check the publishing requirements. Private Douyin videos can be verified against new creator cards. Click failures retain their stage. Reconnect after upgrading and check `data.version` in `social_inspect`.
 
