@@ -20,9 +20,11 @@ func guidance(r Result) Result {
 		r.Next = "verify_first"
 	case r.Code == "login_required" || r.Code == "permission" || r.Code == "verification" || r.Code == "account_mismatch" || r.Code == "identity_unknown":
 		r.Next = "user"
+	case (r.Next == "explore" || r.Next == "act") && r.Submission == "not_sent":
+		return r
 	case r.Code == "page_changed" && r.Submission == "not_sent":
 		r.Next = "diagnose"
-		r.Advice += " 只读诊断实际页面和控件，确认缺陷阻塞任务后按权限修复。"
+		r.Advice += " 只读诊断现场，优先用安全替代路径交付。无可用路径再修复。"
 	case r.Code != "":
 		r.Next = "stop"
 	}
@@ -36,6 +38,8 @@ func (s *Service) SessionAction(ctx context.Context, slot, action string, headed
 	}
 	if action == "release" {
 		d.Close()
+		s.forget(slot)
+		s.readFailures.Delete(slot)
 		r := DataResult("", map[string]any{"released": true})
 		s.guard.After(slot, "release", r)
 		return r
@@ -63,6 +67,9 @@ func (s *Service) SessionAction(ctx context.Context, slot, action string, headed
 }
 func (s *Service) RunBrowser(ctx context.Context, in BrowserArgs) (out Result) {
 	bad := Fail("invalid_input", "validate", "检查浏览动作、网址或任务标识。")
+	if in.Action != "act" && (in.Op != "" || in.Ref != "") {
+		return bad
+	}
 	if in.Action == "decline" {
 		return s.DeclineSuggestion(in.Platform, in.Business)
 	}
@@ -70,6 +77,13 @@ func (s *Service) RunBrowser(ctx context.Context, in BrowserArgs) (out Result) {
 		return bad
 	}
 	switch in.Action {
+	case "act":
+		if !Valid(in.Ref, 96) || !ValidName(in.Op) || in.Key != "" || in.URL != "" || in.FullPage || in.WaitMS != 0 {
+			return bad
+		}
+		if strings.HasPrefix(in.Ref, "w_") {
+			return s.resume(ctx, in)
+		}
 	case "open":
 		if !Valid(in.URL, 2048) || strings.ContainsAny(in.URL, "\r\n\t") {
 			return bad
@@ -100,17 +114,21 @@ func (s *Service) RunBrowser(ctx context.Context, in BrowserArgs) (out Result) {
 			out = PageError()
 		}
 	}()
-	if in.Action == "open" {
+	if in.Action == "open" || in.Action == "act" {
 		if r := s.guard.Before(ctx, in.Platform, "browser.open"); r.Code != "" {
 			return r
 		}
 	}
 	r := b.RunBrowser(ctx, in)
-	if in.Action == "open" {
+	if in.Action == "open" || in.Action == "act" {
 		s.guard.After(in.Platform, "browser.open", r)
 	}
 	if in.Action == "close" && in.Business != "" && r.State == "ok" && r.Code == "" && r.Data["closed"] == true {
 		s.recordBusiness(in, &r)
+	}
+	if in.Action == "close" {
+		s.readFailures.Delete(in.Platform)
+		delete(r.Data, "steps")
 	}
 	return guidance(r)
 }

@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
 	"fmt"
@@ -29,8 +30,14 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 	}
 	switch c.Action {
 	case "close":
+		steps := d.smartSteps
+		d.smartSteps = nil
 		closed := d.closeSmartPage()
-		return social.DataResult("", map[string]any{"closed": closed})
+		r := social.DataResult("", map[string]any{"closed": closed})
+		if closed && c.Business != "" {
+			r.Data["steps"] = steps
+		}
+		return r
 
 	case "open":
 		if err := validateSmartURL(d.Host, c.URL, d.AllowLoopbackSmartURL, d.ReadPages...); err != nil {
@@ -55,20 +62,41 @@ func (d *Session) RunBrowser(ctx context.Context, c social.BrowserArgs) social.R
 				return social.Fail("permission", "browser", "页面跳转至允许范围之外，已自动关闭临时标签页："+err.Error())
 			}
 		}
-		snap, err := captureSmartSnapshot(ctx, p, c.Limit)
+		snap, err := d.captureSmartSnapshot(ctx, p, c.Limit)
 		if err != nil {
 			d.closeSmartPage()
 			return social.Fail("page_changed", "browser", "读取页面失败，已关闭探索页。")
 		}
 		snap["headed"] = d.headed
+		d.smartSteps = []string{"open"}
 		return smartResult(snap)
 
+	case "act":
+		if c.Op == "" {
+			return social.Unsupported()
+		}
+		p, failure := d.requireSmartPage(ctx)
+		if failure.Code != "" {
+			return failure
+		}
+		controls := d.smartControls
+		if controls == nil || CheckRoute(p) != RouteOK {
+			return social.Fail("invalid_input", "browser", "先在正常页面获取控件快照。")
+		}
+		res, err := p.Evaluate(rod.Eval(`function(ref,op,text){ return this.act(ref,op,text) }`, c.Ref, c.Op, c.Text).This(controls))
+		if err != nil || !res.Value.Bool() {
+			return social.Fail("invalid_input", "browser", "控件已变化或不支持此操作，请核对快照中的 ref 和 ops。")
+		}
+		if len(d.smartSteps) < 32 {
+			d.smartSteps = append(d.smartSteps, c.Op)
+		}
+		fallthrough
 	case "snapshot":
 		p, failRes := d.requireSmartPage(ctx)
 		if failRes.Code != "" {
 			return failRes
 		}
-		snap, err := captureSmartSnapshot(ctx, p, c.Limit)
+		snap, err := d.captureSmartSnapshot(ctx, p, c.Limit)
 		if err != nil {
 			return social.Fail("page_changed", "browser", "读取页面快照失败，请重试或重新 open。")
 		}
@@ -145,6 +173,7 @@ func (d *Session) closeSmartPage() bool {
 	}
 	err := d.SmartPage.Timeout(2 * time.Second).Close()
 	d.SmartPage = nil
+	d.smartControls = nil
 	return err == nil
 }
 
@@ -157,6 +186,7 @@ func (d *Session) ensureSmartPage() error {
 			return nil
 		}
 		d.SmartPage = nil
+		d.smartControls = nil
 	}
 	p, err := d.newPage(d.Browser)
 	if err != nil {
@@ -192,6 +222,7 @@ func (d *Session) requireSmartPage(ctx context.Context) (*rod.Page, social.Resul
 	}
 	if _, err := d.SmartPage.Timeout(2 * time.Second).Info(); err != nil {
 		d.SmartPage = nil
+		d.smartControls = nil
 		return nil, social.Fail("browser_unavailable", "browser", "智能层标签页已关闭，请重新调用 social_browser(action=open, url=...)。")
 	}
 	p := d.SmartPage.Context(ctx)
@@ -202,12 +233,23 @@ func (d *Session) requireSmartPage(ctx context.Context) (*rod.Page, social.Resul
 	return p, social.Success()
 }
 
-func captureSmartSnapshot(ctx context.Context, page *rod.Page, limit int) (map[string]any, error) {
+func (d *Session) captureSmartSnapshot(ctx context.Context, page *rod.Page, limit int) (map[string]any, error) {
 	if limit <= 0 {
 		limit = 60
 	}
-	script := fmt.Sprintf(`(limit) => { %s; return runSmartSnapshot(limit) }`, smartSnapshotJS)
-	v, err := page.Context(ctx).Timeout(15*time.Second).Eval(script, limit)
+	if d.smartControls != nil {
+		_ = page.Release(d.smartControls)
+		d.smartControls = nil
+	}
+	p := page.Context(ctx).Timeout(15 * time.Second)
+	defer p.CancelTimeout()
+	script := fmt.Sprintf(`(limit,prefix) => { %s; return runSmartSnapshot(limit,prefix) }`, smartSnapshotJS)
+	controls, err := p.Evaluate(rod.Eval(script, limit, "e"+rand.Text()[:8]+"_").ByObject())
+	if err != nil {
+		return nil, err
+	}
+	d.smartControls = controls
+	v, err := p.Evaluate(rod.Eval(`function(){return this.out}`).This(controls))
 	if err != nil {
 		return nil, err
 	}

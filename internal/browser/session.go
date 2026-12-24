@@ -34,6 +34,8 @@ type Session struct {
 	Browser               *rod.Browser
 	Page                  *rod.Page
 	SmartPage             *rod.Page
+	smartControls         *proto.RuntimeRemoteObject
+	smartSteps            []string
 	TTL                   time.Duration
 	AllowLoopbackSmartURL bool
 	launcher              *launcher.Launcher
@@ -105,6 +107,8 @@ func (d *Session) Stop() {
 	d.Browser = nil
 	d.Page = nil
 	d.SmartPage = nil
+	d.smartControls = nil
+	d.smartSteps = nil
 	d.launcher = nil
 	d.wsURL = ""
 	d.headed = false
@@ -268,6 +272,8 @@ func NewProfile(platform, root, chrome string) *Session {
 func (d *Session) Source() string      { return d.sourceName }
 func (d *Session) WritesEnabled() bool { return d.AllowWrites }
 func (d *Session) DataRoot() string    { return d.Root }
+
+func (d *Session) KeepEditor(ttl time.Duration) { d.TTL = ttl }
 
 // Leave the challenge or QR tab intact and use a fresh tab for later operations.
 func (d *Session) PreservePage() { d.TTL = 20 * time.Minute; d.Page = nil }

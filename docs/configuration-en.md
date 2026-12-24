@@ -21,3 +21,11 @@ Private Douyin videos also support an in-session check when the card has no ID. 
 If the ID was lost, check the original account’s post list. Queries without `verify` use SQLite only.
 
 For Xiaohongshu, add `"verify":{}` to check a linked receipt against the creator console in the original profile. Private posts need matching ID, title, visibility and account evidence. If the success page omits the ID for a non-public note, the original account must show exactly one new note with that title, matching visibility and a publication minute within the submission window. An editor confirmation (`accepted`) or a processing row (`processing`) is insufficient. Only `submission=verified` confirms success. Use the exact `read_pages` URL returned by `social_inspect` for read-only viewing. Old tasks without linked evidence remain unresolved.
+
+## Smart handoff
+
+For missing queries or `next=explore`, open a registered page and use `act` with the current control's `ref` and an `op` from `ops`. Supported controls allow scrolling, opening tabs or disclosures, typing search terms, pressing ArrowUp, ArrowDown or Escape and selecting an option by label. Pass values in `text`. Use the new snapshot after each action. Only report completed work with `business` and `key` on close.
+
+For writes, only `not_sent` with `next=act` allows handoff. Immediately call `social_browser` with the original `platform`, `action=act`, and the returned `data.op` and `data.ref`. This can submit the original post. No replacement inputs are accepted. The single-use reference expires after two minutes, editor reuse, release or restart. Douyin and Channels support accessible title and submit controls. Xiaohongshu supports upload via a tab role. Exploration cannot upload or submit.
+
+On `deliver_then_repair`, deliver the result first. Use `data.repair_path` and the initial failure for regression tests. Test completed writes offline only. Keep delivery and maintenance timings separate.

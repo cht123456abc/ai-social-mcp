@@ -15,6 +15,7 @@ type Task struct {
 	Verify map[string]any `json:"verify,omitempty"`
 }
 type Result struct {
+	option         *alternative
 	Data           map[string]any `json:"data,omitempty"`
 	Next           string         `json:"next,omitempty"`
 	AdapterVersion string         `json:"adapter_version,omitempty"`

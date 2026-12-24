@@ -71,14 +71,27 @@
   function owner() {
     const info = window.__INITIAL_STATE__?.user?.userInfo
     const me = info?.value ?? info?._value ?? info
-    const badge = one(shown('.user-info'))
+    const users = shown('.user-info')
+    // Video previews include a second, non-account user label.
+    const badge = one(expected.video && uploaded.length && !uploaded[0].isConnected
+      ? users.filter(el => el.querySelector('.user_avatar')) : users)
     return onEditor() && !document.querySelector('.login-container,.captcha-container') &&
       (!me || (!me.guest && (me.userId || me.user_id) === expected.account &&
         (!me.user_id || me.user_id === expected.account))) &&
       !!badge && label(badge) === expected.badge.Name &&
       one(all('img.user_avatar,.user_avatar img',badge))?.currentSrc === expected.badge.Avatar
   }
+  let smartTab
+  function alternateTab() {
+    if (shown('.creator-tab').length || !owner() || uploaded.length || pending) return null
+    const tabs = shown('[role=tab]').filter(selectable)
+    const target = one(tabs.filter(el => label(el) === expected.tab))
+    return enabled(target) && !target.closest('form,a,[contenteditable]') &&
+      !target.querySelector('button,a,input') ? target : null
+  }
   function selected() {
+    if (smartTab) return owner() && !shown('.creator-tab').length &&
+      one(shown('[role=tab][aria-selected=true]').filter(selectable)) === smartTab && label(smartTab) === expected.tab
     const active = one(shown('.creator-tab.active,.creator-tab[aria-selected=true]').filter(selectable))
     return owner() && label(active) === expected.tab
   }
@@ -116,6 +129,15 @@
       }
     }
   }, true)
+  // The video editor replaces the upload panel. Only trust preview URLs
+  // created from the exact File observed during the authorized change.
+  const previewURLs = new Set()
+  const createURL = URL.createObjectURL.bind(URL)
+  URL.createObjectURL = blob => {
+    const url = createURL(blob)
+    if (expected?.video && blob === lastFile) previewURLs.add(url)
+    return url
+  }
   function mediaReady() {
     if (pending || uploaded.length !== expected.count ||
         document.querySelector('.upload-error,.upload-failed,.uploading,[aria-busy=true]')) return false
@@ -123,6 +145,14 @@
     const inputs = all('input[type=file]')
     if (!source || one(source.files) !== lastFile) return false
     if (selected() && one(inputs) === source) return sameAlbum()
+    if (expected.video) {
+      const preview = one(all('video.exact-video'))
+      const replace = one(inputs)
+      return expected.count === 1 && !source.isConnected && owner() &&
+        !document.querySelector('.creator-tab,div.upload-content') &&
+        !!replace?.matches('.cover-container input.upload-input') && !replace.files.length &&
+        !!preview && previewURLs.has(preview.currentSrc) && preview.src === preview.currentSrc && sameAlbum()
+    }
     // After the first image upload the creator UI can replace the whole
     // uploader with the editor. Keep the authorized File and exact preview
     // bound to this document and reject files on any replacement input.
@@ -133,7 +163,8 @@
   }
   function bodyMatches(el) {
     const body = el.innerText.replaceAll('\r\n', '\n')
-    if (!expected.tags.length) return body === expected.body
+    if (!expected.tags.length) return body === expected.body ||
+      (expected.video && expected.body === '' && body === '\n' && !el.textContent)
     if (!body.startsWith(expected.body + '\n\n')) return false
     const tags = body.slice(expected.body.length + 2).trim().split(/\s+/)
     if (tags.length !== expected.tags.length || tags.some((v, i) => v !== '#' + expected.tags[i])) return false
@@ -203,6 +234,17 @@
         const tab = one(shown('.creator-tab').filter(selectable).filter(el => label(el) === expected.tab))
         if (!owner() || !enabled(tab)) return false
         tab.click()
+        return true
+      }
+      case 'alternative': {
+        const tab = alternateTab()
+        if (!tab) return false
+        smartTab = tab
+        return true
+      }
+      case 'upload': {
+        if (!smartTab || smartTab !== alternateTab()) return false
+        HTMLElement.prototype.click.call(smartTab)
         return true
       }
       case 'input': {

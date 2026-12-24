@@ -153,6 +153,11 @@ func TestRodOfflineCreator(t *testing.T) {
 			return
 		}
 		var response proto.Request = proto.FetchFailRequest{RequestID: e.RequestID, ErrorReason: proto.NetworkErrorReasonBlockedByClient}
+		if e.Request.URL == home+"explore" {
+			site.mu.Lock()
+			response = proto.FetchFulfillRequest{RequestID: e.RequestID, ResponseCode: 200, Body: []byte(site.home), ResponseHeaders: []*proto.FetchHeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}}
+			site.mu.Unlock()
+		}
 		if e.Request.URL == "https://creator.xiaohongshu.com/new/home" {
 			response = proto.FetchFulfillRequest{RequestID: e.RequestID, ResponseCode: 200, Body: []byte(creatorHomeHTML), ResponseHeaders: []*proto.FetchHeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}}
 		}
@@ -282,6 +287,36 @@ func TestRodOfflineCreator(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("smart_upload", func(t *testing.T) {
+		site.mu.Lock()
+		editor := site.editor
+		site.editor = strings.ReplaceAll(editor, `class="creator-tab"`, `class="new-tab" role="tab"`)
+		site.editor = strings.ReplaceAll(site.editor, ".creator-tab", ".new-tab")
+		site.editor = strings.ReplaceAll(site.editor, "el.classList.toggle('active',i===(video?1:0))", "el.setAttribute('aria-selected',String(i===(video?1:0)))")
+		site.mu.Unlock()
+		defer func() { site.mu.Lock(); site.editor = editor; site.posts = nil; site.mu.Unlock() }()
+		path := filepath.Join(dir, "sample.mp4")
+		if err := os.WriteFile(path, []byte("offline-only:video"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		r := s.Run(ctx, publishRequest(map[string]any{"title": "样例video", "content": "离线正文", "video": path}))
+		if r.Next != "act" || r.Data["op"] != "upload" || r.Submission != "not_sent" {
+			t.Fatal(r)
+		}
+		if err := os.WriteFile(path, []byte("changed"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		act := social.BrowserArgs{Platform: "xiaohongshu", Action: "act", Op: "upload", Ref: r.Data["ref"].(string)}
+		got := s.RunBrowser(ctx, act)
+		if got.Next != "deliver_then_repair" || got.Receipt != "created-video" || s.RunBrowser(ctx, act).Code != "invalid_input" {
+			t.Fatal(got)
+		}
+		site.mu.Lock()
+		defer site.mu.Unlock()
+		if len(site.posts) != 1 {
+			t.Fatal("unexpected submit count", len(site.posts))
+		}
+	})
 	setManager := func(row string) {
 		site.mu.Lock()
 		defer site.mu.Unlock()

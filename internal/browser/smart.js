@@ -1,4 +1,4 @@
-const runSmartSnapshot = (limit) => {
+const runSmartSnapshot = (limit, prefix) => {
   const maxItems = Math.max(1, Math.min(120, Number(limit) || 60))
   const clip = (s, n) => {
     const t = String(s || '').replace(/\s+/g, ' ').trim()
@@ -41,12 +41,67 @@ const runSmartSnapshot = (limit) => {
   }
 
   const selector = [
-    'a[href]', 'button', 'input', 'textarea', 'select',
+    'summary', 'a[href]', 'button', 'input', 'textarea', 'select',
     '[role="button"]', '[role="link"]', '[role="tab"]', '[role="menuitem"]',
     '[role="checkbox"]', '[role="switch"]', '[role="combobox"]', '[role="textbox"]',
     '[contenteditable="true"]', '[contenteditable=""]',
   ].join(',')
 
+  // References live in a CDP object, never in the page DOM. Invalidate them
+  // on navigation, replacement, role changes or a new snapshot.
+  const controls = new Map()
+  const url = location.href
+  const operations = el => {
+    if (el.matches(':disabled,[aria-disabled=true],input[type=password],input[type=file]') ||
+        el.closest('[inert],[aria-hidden=true]')) return []
+    const ops = ['scroll']
+    if (el.closest('form,a,[form],[contenteditable]')) return ops
+    if (el.matches('summary,[role=tab],button[aria-expanded][aria-controls]')) ops.push('click')
+    if (el.matches('input[type=search],input[role=searchbox]') && ['search','text'].includes(el.type) && !el.readOnly)
+      ops.push('type','press')
+    if (el.matches('select') && !el.multiple) ops.push('select')
+    return ops
+  }
+  const fingerprint = el => [el.ownerDocument.URL, el.tagName, el.type, el.value,
+    el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-controls'),
+    el.getAttribute('aria-expanded'), clip(el.innerText, 100)].join('\n')
+  const act = (ref,op,text) => {
+    const bound = controls.get(ref)
+    if (!bound || location.href !== url || !bound.ops.includes(op)) return false
+    const {el,stamp} = bound
+    if (!el.isConnected || !isVisible(el) || fingerprint(el)!==stamp || !operations(el).includes(op)) return false
+    const win = el.ownerDocument.defaultView
+    if (!win || (win!==window && win.frameElement?.contentDocument!==el.ownerDocument)) return false
+    switch(op) {
+      case 'scroll':
+        if (text) return false
+        el.scrollIntoView({block:'center'})
+        break
+      case 'click':
+        if (text) return false
+        win.HTMLElement.prototype.click.call(el)
+        break
+      case 'type':
+        if (!text) return false
+        Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value').set.call(el,text)
+        el.dispatchEvent(new win.Event('input',{bubbles:true}))
+        break
+      case 'press':
+        if (!['ArrowUp','ArrowDown','Escape'].includes(text)) return false
+        el.dispatchEvent(new win.KeyboardEvent('keydown',{key:text,bubbles:true}))
+        break
+      case 'select': {
+        const matches=[...el.options].filter(o=>!o.matches(':disabled') && o.label===text)
+        if(matches.length!==1) return false
+        el.selectedIndex=matches[0].index
+        el.dispatchEvent(new win.Event('change',{bubbles:true}))
+        break
+      }
+      default: return false
+    }
+    controls.clear()
+    return true
+  }
   const elements = []
   const seen = new Set()
   const isVisible = (el) => {
@@ -100,6 +155,13 @@ const runSmartSnapshot = (limit) => {
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') item.disabled = true
       if (isFileInput && !visible) item.hidden = true
 
+      const ops = visible ? operations(el) : []
+      if (ops.length) {
+        item.ref = prefix + elements.length
+        item.ops = ops
+        if (ops.includes('select')) item.options = [...el.options].slice(0,20).map(o=>clip(o.label,40))
+        controls.set(item.ref,{el,ops,stamp:fingerprint(el)})
+      }
       elements.push(item)
     }
     if (elements.length >= maxItems) break
@@ -128,5 +190,5 @@ const runSmartSnapshot = (limit) => {
     element_count: elements.length,
   }
   if (iframes.length > 0) out.iframes = iframes
-  return out
+  return {out,act}
 }

@@ -148,7 +148,11 @@ with launch("second", "second") as call:
 
 with launch("stale", "stale") as call:
     failure = call("run", platform=slot, action=rules, code="page_changed")
-    assert failure["next"] == "diagnose" and failure["submission"] == "not_sent", failure
+    assert failure["next"] == "explore" and failure["submission"] == "not_sent", failure
+    page = call("browser", platform=slot, action="open", url=home + "rules")
+    assert page["data"]["text"] == "Community rules"
+    delivered = call("browser", platform=slot, action="close", business=rules, key="stale")
+    assert delivered["next"] == "deliver_then_repair" and "evolution" not in delivered["data"]
     assert call("run", platform=slot, action=origin)["data"]["same_origin"]
 
 with launch("modified", "modified") as call:

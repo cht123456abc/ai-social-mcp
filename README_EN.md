@@ -1,6 +1,8 @@
-# AI Social MCP · v3.7.2
+# AI Social MCP · v3.8.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+
+v3.8.0 restores interactive exploration and protected handoff. Deliver each verified result first, then repair the adapter using the successful steps. Also handles the empty Douyin replacement control and the Xiaohongshu video preview. Reconnect MCP after upgrading.
 
 v3.7.2 fixes WeChat Channels receipts when the editor supplies no post ID. The adapter checks the original account, publication time, short title, caption, public visibility and video checksum against the management list. Reconnect after upgrading.
 
@@ -29,7 +31,7 @@ A local stdio MCP server with five tools. The only bundled action is `post.publi
 ## Design principles
 
 - **Lightweight operation.** One Go binary starts Chrome on demand and keeps routine calls and context small.
-- **AI-driven evolution.** Explore uncovered read-only tasks and ask before implementing frequent capabilities. When a confirmed defect blocks an existing task with no reliable alternative, an agent with source access and development permission repairs it and verifies the original goal. Review uncertain writes in the original account.
+- **AI-driven evolution.** Use the smart layer to finish a blocked task within the original authorization. Deliver the result before repairing the adapter. Ask before implementing a new capability.
 - **Extensibility.** Add or remove platform packages independently while sharing sessions, permissions and the task ledger. See [project principles](VISION.md).
 
 ## Installation
@@ -55,7 +57,7 @@ Configure a client that supports structured results. Use absolute paths for the 
 
 - Call `social_connect` once with `platform` and the official HTTPS homepage in `url`. Registered or bundled origins can omit the URL. Ask the user to sign in and close all windows opened by this call, or cancel to abandon it. Stop on connection success.
 - Use `social_inspect` for discovery. Supply a platform to list actions, then an action to get its input schema. For example, `{"platform":"douyin","action":"post.publish"}` is static. Add `live=true` to the same request to check the account and write setting.
-- Use `social_browser` for uncovered read-only work on the registered host and exact `read_pages` declared by the platform. Stay in the original profile. Never use it for writes. Report only completed tasks. Ask before implementing a frequent capability.
+- Use `social_browser` to explore the registered host and declared `read_pages`. Use `act` with a snapshot reference for query controls. Protected writes require the one-time continuation from `next=act`. See [handoff](docs/configuration-en.md#smart-handoff).
 - Call `social_run` directly when inputs are known. On an enabled profile, an explicit publish request authorizes that post. Check the account, media, text and visibility, then pass `confirm=true` without asking again. Ask only about missing or conflicting details. Users may delegate media selection or drafting.
 - Query `social_task` by `task_id`. If a disconnect loses the ID, check the original account’s post list. Add `verify: {}` to recheck a linked Xiaohongshu receipt in the original profile. A verified receipt ends the task.
 

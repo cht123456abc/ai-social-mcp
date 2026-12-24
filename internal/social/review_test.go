@@ -56,7 +56,7 @@ func TestReviewPreservesOriginalResult(t *testing.T) {
 	if got := s.CheckTask(t.Context(), q); got.Submission != "unknown" || d.reads != 0 {
 		t.Fatal("review without editor evidence", got)
 	}
-	old.Data = map[string]any{"review_digest": Digest("post-1"), "sent_at": "2026-12-23T00:00:00Z"}
+	old.Data = map[string]any{"pending_path": "upload.fill.submit", "review_digest": Digest("post-1"), "sent_at": "2026-12-23T00:00:00Z"}
 	if !s.store.complete(old) {
 		t.Fatal("checkpoint")
 	}
@@ -68,7 +68,7 @@ func TestReviewPreservesOriginalResult(t *testing.T) {
 	if got := s.CheckTask(t.Context(), q); got.Receipt != "post-1" || got.Submission != "verified" {
 		t.Fatal(got)
 	}
-	if got := s.TaskStatus(id); got.Receipt != "post-1" {
+	if got := s.TaskStatus(id); got.Receipt != "post-1" || got.Next != "deliver_then_repair" || got.Data["repair_path"] == nil {
 		t.Fatal(got)
 	}
 	var raw []byte

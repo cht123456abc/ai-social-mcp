@@ -1,6 +1,6 @@
 package social
 
-const Version = "3.7.2"
+const Version = "3.8.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -14,6 +14,8 @@ type ConnectArgs struct {
 	Relogin  bool   `json:"relogin,omitempty"`
 }
 type BrowserArgs struct {
+	Op       string `json:"op,omitempty"`
+	Ref      string `json:"ref,omitempty"`
 	Platform string `json:"platform"`
 	Action   string `json:"action"`
 	URL      string `json:"url,omitempty"`

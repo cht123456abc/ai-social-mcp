@@ -43,6 +43,8 @@ func (s *Service) CheckTask(ctx context.Context, q Task) Result {
 	}
 	done := Verified(old.Account, ref)
 	done.ID, done.Platform, done.Action, done.Source, done.AdapterVersion = old.ID, old.Platform, old.Action, old.Source, Version
+	path, _ := old.Data["pending_path"].(string)
+	repairPath(&done, path)
 	raw, _ := json.Marshal(done)
 	original, _ := json.Marshal(old)
 	_, err := s.store.Exec("UPDATE tasks SET review=? WHERE id=? AND result=? AND review IS NULL", raw, old.ID, original)

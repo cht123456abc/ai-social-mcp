@@ -33,7 +33,7 @@
 
 小红书 `images` 数组与 `video` 二选一。可传 `tags`、`is_original`、`is_ai_generated`。可见范围为 `公开可见`（默认）、`仅自己可见` 或 `仅互关好友可见`。视频号和抖音必须指定范围，视频号只支持立即公开发表且不显示位置。用户明确要求发布到视频号、未指定范围时，Agent 填入 `公开可见`。要求私密或定时则停止。抖音还支持 `仅自己可见`。
 
-按 `submission` 判断结果。`verified` 结束，`not_sent` 修复后可按本次原指令重试，`unknown`、断线或证据冲突先核实。用 `social_task` 传 `task_id` 查状态。若断线未收到任务号，到原账号的作品管理页核实。省略 `verify` 只查 SQLite，不打开浏览器。
+按 `submission` 判断结果。`verified` 停止写入并交付。`not_sent` 优先按接管提示继续。`unknown`、断线或证据冲突先核实。用 `social_task` 传 `task_id` 查状态。若断线未收到任务号，到原账号的作品管理页核实。省略 `verify` 只查 SQLite，不打开浏览器。
 
 抖音和视频号可另传 `verify` 对象，字段为原 `title`、`content`、`video`、`visibility` 和作品实际显示的 `published` 时间。复核会核对本人、素材摘要、时间、编辑器成功信息的作品 ID 摘要和新作品。缺少提交关联证据时保留未知状态。
 
@@ -50,3 +50,10 @@
 `stage` 表示最后记录的进度。准备完成、已尝试提交、点击已确认和已取得编辑器证据分别是 `prepared`、`submit_attempted`、`click_confirmed`、`accepted`。只有 `submission=verified` 表示已核实。审核中（`processing`）可稍后只读复核。缺少回执（`receipt_missing`）、证据冲突、管理页不可用、平台拒绝或未能核对可见范围时保留原任务。旧版缺少关联摘要的任务不能按标题补认成功。
 
 `social_inspect` 返回的 `read_pages` 包含笔记管理页 `https://creator.xiaohongshu.com/new/note-manager`。只读查看时用同一 `platform` 的 `social_browser` 打开原网址，必要时等待加载，完成后关闭。
+
+## 智能层接管
+
+- 查询缺失或返回 `next=explore` 时，在原配置 `open` 登记地址。用 `act` 传当前控件的 `ref` 和 `ops` 中的一个 `op`。支持 `scroll`、标签或展开控件的 `click`、搜索框的 `type` 和 `press`、下拉框的 `select`。后三项用 `text` 传搜索词、ArrowUp / ArrowDown / Escape 或选项标签。动作后使用新快照。仅完整成功时 `close` 传 `business` 和稳定的 `key`。
+- 发布仅在 `submission=not_sent` 且 `next=act` 时，立即调用 `social_browser`，传原 `platform`、`action=act` 及返回的 `data.op` 和 `data.ref`。不再传文件、文案或其他参数。仅授权这次接管，可能直接提交。编号两分钟内有效，使用、释放、重启或重新使用编辑器后失效。不要插入验登或重新发布。
+- 抖音和视频号可接管通过无障碍名称定位的标题框或提交按钮，小红书可通过标签角色接管上传。缺少可靠证据时停止写入。普通探索页不能上传文件或提交作品。
+- `deliver_then_repair` 先交付并分别计时，再按 `data.repair_path` 和故障现场修复。写入仅离线回归。未核实的结果禁止重发。

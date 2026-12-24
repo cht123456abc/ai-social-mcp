@@ -75,3 +75,50 @@ func TestSmartBrowserOfflineWorkflow(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestSmartOperations(t *testing.T) {
+	var writes atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			writes.Add(1)
+		}
+		fmt.Fprint(w, `<body><button role=tab onclick="document.title='tab';fetch('/',{method:'POST'})">Tab</button>
+<input type=search oninput="document.title=this.value" onkeydown="document.title=event.key">
+<select onchange="document.title=this.value"><option>one</option><option>two</option></select>
+<button onclick="document.title='bad'">Publish</button><input type=file><input type=password></body>`)
+	}))
+	defer srv.Close()
+	s := New(t.TempDir(), "operations", os.Getenv("AI_SOCIAL_CHROME"))
+	s.AllowLoopbackSmartURL = true
+	defer s.Close()
+	r := s.RunBrowser(t.Context(), social.BrowserArgs{Action: "open", URL: srv.URL})
+	ref := func(index int) string {
+		if r.Code != "" {
+			t.Fatal(r)
+		}
+		item := r.Data["elements"].([]any)[index].(map[string]any)
+		value, _ := item["ref"].(string)
+		return value
+	}
+	act := func(target, op, text string) social.Result {
+		return s.RunBrowser(t.Context(), social.BrowserArgs{Action: "act", Ref: target, Op: op, Text: text})
+	}
+	if ref(4) != "" || ref(5) != "" || act(ref(3), "click", "").Code == "" || act(ref(1), "press", "Enter").Code == "" || act(ref(1), "upload", "other").Code == "" {
+		t.Fatal("unprotected action")
+	}
+	for _, tc := range []struct {
+		idx             int
+		op, text, title string
+	}{{0, "click", "", "tab"}, {1, "type", "find", "find"}, {1, "press", "ArrowDown", "ArrowDown"}, {2, "select", "two", "two"}, {3, "scroll", "", "two"}} {
+		old := ref(tc.idx)
+		r = act(old, tc.op, tc.text)
+		if r.Data["title"] != tc.title || act(old, tc.op, tc.text).Code == "" {
+			t.Fatal(tc, r)
+		}
+	}
+	old := ref(0)
+	s.SmartPage.MustEval(`()=>{const el=document.querySelector('button');el.replaceWith(el.cloneNode(true))}`)
+	if act(old, "click", "").Code == "" || writes.Load() != 0 {
+		t.Fatal("replaced node or network write")
+	}
+}

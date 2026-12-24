@@ -173,8 +173,12 @@ func TestDouyinMultilineEmojiHashtagPublish(t *testing.T) {
 					moveCaretToEnd(next.firstChild)
 				}
 			})
+			const original = document.querySelector('input[type=file]')
+			original.onchange = () => {
+				original.outerHTML = '<div class="preview-button-test"><div class="upload-btn-test"><input type="file" class="upload-btn-input-test" accept="video/*"></div></div>'
+			}
 			function doPub() {
-				if (!document.querySelector('input[type=file]').files.length) return
+				if (!original.files.length) return
 				const t = document.querySelector('input[placeholder*="标题"]').value
 				const b = ed.innerText.replace(/\u200b/g, '').trim()
 				fetch('/submit?t=' + encodeURIComponent(t) + '&b=' + encodeURIComponent(b), {method: 'POST'}).then(() => {

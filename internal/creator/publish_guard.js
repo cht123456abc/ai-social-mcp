@@ -6,7 +6,7 @@
   }
 
   // A replacement document never inherits a selected file or a submit grant.
-  let pending, uploaded
+  let pending, uploaded, alternate
   const rootOf = el => Node.prototype.getRootNode.call(el)
   const fileEvent = e => {
     const input = e.composedPath()[0]
@@ -36,7 +36,7 @@
     const clicked = e.composedPath()[0]
     if (clicked !== attempt?.target && !e.composedPath().some(node =>
       node.matches?.('button,[role=button],input[type=submit]') &&
-      (node.innerText || node.value || '').trim() === button)) return
+      ((node.innerText || node.value || '').trim() === button || node.getAttribute('aria-label') === button))) return
     let valid = false
     try {
       valid = attempt && !attempt.event && clicked === attempt.target && attempt.current()
@@ -47,6 +47,12 @@
   }, true)
 
   Object.defineProperty(window, '__creatorPublish', {value: Object.freeze({
+    pin(node) {
+      if (alternate || !uploaded || rootOf(node) !== uploaded.root) return false
+      alternate = node
+      return true
+    },
+    same(node) { return alternate === node && node.isConnected },
     bind(input, name, size, current, original) {
       if (pending || uploaded || !current()) return false
       const root = rootOf(input)
@@ -80,7 +86,7 @@
     },
     ready(root) {
       // The upload input can legitimately disappear when the SPA opens its editor.
-      return !!uploaded && uploaded.root === root && uploaded.original() && (!uploaded.input.isConnected || uploaded.input.files[0] === uploaded.file)
+      return !!uploaded && uploaded.root === root && uploaded.original() && uploaded.input.files.length === 1 && uploaded.input.files[0] === uploaded.file
     },
     commit(target, current) {
       if (!uploaded || rootOf(target) !== uploaded.root || !current()) return false

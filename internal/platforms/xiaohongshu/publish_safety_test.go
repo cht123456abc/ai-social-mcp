@@ -37,6 +37,26 @@ func testPublishGuards(t *testing.T, p *rod.Page) {
 	}
 	start := `()=>window.__socialPublish('start',{account:'test-xhs',badge:{Name:'测试',Avatar:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='},tab:'上传图文',video:false,count:2,
     title:'title',body:'content',tags:[],original:false,ai:false,visibility:'仅自己可见'})`
+	t.Run("video_preview", func(t *testing.T) {
+		open()
+		if !p.MustEval(`() => {
+          if(!window.__socialPublish('start',{account:'test-xhs',badge:{Name:'测试',Avatar:document.querySelector('.user_avatar').currentSrc},tab:'上传视频',video:true,count:1}))return false
+          const i=window.__socialPublish('input',{name:'v.mp4',size:1}), dt=new DataTransfer()
+          dt.items.add(new File(['v'],'v.mp4'))
+          i.files=dt.files
+          i.dispatchEvent(new Event('change',{bubbles:true}))
+          document.querySelectorAll('.creator-tab,.upload-content').forEach(e=>e.remove())
+          document.body.insertAdjacentHTML('beforeend','<div class="user-info">预览</div><div class="cover-container"><input class="upload-input" type=file accept=".mp4"></div><video class="exact-video"></video>')
+          const v=document.querySelector('video')
+          v.src=URL.createObjectURL(i.files[0])
+          Object.defineProperty(v,'currentSrc',{get:()=>v.src})
+          if(!window.__socialPublish('edit'))return false
+          v.src=URL.createObjectURL(new File(['v'],'v.mp4'))
+          return !window.__socialPublish('edit')
+        }`).Bool() {
+			t.Fatal("video preview must match the selected file")
+		}
+	})
 	t.Run("creator_mismatch", func(t *testing.T) {
 		open()
 		p.MustEval(`()=>window.__INITIAL_STATE__.user.userInfo.value.userId='another'`)

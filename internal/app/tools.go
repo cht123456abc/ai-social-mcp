@@ -24,8 +24,9 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 		if name != "social_task" {
 			r.Source, r.AdapterVersion = "", ""
 		}
-		if r.Data["sent_at"] != nil {
+		if r.Data["sent_at"] != nil || r.Data["pending_path"] != nil {
 			r.Data = maps.Clone(r.Data)
+			delete(r.Data, "pending_path")
 			delete(r.Data, "sent_at")
 			delete(r.Data, "review_digest")
 		}
@@ -56,6 +57,12 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 				text += " stage=" + r.Stage + " task_id=" + r.ID
 			}
 		}
+		if r.Next == "act" {
+			text += " op=" + r.Data["op"].(string) + " ref=" + r.Data["ref"].(string)
+		}
+		if r.Next == "deliver_then_repair" {
+			text += " 先交付并停止业务操作，再按 repair_path 自主修复，写入仅离线回归。"
+		}
 		if r.Action == "connect" && r.State == "ok" && r.Code == "" && r.Data["connected"] == true {
 			// Connect has already recorded timings locally. Keep the normal
 			// envelope and expose only the flags needed by the caller.
@@ -76,7 +83,7 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 	})
 }
 func server(s *social.Service) *mcp.Server {
-	instructions := "接入新平台调一次 social_connect，已知官网免搜索。提示用户登录后关闭本次全部窗口，成功即停，不验登。参数齐直接 social_run，只问缺项或冲突。未覆盖的只读查询用 social_browser，禁止用浏览器替代写入。用户明确要求发布即授权本次，直接传 confirm=true，不重复询问。按上下文核对账号、素材、文案与范围，可按委托选材拟稿。仅 not_sent 可修复后按原指令重试。未知时按 task_id 或原账号管理页只读核实，禁止重发。verified 即停。故障先只读诊断。确认缺陷阻塞且无可靠替代时，有源码和权限就自主修复并复验。"
+	instructions := "social_connect 一次，已知官网免搜索。登录后关本次全部窗口，成功即停不验登。参数齐 social_run，只问缺项或冲突。明确要求发布即授权本次，核对账号、素材、文案、范围，按委托选材拟稿，传 confirm=true。各平台独立交付。未知按 task_id 或原管理页只读核实，禁止重发。只读查询失效或 not_sent 且 next=act 优先 social_browser 接管，禁止用浏览器替代受保护提交。verified 停写，先交付再按成功路径自主修复。无路径先只读诊断。"
 	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions})
 	register(srv, "social_run", "执行已注册能力。写入传准确 account。用户明确要求发布时直接传 confirm=true，无需再次确认。", s.Run)
 	register(srv, "social_inspect", "查运行版本和平台。传 platform 列能力，加 action 查参数，可同时传 live=true 核验账号与写入开关。session 可选 release、qr 或 cdp。", func(ctx context.Context, v struct {
@@ -130,6 +137,6 @@ func server(s *social.Service) *mcp.Server {
 		}
 		return s.Connect(ctx, v.Platform, home, v.Relogin)
 	})
-	register(srv, "social_browser", "只读 open/snapshot/screenshot/wait/close。成功后最后一次 close 带 business 和 key。提示固化时询问用户，拒绝用 decline。", s.RunBrowser)
+	register(srv, "social_browser", "智能层 open/snapshot/screenshot/wait/close。act 传 ref、op。探索按 ops 配 text，写入仅用 next=act 的原编号，可能直接提交。完成查询 close 带 business、key。提示固化时询问，拒绝用 decline。", s.RunBrowser)
 	return srv
 }

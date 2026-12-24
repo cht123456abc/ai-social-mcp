@@ -46,6 +46,11 @@ func TestDouyinPublishGuards(t *testing.T) {
 		{"change_fragment", "", "history.replaceState({},'', '#other')", "", 0},
 		{"remove_owner", "", "badge.remove()", "", 0},
 		{"navigate", "window.onstorage=()=>location.replace('/replacement')", "", "submit_preflight", 0},
+		{"smart_title", "heading.placeholder='';heading.ariaLabel='作品标题';pub.onclick=()=>fetch('/clicked').then(()=>location.href='/creator-micro/content/manage')", "", "", 1},
+		{"smart_button", "pub.innerText='';pub.ariaLabel='发布';pub.onclick=()=>fetch('/clicked').then(()=>location.href='/creator-micro/content/manage')", "", "", 1},
+		{"smart_replaced", "heading.placeholder='';heading.ariaLabel='标题'", "", "", 0},
+		{"smart_owner", "heading.placeholder='';heading.ariaLabel='标题'", "", "", 0},
+		{"smart_unknown", "heading.placeholder='';heading.ariaLabel='标题'", "", "", 1},
 		{"private_card", "pub.onclick=()=>fetch('/clicked').then(()=>location.href='/creator-micro/content/manage')", "", "", 1},
 		{"duration_conflict", "pub.onclick=()=>fetch('/clicked').then(()=>location.href='/creator-micro/content/manage')", "", "", 1},
 		{"wrong_receipt_owner", "", "", "", 1},
@@ -60,7 +65,7 @@ func TestDouyinPublishGuards(t *testing.T) {
 				switch r.URL.Path {
 				case site.Home:
 					handle := "owner"
-					if tc.name == "wrong_owner" && files.Load() > 0 {
+					if (tc.name == "wrong_owner" || tc.name == "smart_owner") && files.Load() > 0 {
 						handle = "other"
 					}
 					if tc.name == "navigate" && files.Load() > 0 {
@@ -78,7 +83,7 @@ func TestDouyinPublishGuards(t *testing.T) {
 						fmt.Fprint(w, `<div>暂无作品</div>`)
 						return
 					}
-					if tc.name == "private_card" || tc.name == "duration_conflict" {
+					if strings.HasPrefix(tc.name, "smart_") || tc.name == "private_card" || tc.name == "duration_conflict" {
 						duration := "00:08"
 						if tc.name == "duration_conflict" {
 							duration = "00:09"
@@ -133,7 +138,7 @@ func TestDouyinPublishGuards(t *testing.T) {
 			defer srv.Close()
 			site.Origin = srv.URL
 			site.SetTestTiming(3*time.Second, 1200*time.Millisecond, time.Second, time.Second, 100*time.Millisecond, 70*time.Millisecond)
-			_, s := localService(t, root, site)
+			session, s := localService(t, root, site)
 			defer s.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
@@ -146,6 +151,50 @@ func TestDouyinPublishGuards(t *testing.T) {
 				Args:  map[string]any{"title": "标题", "content": "正文", "video": prepareTestMedia(t, root, "local.mp4"), "visibility": "仅自己可见"},
 			}
 			r := s.Run(ctx, cmd)
+			if strings.HasPrefix(tc.name, "smart_") {
+				if r.Next != "act" || r.ID != "" || r.Submission != "not_sent" || clicks.Load() != 0 {
+					t.Fatal(r)
+				}
+				ref, _ := r.Data["ref"].(string)
+				op := "type"
+				if tc.name == "smart_button" {
+					op = "click"
+				}
+				act := social.BrowserArgs{Platform: "douyin", Action: "act", Ref: ref, Op: op}
+				bad := act
+				bad.Text = "different"
+				if s.RunBrowser(ctx, bad).Code != "invalid_input" {
+					t.Fatal("changed intent")
+				}
+				bad = act
+				bad.Platform = "douyin:other"
+				if s.RunBrowser(ctx, bad).Code != "invalid_input" {
+					t.Fatal("other profile")
+				}
+				if tc.name == "smart_replaced" {
+					session.Page.MustEval(`()=>heading.replaceWith(heading.cloneNode())`)
+				}
+				r = s.RunBrowser(ctx, act)
+				if tc.clicks == 0 {
+					if r.Code == "" || r.Submission != "not_sent" || r.Next == "act" || clicks.Load() != 0 || s.RunBrowser(ctx, act).Code != "invalid_input" {
+						t.Fatal(r)
+					}
+					return
+				}
+				if s.RunBrowser(ctx, act).Code != "invalid_input" || files.Load() != 1 || clicks.Load() != 1 {
+					t.Fatal("replay or repeated upload", r, files.Load(), clicks.Load())
+				}
+				if tc.name == "smart_unknown" {
+					if r.Next != "verify_first" || r.Submission != "unknown" || r.Data["repair_path"] != nil {
+						t.Fatal(r)
+					}
+					return
+				}
+				if r.Next != "deliver_then_repair" || r.Submission != "verified" || s.TaskStatus(r.ID).Data["repair_path"] == nil {
+					t.Fatal(r)
+				}
+				return
+			}
 			if clicks.Load() != tc.clicks {
 				t.Fatalf("unexpected submit count %d, result %+v", clicks.Load(), r)
 			}

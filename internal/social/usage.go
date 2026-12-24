@@ -7,10 +7,24 @@ const (
 	suggestionThreshold = 3
 )
 
+type readFailure struct {
+	action string
+	until  time.Time
+}
+
 func validBusiness(name string) bool { return len(name) <= 64 && actionID.MatchString(name) }
 func (s *Service) recordBusiness(c BrowserArgs, result *Result) {
 	name := c.Business
-	if _, covered := s.platform(c.Platform).find(name); covered {
+	if cap, covered := s.platform(c.Platform).find(name); covered {
+		if recent, ok := s.readFailures.Load(c.Platform); ok && !cap.write {
+			f := recent.(readFailure)
+			if f.action == name && time.Now().Before(f.until) && s.readFailures.CompareAndDelete(c.Platform, f) {
+				result.Next = "deliver_then_repair"
+				if steps, ok := result.Data["steps"].([]string); ok && len(steps) > 0 {
+					result.Data["repair_path"] = steps
+				}
+			}
+		}
 		return
 	}
 	count, err := s.store.completeBusiness(c.Platform, name, c.Key, time.Now())
