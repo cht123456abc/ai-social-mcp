@@ -13,4 +13,6 @@
 
 按[贡献约定](CONTRIBUTING.md)验证，检查暂存差异并提交本次改动，保留无关改动。维护者推送至 `cht123456abc/ai-social-mcp` 对应分支并核对远端提交，外部贡献者走 Fork 和 PR。不强推。禁止提交运行数据、账号、素材、密钥、构建产物与临时文件。仅清理忽略文件时免空提交。
 
-新增或修复 MCP 功能并重编 `bin/ai-social-mcp` 时，功能升次版本，修复升修订号。同步 `internal/social/actions.go` 的 Version 和中英文 README 版本说明，核对运行版本。维护者推送 main 后打并推送对应 v<Version> 标签触发发版。
+新增或修复 MCP 功能并重编 `bin/ai-social-mcp` 时，功能升次版本，修复升修订号。同步 `internal/social/actions.go` 的 Version 与中英文 README 标题中的当前版本号，核对运行版本。README 正文不写版本更新说明或变更历史。
+
+维护者推送 main 后推送对应 `v<Version>` 标签触发发版。更新说明只写在对应的 GitHub Release 正文中，发布后核对内容，不能仅留自动生成的提交对比链接。

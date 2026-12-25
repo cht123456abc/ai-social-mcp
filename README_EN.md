@@ -47,7 +47,7 @@ Install Chrome or Chromium and use an MCP client that supports local stdio serve
 
 **Enable writes when ready.** Writes are off by default. Add `"AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels"` to `env`, keep only the profiles you need and reconnect. Use the full name for a secondary profile, such as `douyin:work`. Asking to publish authorizes that post. Ask for a draft if you only want a preview.
 
-**v3.11.2 includes the complete agent operating guide.** Keep the hidden `.agents` directory and the `docs` directory when unpacking. If your client supports local instructions, point it to `AGENTS.md` in the unpacked folder. The MCP server also sends built-in guidance when connected.
+If your client supports local instructions, point it to `AGENTS.md` in the unpacked folder.
 
 ## Run it locally
 
