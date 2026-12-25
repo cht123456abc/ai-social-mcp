@@ -211,6 +211,10 @@ func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*gra
 		g.work.CheckPage = check
 		g.work.PageRequest = p.PageRequest
 		g.prior = prior
+	} else if in.Backend == nil {
+		// A registered home can verify its own account even on pages without
+		// a visible ID. Never transfer that proof to a sibling console.
+		g.work.CheckAccount = p.Identify
 	}
 	s.installGrant(d, g)
 	return g, Success()

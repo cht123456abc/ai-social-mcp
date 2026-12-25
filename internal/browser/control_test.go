@@ -240,6 +240,8 @@ func TestGenericHandoff(t *testing.T) {
 		}
 		html := "<header>owner</header>"
 		switch u.Path {
+		case "/items":
+			html = "<main>Items</main>"
 		case "/editor":
 			html += `<button onclick="this.outerHTML='<p>record-317</p>'">Finish</button>`
 		case "/history":
@@ -267,6 +269,26 @@ func TestGenericHandoff(t *testing.T) {
 	if err := s.Install([]social.Platform{{Name: "demo", Home: home, Identify: identify, Capabilities: []social.Capability{cap}}}); err != nil {
 		t.Fatal(err)
 	}
+	// An independent same-origin task must verify the account returned by
+	// inspect, even when the management page displays no account or stale text.
+	begin := social.BrowserArgs{Platform: "demo", Action: "begin", Business: "record.remove", Key: "test-item", URL: home + "editor", Authorize: &social.Authorization{Account: "owner", Confirm: true}}
+	changed.Store(true)
+	if got := s.RunBrowser(ctx, begin); got.Code != "account_mismatch" {
+		t.Fatal("accepted stale account label", got)
+	}
+	changed.Store(false)
+	begin.URL = home + "items"
+	opened := s.RunBrowser(ctx, begin)
+	if opened.Code != "" {
+		t.Fatal(opened)
+	}
+	lease := opened.Data["grant"].(string)
+	changed.Store(true)
+	if got := s.RunBrowser(ctx, social.BrowserArgs{Platform: "demo", Grant: lease, Action: "open", URL: home + "editor"}); got.Code != "account_mismatch" {
+		t.Fatal("switch after begin", got)
+	}
+	s.RunBrowser(ctx, social.BrowserArgs{Platform: "demo", Grant: lease, Action: "close"})
+	changed.Store(false)
 	r := s.Run(ctx, social.RunArgs{Scope: social.Scope{Platform: "demo", Account: "owner", Action: "record.create", Confirm: true}})
 	if r.Next != "act" || r.Submission != "not_sent" {
 		t.Fatal(r)

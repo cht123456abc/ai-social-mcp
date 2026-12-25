@@ -391,7 +391,7 @@ func (d *Session) Control(ctx context.Context, w *social.BrowserWork, c social.B
 	switch c.Action {
 	case "snapshot":
 	case "open":
-		if c.Authorize != nil || len(w.Pages) > 0 {
+		if c.Authorize != nil || len(w.Pages) > 0 || w.CheckAccount != nil {
 			if r := owner(ctx, p, w, c.Action); r.Code != "" {
 				return r
 			}

@@ -59,7 +59,8 @@ Agent 依据用户目标和当前页面决定下一步。先用已有能力。�
 
 - 查询缺失或 `next=explore` 时，`open` 登记官网或允许的 `read_pages`。按快照中的 `ops` 操作查询控件，必要时用 `wait`、`snapshot` 或 `screenshot` 观察。查询页拦截非 GET/HEAD 请求。仅完整成功时在 `close` 传 `business` 和稳定的任务 `key`。
 - 已有写入明确 `submission=not_sent` 且 `next=act` 时，携原 `platform` 和 `data.grant` 调 `action=snapshot`。先看已有内容、上传进度与范围，避免重复操作。授权沿用原账号、来源、文案和冻结素材。无需重传输入。演练、权限错误和身份冲突不会转交。
-- 尚无确定层能力的写入须启用该配置的写权限，并有本次明确授权。先只读核对本人账号，再用 `begin`。下例仅演示参数。账号取自页面上唯一可见的本人标识，不能用文章中的名字代替。文件用授权素材的规范绝对路径。相同任务始终使用同一个键。
+- 尚无确定层能力的写入须启用该配置的写权限，并有本次明确授权。先只读核对本人账号，再用 `begin`。文件用授权素材的规范绝对路径。相同任务始终使用同一个键。
+- 在登记官网同源页面发起普通任务（省略 `backend`）时，平台支持本人核验就使用 `social_inspect(live=true)` 返回的 `account`。每次打开页面或操作前都会独立核对，失败即停止。没有核验能力的平台和显式 `backend` 范围仍需唯一可见的本人标识。专用管理页沿用各自规则。
 
 ```json
 {"platform":"demo:work","action":"begin","business":"record.create","key":"request-42","url":"https://demo.example/","authorize":{"account":"demo-owner","confirm":true,"values":["示例内容","仅自己可见"],"files":[]}}

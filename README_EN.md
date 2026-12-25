@@ -1,6 +1,8 @@
-# AI Social MCP · v3.11.0
+# AI Social MCP · v3.11.1
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+
+v3.11.1 fixes account checks for same-origin smart browser tasks. Platforms with an identity check can use the account from `social_inspect(live=true)` even when the page omits that ID. Reconnect MCP after upgrading.
 
 v3.11.0 adds per-task access to same-site management consoles without a new driver. Verify state changes and removals with stable record IDs. Reconnect MCP after upgrading. See [backend examples](docs/configuration-en.md#management-consoles).
 

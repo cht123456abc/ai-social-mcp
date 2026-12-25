@@ -28,7 +28,8 @@ Use the existing capability first. If it is missing or fails, the Agent chooses 
 
 - For missing queries or `next=explore`, use `open` on the registered site or an allowed read page. Follow snapshot references. Only completed queries should pass `business` and a stable task `key` on `close`. This tab blocks intercepted requests other than GET and HEAD.
 - For an existing write, require `submission=not_sent` and `next=act`. Pass the original `platform` and `data.grant` to `snapshot`. Check existing edits and uploads first. The original account, origins, input values and frozen files remain bound.
-- For a new business without a registered capability, enable writes for the exact profile and obtain explicit authorization. Inspect the account first. Use its unique visible owner label, approved values and canonical absolute file paths. Reuse the same key for the same task.
+- For a new business without a registered capability, enable writes for the exact profile and obtain explicit authorization. Inspect the account first. Use approved values and canonical absolute file paths. Reuse the same key for the same task.
+- For ordinary tasks on the registered origin (omit `backend`), use the `account` from `social_inspect(live=true)` when the platform supports identity checks. Each open and interaction requires an independent match. Platforms without that check and explicit `backend` scopes still require a unique visible owner label. Dedicated management pages retain their own checks.
 
 ```json
 {"platform":"demo:work","action":"begin","business":"record.create","key":"request-42","url":"https://demo.example/","authorize":{"account":"demo-owner","confirm":true,"values":["Example","Only me"],"files":[]}}
