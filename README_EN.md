@@ -2,15 +2,42 @@
 
 # AI Social MCP · v3.11.2
 
-**Publish to Xiaohongshu, Douyin and WeChat Channels in one conversation. Get a separate result for each account.**
+**Publish to Xiaohongshu, Douyin and WeChat Channels in one conversation. See which posts your AI could verify on each platform.**
 
-[Download](https://github.com/cht123456abc/ai-social-mcp/releases/latest) · [Source](https://github.com/cht123456abc/ai-social-mcp) · [Project vision (Chinese)](VISION.md) · [中文](README.md)
+[Download](https://github.com/cht123456abc/ai-social-mcp/releases/latest) · [Quick start](https://github.com/cht123456abc/ai-social-mcp/blob/main/README_EN.md#quick-start) · [Project vision (Chinese)](VISION.md) · [中文](README.md)
 
-> “Post this video on all three platforms. Write a Xiaohongshu title and add the weekend hiking topic. Keep Douyin private for now and publish publicly on WeChat Channels. Tell me which posts you could verify.”
+> “Post this hiking video on all three platforms. Write a title for Xiaohongshu, add the weekend hiking topic and make it public. Keep the Douyin post private and publish publicly on WeChat Channels.”
 
-You choose the content and audience. Your AI uses a dedicated Chrome profile on your computer to fill in each editor, submit the post and check the result. If one account needs a QR sign-in, you can get the other results first. When a receipt is delayed, a local task record helps prevent duplicate posts.
+AI Social MCP runs on your computer. Describe the post once. Your AI uses the right account on each platform to upload the media, fill in the caption, set the audience and check the resulting post.
 
-## What you can publish
+**What if the connection drops after submission?** Suppose Xiaohongshu and Douyin are verified but WeChat Channels never returns a receipt. You get the first two results while the third stays unverified. Ask “Check that WeChat Channels post again.” Your AI uses the local task record to check without resubmitting.
+
+## Choosing an MCP server
+
+| What you want to do | Where to start |
+| --- | --- |
+| Publish the same media across platforms with different accounts and audiences | **AI Social MCP** runs locally and tracks each post through verification. Your AI can take over if a page changes. |
+| Schedule posts across channels on a shared calendar | [Postiz](https://docs.postiz.com/general/introduction) provides scheduling and content management. |
+| Search Xiaohongshu notes, read comments and join discussions | [xiaohongshu-mcp](https://github.com/xpzouying/xiaohongshu-mcp) offers tools specific to Xiaohongshu. |
+| Navigate websites, inspect page snapshots and fill in forms | [Playwright MCP](https://github.com/microsoft/playwright-mcp) provides general browser controls. |
+
+## Three design principles
+
+### Lightweight
+
+One Go executable exposes five MCP tools and starts Chrome on demand. Built-in workflows spare your AI from reading and reasoning through each page. In [offline tests](https://github.com/cht123456abc/ai-social-mcp/blob/main/docs/operations.md), each of four workflows took **one tool call** to publish and verify with all inputs supplied. These covered image and video posts on Xiaohongshu and video posts on Douyin and WeChat Channels.
+
+### Self-improving
+
+**Repair existing workflows.** If a redesign breaks a workflow, your AI can take over once it confirms that nothing was submitted and the original authorization still holds. After reporting the result, an agent with source access and development permissions can repair the workflow using the steps that worked and test the fix on an isolated page.
+
+**Turn recurring tasks into features.** Say you often ask your AI to check the status of a submission. After three successful checks on different submissions within 30 days on the same account, the server suggests building in that workflow. An agent needs your consent, source access and development permissions to add it.
+
+### Extensible
+
+Share a new site's official homepage, sign in and ask “What are this community’s latest submission rules?” You can connect and explore without writing code. What works depends on the page and your account permissions. Developers can [add a platform package](https://github.com/cht123456abc/ai-social-mcp/blob/main/docs/add-capability.md) and reuse the existing account, authorization and task history features.
+
+## Built-in publishing support
 
 | Platform | Content | Audience |
 | --- | --- | --- |
@@ -19,10 +46,6 @@ You choose the content and audience. Your AI uses a dedicated Chrome profile on 
 | WeChat Channels | MP4 video, published immediately with location hidden | Public |
 
 **Keep accounts separate.** Give work and personal accounts separate browser profiles. Enable posting for work while keeping your personal account read-only.
-
-**Try another site.** Share its official homepage, sign in and ask “What are this community’s latest submission rules?” Results depend on what the page exposes, your permissions and what the AI can verify.
-
-**Adapt to page changes.** Common publishing flows are built in. When a page changes, your AI can try to finish within the original authorization. With source access and development permissions, an agent can also repair the adapter or turn a recurring task into a built-in feature with your consent.
 
 ## Quick start
 
@@ -51,7 +74,7 @@ If your client supports local instructions, point it to `AGENTS.md` in the unpac
 
 ## Run it locally
 
-One Go executable starts Chrome on demand. Keep the local data directory private. It holds your browser profiles and task history. Your AI client receives tool results and requested screenshots. Publishing uploads media to the destination platform.
+Keep the local data directory private. It holds your browser profiles and task history. Your AI client receives tool results and requested screenshots. Publishing uploads media to the destination platform.
 
 Want to add a platform or improve an existing workflow? Install Go 1.27.5+ and build from source, then point the client at the resulting binary.
 
