@@ -213,6 +213,7 @@ func TestRodOfflineCreator(t *testing.T) {
 			allow bool
 		}{
 			{"", true},
+			{"u.isFetchingNotes.value[0]=true;setTimeout(()=>u.isFetchingNotes.value[0]=false,350)", true},
 			{"u.notesLoaded=false", false},
 			{"u.isFetchingNotes.value[0]=true", false},
 			{"u.notesLoading=true", false},

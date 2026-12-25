@@ -1,6 +1,6 @@
 <img src="assets/logo.png" alt="AI Social MCP" width="72" />
 
-# AI Social MCP · v3.9.0
+# AI Social MCP · v3.9.1
 
 [English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
 
@@ -11,6 +11,8 @@
 | 小红书 `xiaohongshu` | 1–18 张图片或单个视频。支持话题、原创和 AI 声明，公开、仅自己或仅互关好友可见 |
 | 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
 | 抖音 `douyin` | MP4，公开或仅自己可见 |
+
+v3.9.1 小红书发布预检等待笔记列表加载。智能层选择授权文件后，允许创作页向指定媒体存储域上传。升级后请重连 MCP。
 
 v3.9.0 支持在无平台驱动的站点自主探索和执行授权任务。已有能力失效时从现场接管，沿真实成功路径修复。升级后请重连 MCP。
 

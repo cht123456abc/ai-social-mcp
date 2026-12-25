@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
+	"github.com/ysmood/gson"
 )
 
 // The fixture has no platform driver, known control IDs, or scripted fallback.
@@ -296,5 +298,86 @@ func TestGenericHandoff(t *testing.T) {
 	}
 	if again := s.RunBrowser(ctx, req); again.Code == "" {
 		t.Fatal("grant still valid")
+	}
+}
+
+func TestHandoffUploadStorage(t *testing.T) {
+	var uploads atomic.Int32
+	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "PUT, POST, DELETE")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		if r.Method == "OPTIONS" {
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		if r.Method != "PUT" || string(body) != "video" {
+			t.Errorf("unexpected write %s", r.Method)
+		}
+		uploads.Add(1)
+	}))
+	defer storage.Close()
+	editor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `<!doctype html><header>owner</header><input type=file onchange="window.done=send('PUT',this.files[0])">
+ <script>async function send(method,body){try{return (await fetch(%q,{method,body})).ok}catch{return false}}</script>`, storage.URL+"/spectrum/fixture")
+	}))
+	defer editor.Close()
+	root := t.TempDir()
+	file := filepath.Join(root, "sample.mp4")
+	if err := os.WriteFile(file, []byte("video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := NewProfile("test", root, os.Getenv("AI_SOCIAL_CHROME"))
+	defer d.Close()
+	p, err := d.CapabilityPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.MustNavigate(editor.URL).MustWaitLoad()
+	work := &social.BrowserWork{Account: "owner", Home: editor.URL + "/", SubmitOrigin: editor.URL + "/", UploadOrigins: []string{storage.URL + "/"}, Files: []string{file}}
+	step := func(c social.BrowserArgs) social.Result {
+		r := d.Control(t.Context(), work, c, func(string) bool { return true })
+		if r.Code != "" {
+			t.Fatal(r)
+		}
+		return r
+	}
+	r := step(social.BrowserArgs{Action: "snapshot"})
+	if allowed(work, storage.URL) || p.MustEval(`()=>send('POST','early')`).Bool() {
+		t.Fatal("storage enabled before selection or for navigation")
+	}
+	ref := r.Data["elements"].([]any)[0].(map[string]any)["ref"].(string)
+	step(social.BrowserArgs{Action: "act", Op: "upload", Ref: ref, Text: "1"})
+	if !p.MustEval(`()=>window.done`).Bool() || uploads.Load() != 1 {
+		t.Fatal("upload blocked")
+	}
+	if p.MustEval(`()=>send('DELETE')`).Bool() {
+		t.Fatal("unexpected delete")
+	}
+}
+
+func TestUploadRequestScope(t *testing.T) {
+	const editor = "https://editor.example"
+	const store = "https://media.example/"
+	work := &social.BrowserWork{SubmitOrigin: editor + "/", UploadOrigins: []string{store}}
+	work.UploadActive.Store(true)
+	for _, tc := range []struct {
+		origin, url, method string
+		document, allow     bool
+	}{
+		{editor, store + "object", "POST", false, true},
+		{editor, store + "object", "PUT", true, false},
+		{editor, "https://media.example.invalid/object", "PUT", false, false},
+		{editor, "http://media.example/object", "PUT", false, false},
+		{"https://other.example", store, "POST", false, false},
+		{"", store, "POST", false, false},
+	} {
+		e := &proto.FetchRequestPaused{Request: &proto.NetworkRequest{URL: tc.url, Method: tc.method, Headers: proto.NetworkHeaders{"Origin": gson.New(tc.origin)}}}
+		if tc.document {
+			e.ResourceType = proto.NetworkResourceTypeDocument
+		}
+		if uploadRequest(work, e) != tc.allow {
+			t.Errorf("unexpected access for %+v", tc)
+		}
 	}
 }

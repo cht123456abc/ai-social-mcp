@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/media"
@@ -19,6 +20,8 @@ import (
 // BrowserWork is a permission boundary. It contains no step list, editor
 // selector, callback into a business driver, or caller-supplied executable code.
 type BrowserWork struct {
+	UploadOrigins               []string
+	UploadActive                atomic.Bool
 	Home, SubmitOrigin, Account string
 	Files, Values               []string
 	Page                        *rod.Page
@@ -88,7 +91,7 @@ func (s *Service) handoff(session Session, scope Scope, c Capability, plan *Inte
 	}
 	p := s.platform(scope.Platform)
 	g := &grant{scope: scope, id: rand.Text(), repair: true, cleanup: plan.Cleanup}
-	g.work = BrowserWork{Home: p.Home, SubmitOrigin: c.submitOrigin, Account: scope.Account, Files: plan.Files, Values: plan.Values, CheckAccount: p.Identify}
+	g.work = BrowserWork{Home: p.Home, SubmitOrigin: c.submitOrigin, UploadOrigins: c.uploadOrigins, Account: scope.Account, Files: plan.Files, Values: plan.Values, CheckAccount: p.Identify}
 	s.installGrant(d, g)
 	plan.Cleanup = nil
 	if r.Data == nil {

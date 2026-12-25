@@ -1,6 +1,8 @@
-# AI Social MCP · v3.9.0
+# AI Social MCP · v3.9.1
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+
+v3.9.1 waits for Xiaohongshu notes to load during preflight. After an authorized file selection, the editor can upload to designated media storage origins during handoff. Reconnect MCP after upgrading.
 
 v3.9.0 lets an Agent explore live pages and complete authorized tasks without a platform driver. When an existing capability fails, deliver the result first and use the successful steps to repair the adapter. Reconnect MCP after upgrading.
 

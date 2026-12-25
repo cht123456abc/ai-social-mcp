@@ -24,9 +24,27 @@ func allowed(w *social.BrowserWork, raw string) bool {
 	return origin == w.Home || origin == w.SubmitOrigin
 }
 
+// A file selection may trigger CORS preflight, multipart initiation, parts
+// and completion on a dedicated storage origin. Never allow document loads.
+func uploadRequest(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
+	r := e.Request
+	if !w.UploadActive.Load() || e.ResourceType == proto.NetworkResourceTypeDocument ||
+		(r.Method != "OPTIONS" && r.Method != "PUT" && r.Method != "POST") {
+		return false
+	}
+	u, err := url.Parse(r.URL)
+	if err != nil || u.User != nil || !slices.Contains(w.UploadOrigins, u.Scheme+"://"+u.Host+"/") {
+		return false
+	}
+	for name, value := range r.Headers {
+		if strings.EqualFold(name, "Origin") {
+			return value.Str()+"/" == w.SubmitOrigin
+		}
+	}
+	return false
+}
+
 // Keep write-enabled browsing separate from the GET-only exploration tab.
-// Only the registered origin (and an existing grant's submit origin) can
-// receive documents or mutations. The caller never supplies an origin list.
 func guardPage(p *rod.Page, w *social.BrowserWork, readOnly bool) bool {
 	if (proto.NetworkSetBypassServiceWorker{Bypass: true}).Call(p) != nil ||
 		(proto.NetworkSetBlockedURLs{Urls: []string{"ws://*", "wss://*"}}).Call(p) != nil ||
@@ -36,7 +54,8 @@ func guardPage(p *rod.Page, w *social.BrowserWork, readOnly bool) bool {
 	go p.EachEvent(func(e *proto.FetchRequestPaused) {
 		r := e.Request
 		mutation := r.Method != "GET" && r.Method != "HEAD"
-		if mutation && readOnly || (mutation || e.ResourceType == proto.NetworkResourceTypeDocument) && !allowed(w, r.URL) {
+		external := (mutation || e.ResourceType == proto.NetworkResourceTypeDocument) && !allowed(w, r.URL)
+		if mutation && readOnly || external && (readOnly || !uploadRequest(w, e)) {
 			_ = (proto.FetchFailRequest{RequestID: e.RequestID, ErrorReason: proto.NetworkErrorReasonBlockedByClient}).Call(p)
 			return
 		}
@@ -80,6 +99,7 @@ func (d *Session) controlPage(ctx context.Context, w *social.BrowserWork, c soci
 	}
 	p := w.Page.Context(ctx)
 	if c.Action == "open" {
+		w.UploadActive.Store(false)
 		if p.Navigate(c.URL) != nil || p.WaitLoad() != nil {
 			return nil, social.PageError()
 		}
@@ -228,6 +248,7 @@ func dispatch(p *rod.Page, w *social.BrowserWork, c social.BrowserArgs, before f
 		}
 	}
 	if c.Action == "submit" {
+		w.UploadActive.Store(false)
 		lines, ok := evidence(p)
 		if !ok {
 			return social.PageError()
@@ -249,7 +270,12 @@ func dispatch(p *rod.Page, w *social.BrowserWork, c social.BrowserArgs, before f
 		}
 		defer p.Release(obj)
 		el, err := p.ElementFromObject(obj)
-		if err != nil || el.SetFiles([]string{file}) != nil {
+		if err != nil {
+			return bad
+		}
+		w.UploadActive.Store(len(w.UploadOrigins) > 0 && strings.HasPrefix(raw, w.SubmitOrigin))
+		if el.SetFiles([]string{file}) != nil {
+			w.UploadActive.Store(false)
 			return bad
 		}
 	} else {

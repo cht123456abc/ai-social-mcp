@@ -16,7 +16,8 @@ func Platform() social.Platform {
 		Identify: identify, QR: loginQRCode,
 		Capabilities: []social.Capability{
 			social.Write(publication.Action, "发布本人图文或视频，保留可见范围、原创与 AI 声明。未确认时用 social_task 传 verify={} 复核。", validatePost, prepare).
-				WithSubmitOrigin("https://" + creatorHost + "/"),
+				WithSubmitOrigin("https://"+creatorHost+"/").
+				WithUploadOrigins("https://ros-upload.xiaohongshu.com/", "https://ros-upload-d4.xhscdn.com/"),
 		},
 	}
 }

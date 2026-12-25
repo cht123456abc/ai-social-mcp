@@ -110,15 +110,24 @@ func publishProfile(ctx context.Context, page *rod.Page, id string) (profileSnap
 	if blocked := checkPageBlocked(p); blocked != nil {
 		return profileSnapshot{}, browserFailure(blocked)
 	}
-	s, err := readSnapshot(p)
-	if err != nil {
-		return profileSnapshot{}, social.PageError()
-	}
-	if check := s.verifyOwner(id); check.Code != "" {
-		return profileSnapshot{}, check
-	}
-	if !s.NotesReady || s.Notes == nil {
-		return profileSnapshot{}, social.Fail("page_changed", "profile", "笔记列表未加载或选项卡不符。")
+	// Identity and notes arrive independently. Recheck ownership on every
+	// sample, including the one used for the publication baseline.
+	deadline := time.Now().Add(3 * time.Second)
+	var s profileSnapshot
+	for {
+		s, err = readSnapshot(p)
+		if err != nil {
+			return profileSnapshot{}, social.PageError()
+		}
+		if check := s.verifyOwner(id); check.Code != "" {
+			return profileSnapshot{}, check
+		}
+		if s.NotesReady && s.Notes != nil {
+			break
+		}
+		if time.Now().After(deadline) || browser.Sleep(p.GetContext(), 200*time.Millisecond) != nil {
+			return profileSnapshot{}, social.Fail("page_changed", "profile", "笔记列表未加载或选项卡不符。")
+		}
 	}
 	seen := make(map[string]bool, len(s.Notes))
 	for _, f := range s.Notes {

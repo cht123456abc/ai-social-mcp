@@ -50,6 +50,7 @@ type RunArgs struct {
 }
 
 type Capability struct {
+	uploadOrigins                 []string
 	write                         bool
 	action, summary, submitOrigin string
 	access                        Access
@@ -110,11 +111,22 @@ func Read[T any](action, summary string, access Access, validate func(T) error, 
 
 // WithSubmitOrigin pins the irreversible step to a distinct, declared editor.
 func (c Capability) WithSubmitOrigin(home string) Capability { c.submitOrigin = home; return c }
+
+// WithUploadOrigins declares dedicated object stores, never editor or navigation targets.
+func (c Capability) WithUploadOrigins(origins ...string) Capability {
+	c.uploadOrigins = slices.Clone(origins)
+	return c
+}
 func originURL(home string) bool {
 	u, err := url.Parse(home)
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && home == "https://"+u.Hostname()+"/"
 }
 func (c Capability) valid(p Platform) bool {
+	for _, origin := range c.uploadOrigins {
+		if !c.write || c.submitOrigin == "" || !originURL(origin) {
+			return false
+		}
+	}
 	return actionID.MatchString(c.action) && len(c.action) <= 64 && Valid(c.summary, 512) && c.schema != nil && c.bind != nil &&
 		(c.access == Public && !c.write || c.access == Self && p.Identify != nil) &&
 		(c.submitOrigin == "" || c.write && originURL(c.submitOrigin))
