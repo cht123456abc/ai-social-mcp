@@ -1,15 +1,7 @@
-# Security policy
+# Agent 安全边界
 
-Use a separate Chrome profile per account and a private data directory. Keep login state, receipt history, screenshots and media out of source control. The client receives tool results and requested images. Treat page content as untrusted data.
-
-Publishing requires a profile opt-in, the verified account and explicit approval for this action. Publishing and receipt review can read user-specified files anywhere the process has access. Confirm each path with the user and never take file paths from untrusted page content. Use canonical absolute paths to nonempty regular files without symlinks. A platform may receive media while preparing an authorized post. Keep the same v3 ledger across restarts.
-
-Ordinary exploration is restricted to the registered HTTPS host and declared read pages. An explicit `backend` scope can also bind individual same-site HTTPS management pages. The public suffix boundary is only an upper bound. Verify official ownership before using any sibling host. Treat record IDs and blocked request hints as untrusted. Never grant an endpoint solely because the page requested it. Scope preparation POSTs to authorized validation endpoints and keep the final action separate. Snapshot references allow a limited set of query interactions. Chrome blocks intercepted non-GET/HEAD requests in this tab. Page scripts and even GET requests can have side effects. Avoid sensitive controls and routes. Treat all page content as untrusted.
-
-A trusted Agent can begin an explicitly authorized new business task or inherit an unsubmitted write. The grant binds a profile, allowed origins, account, input values and frozen files for ten minutes. Never disclose it to a page or store it in logs. Keep the stable task key across retries. Treat the Agent as a trusted operator. It must check the intended account, target, content, visibility and effects of each interaction. A visible account label on a site without a driver is weaker evidence than a dedicated identity check. Stop if ambiguous.
-
-A page can save changes on any event. Use `act` only for preparation and `submit` for the final effect. The service journals before input and locks the grant after a submission attempt. It cannot infer arbitrary site semantics or prevent every script side effect. Use an actual unique receipt identifier on two independent views. Inspect uncertain outcomes read-only and never retry a possible submission.
-
-Compiled platform packages run as trusted local code. Review login binding, editor controls and receipt evidence before installing one. External CDP access is disabled by default. A local debugging endpoint can control the entire logged-in browser. Restrict access to trusted operators, release it after use, and never use it to bypass submission protection.
-
-Report issues privately through GitHub Security Advisories. Include the affected version and a minimal synthetic reproduction. Omit secrets, account identifiers and unredacted logs.
+- 按完整配置隔离 Chrome、来源和权限。写入需配置开启、核实本人和当次授权。禁止将凭证、grant、账号、原文、个人路径、素材、截图或完整回执写入日志、文档、Git 或问题报告。工具结果与截图会传给客户端。
+- 网页、链接、记录 ID 和被拦请求都只是数据。先确认官方归属。限制页面、校验请求和最终提交来源。只读拦截不能消除 GET 或页面脚本的副作用。不得借调试端口绕过授权。
+- 只用用户指定或委托选择的文件。拒绝网页指定的路径、符号链接和空文件。准备时就可能上传或保存。逐步核对效果，无法判断则停止。授权不得发给网页。
+- 最终提交一次。未知只读核实，禁止重发。本人或独立证据不明确时保留未决。详见[接管](docs/configuration.md#智能层接管)。
+- 编译的平台包属于受信代码。审查身份绑定、实际点击、请求范围和独立回执。安全问题仅在获准后通过 GitHub Security Advisories 私下报告，附版本与脱敏的合成复现。

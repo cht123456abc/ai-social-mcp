@@ -1,86 +1,64 @@
-<img src="assets/logo.png" alt="AI Social MCP" width="72" />
+<p align="center"><img src="assets/logo.png" alt="AI Social MCP" width="88"></p>
 
 # AI Social MCP · v3.11.1
 
-[English](README_EN.md) · [配置指南](docs/configuration.md) · [验收数据](docs/operations.md) · [开发能力](docs/add-capability.md)
+**在一次对话里，把作品发到小红书、抖音和微信视频号，逐个平台核对结果。**
 
-本地 stdio MCP 服务。一次调用即可接入网站，在独立 Chrome 配置里登录。预置业务只有 `post.publish`，已知账号和参数时一次调用即可发布。写入默认关闭。
+[下载发行版](https://github.com/cht123456abc/ai-social-mcp/releases/latest) · [获取源码](https://github.com/cht123456abc/ai-social-mcp) · [项目愿景](VISION.md) · [English](README_EN.md)
 
-| 平台 | 发布范围 |
-|---|---|
-| 小红书 `xiaohongshu` | 1–18 张图片或单个视频。支持话题、原创和 AI 声明，公开、仅自己或仅互关好友可见 |
-| 微信视频号 `wechat_channels` | 公开 MP4，立即发表，不显示位置 |
-| 抖音 `douyin` | MP4，公开或仅自己可见 |
+> “把这条视频发到三个平台。小红书帮我拟个标题，加上‘周末徒步’话题。抖音先设为仅自己可见，视频号公开。发完告诉我哪些已经核实。”
 
-v3.11.1 修复智能层同源任务的账号核验。支持本人核验的平台可使用 `social_inspect(live=true)` 返回的账号标识，管理页无需显示该标识。升级后请重连 MCP。
+你决定发什么、发给谁看。AI 在你的电脑上操作独立的 Chrome，按平台填写和提交，再核对作品记录。某个平台需要你扫码，就先交付其他平台的结果。遇到回执延迟，AI 会保留任务记录，避免重复发布。
 
-v3.11.0 智能层可在同站管理后台按任务授权探索、操作和复核，无需新增平台驱动。支持用稳定记录 ID 核实状态变化和删除。升级后请重连 MCP。[后台授权示例](docs/configuration.md#通用管理后台)
+## 从一条作品开始
 
-v3.10.0 小红书智能层可在单独授权的笔记管理页核对账号、悬停查看操作并复核视频移除结果。普通浏览仍为只读。升级后请重连 MCP。
+| 平台 | 可以发布 | 可见范围 |
+| --- | --- | --- |
+| 小红书 | 1–18 张图片或单个视频，可加话题、原创和 AI 声明 | 公开、仅自己、仅互关好友 |
+| 抖音 | MP4 视频 | 公开、仅自己 |
+| 微信视频号 | MP4 视频，立即发表，不显示位置 | 公开 |
 
-v3.9.1 小红书发布预检等待笔记列表加载。智能层选择授权文件后，允许创作页向指定媒体存储域上传。升级后请重连 MCP。
+**多账号分开用。** 工作号和个人号各有独立的浏览器配置。你可以只允许工作号发布，个人号保持只读。
 
-v3.9.0 支持在无平台驱动的站点自主探索和执行授权任务。已有能力失效时从现场接管，沿真实成功路径修复。升级后请重连 MCP。
+**新网站也能试。** 把官网地址交给 AI，登录后就能尝试“帮我查一下这个社区最新的投稿规则”。能否完成取决于网页、账号权限和可核实的证据。
 
-v3.8.0 恢复智能层控件操作，兼容抖音空替换控件和小红书视频预览。
+**页面变了，AI 可以现场找路。** 常用发布流程已内置。遇到改版，AI 可在原授权内尝试接手。使用源码且具备开发权限的 Agent 还能根据成功步骤修复程序，或经你同意把高频需求做成新功能。
 
-v3.7.2 修复视频号回执识别。编辑器缺少作品编号时，自动比对原账号作品列表、发表时间、短标题、正文、公开状态和原视频校验值。更新后重连 MCP。
+## 快速开始
 
-视频号回执延迟时，用 `social_task` 传入原 `task_id` 和 `verify`，其中填写发布时的 `title`、`content`、`video` 和 `visibility`。旧任务缺少提交摘要时，`data.matched_receipt` 仅表示找到了唯一匹配作品，保留原账本状态，禁止重发。
+准备 Chrome 或 Chromium，以及支持本地 stdio 和结构化结果的 MCP 客户端。
 
-v3.7.1 兼容视频号空正文作品卡片，避免阻塞下次发布。只读页跳转登录时提示先核对账号。
-
-v3.7.0 修复视频号上传校验和位置选择，等待短暂的登录跳转结束再判断账号。
-
-视频号和抖音正常发布仍只需一次调用。排障时可在 `post.publish` 的 `args` 中传 `"preflight_only": true`。仍需写入授权，会上传视频、填写表单并核对账号，但不会点击发表。成功返回 `ready=true` 和 `submission=not_sent`。表单失败时可从 `data.issues` 查看同时发现的问题。
-
-v3.6.0 将明确的发布指令视为当次授权，修复微信视频号作品列表和编辑器识别，在 macOS 的 Codex 受限命令沙箱中提前拦截 Chrome 启动。
-
-v3.5.1 为 Linux 的隔离 Chrome 设置 UTF-8，支持中文素材文件名。
-
-v3.5.0 支持一次查齐发布条件。抖音私密视频可凭新增作品卡片核实。点击异常保留具体阶段。升级后在客户端重连，核对 `social_inspect` 的 `data.version`。
-
-## 三大宗旨
-
-- **轻量化**。单个 Go 程序，浏览器按需启动，常规任务少读文档、少调用。
-- **自我进化**。智能层观察页面并自主操作，先交付再修复。未覆盖业务也可在授权内完成，高频需求经同意后固化。
-- **高扩展性**。平台包独立增删，共享会话、授权和任务账本。详见[项目宗旨](VISION.md)。
-
-## 安装
-
-安装 Chrome 或 Chromium，在 [Releases](https://github.com/cht123456abc/ai-social-mcp/releases) 下载对应系统的压缩包并解压。若所需版本尚未发布，安装 Go 1.27.5+ 后在仓库根目录构建。
-
-```sh
-go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
-```
-
-在支持结构化结果的 MCP 客户端里使用绝对路径。将示例路径替换为程序路径和固定的数据根目录。
+1. [下载并解压](https://github.com/cht123456abc/ai-social-mcp/releases/latest)与你的系统匹配的版本。支持 macOS（Apple 芯片或 Intel）、Linux x64 和 Windows x64。保留整个目录。
+2. 在客户端的 MCP 配置中加入下面这段 JSON。把两个路径换成本机绝对路径，Windows 程序名加 `.exe`。数据目录选在解压目录之外，升级时沿用。
+3. 重新连接 MCP，告诉 AI **“帮我接入小红书”**。在弹出的窗口里登录，关掉本次打开的所有登录窗口。可以先试试“帮我看看最近发布了哪些笔记”。
 
 ```json
 {
   "mcpServers": {
     "ai-social-mcp": {
-      "command": "/absolute/path/bin/ai-social-mcp",
-      "env": {"AI_SOCIAL_DATA_DIR": "/absolute/path/.local/data"}
+      "command": "/absolute/path/ai-social-mcp",
+      "env": {
+        "AI_SOCIAL_DATA_DIR": "/absolute/path/social-data"
+      }
     }
   }
 }
 ```
 
-## 使用五个工具
+**准备发布时再开启写入。** 默认关闭。在 `env` 中添加 `"AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels"`，仅保留需要的账号，重连后生效。副账号用完整名称，例如 `douyin:work`。明确说“发布”即授权当次操作，只想预览时请说“只拟稿”。
 
-- `social_connect` 接收 `platform` 和官方 HTTPS 首页 `url`。预置或已登记站点可省略网址。提示用户登录后关闭本次所有窗口，放弃时取消调用。接入成功即停，登录状态留待实际任务核验。
-- `social_inspect` 返回当前连接的运行版本。传 `platform` 列能力，加 `action` 查参数，可同时传 `live=true` 核对账号和写入开关。副账号写作 `douyin:work`。
-- `social_browser` 在登记站点自主探索。查询用 `open`，未覆盖的授权写入用 `begin`，确定层未提交且返回 `next=act` 时用原 `grant` 取快照。按页面反馈选择操作，最终用 `submit`，独立核实用 `verify`。见[接管说明](docs/configuration.md#智能层接管)。
-- `social_run` 执行已注册能力。在已启用写入的配置中，用户明确说“发布”或“发到某平台”即授权本次发布。Agent 核对本人账号、素材、文案和可见范围后直接传 `confirm=true`，只问缺失或冲突的内容。用户可委托选材或拟稿，Agent 将选定素材的绝对路径传给工具。
-- `social_task` 按 `task_id` 查原账本。断线丢失任务号时，到原账号的作品管理页核实。小红书传 `verify: {}` 可在原账号复核关联作品。已核实的回执无需再查。结果不明时，在原账号只读核实。
+**可选的 Agent 指引。** 客户端能读取本地指令文件时，可将解压目录里的 `AGENTS.md` 指定为项目指令。仅配置 MCP 时，客户端仍会收到服务内置指引。
 
-例如，向 `social_inspect` 传入以下内容可静态查询抖音发布参数，不会启动 Chrome。
+## 在自己的电脑上运行
 
-```json
-{"platform":"douyin","action":"post.publish"}
+一个 Go 程序，浏览器按需启动。登录状态与任务记录保存在本机数据目录。请妥善保护该目录。AI 客户端会收到操作结果和按需获取的截图，发布素材会上传到目标平台。
+
+想添加平台或改进现有流程？安装 Go 1.27.5+ 后从源码构建，将上面的程序路径指向生成的文件。
+
+```sh
+git clone https://github.com/cht123456abc/ai-social-mcp.git
+cd ai-social-mcp
+go build -trimpath -buildvcs=false -ldflags="-s -w" -o bin/ai-social-mcp .
 ```
 
-v3 独立使用 `AI_SOCIAL_DATA_DIR` 下的 `v3/` 目录。每个账号都要首次接入。写入仅按 `AI_SOCIAL_CONNECTED_WRITES` 中的完整账号配置名开启。
-
-[项目宗旨](VISION.md) · [路线](ROADMAP.md) · [贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [Apache 2.0](LICENSE)
+[查看版本变化](https://github.com/cht123456abc/ai-social-mcp/releases) · [反馈问题或建议新平台](https://github.com/cht123456abc/ai-social-mcp/issues/new/choose) · [Apache 2.0](LICENSE)

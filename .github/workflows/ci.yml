@@ -18,6 +18,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Check standalone agent guidance
+        run: python3 scripts/release_docs.py "$RUNNER_TEMP/release-docs"
       - name: Vet
         run: go vet ./...
       - name: Offline Race Tests

@@ -1,74 +1,64 @@
+<p align="center"><img src="assets/logo.png" alt="AI Social MCP" width="88"></p>
+
 # AI Social MCP · v3.11.1
 
-[中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+**Publish to Xiaohongshu, Douyin and WeChat Channels in one conversation. Get a separate result for each account.**
 
-v3.11.1 fixes account checks for same-origin smart browser tasks. Platforms with an identity check can use the account from `social_inspect(live=true)` even when the page omits that ID. Reconnect MCP after upgrading.
+[Download](https://github.com/cht123456abc/ai-social-mcp/releases/latest) · [Source](https://github.com/cht123456abc/ai-social-mcp) · [Project vision (Chinese)](VISION.md) · [中文](README.md)
 
-v3.11.0 adds per-task access to same-site management consoles without a new driver. Verify state changes and removals with stable record IDs. Reconnect MCP after upgrading. See [backend examples](docs/configuration-en.md#management-consoles).
+> “Post this video on all three platforms. Write a Xiaohongshu title and add the weekend hiking topic. Keep Douyin private for now and publish publicly on WeChat Channels. Tell me which posts you could verify.”
 
-v3.10.0 lets the smart browser work on the explicitly authorized Xiaohongshu note manager, reveal controls on hover and check video removal. Ordinary browsing stays read-only. Reconnect MCP after upgrading.
+You choose the content and audience. Your AI uses a dedicated Chrome profile on your computer to fill in each editor, submit the post and check the result. If one account needs a QR sign-in, you can get the other results first. When a receipt is delayed, a local task record helps prevent duplicate posts.
 
-v3.9.1 waits for Xiaohongshu notes to load during preflight. After an authorized file selection, the editor can upload to designated media storage origins during handoff. Reconnect MCP after upgrading.
+## What you can publish
 
-v3.9.0 lets an Agent explore live pages and complete authorized tasks without a platform driver. When an existing capability fails, deliver the result first and use the successful steps to repair the adapter. Reconnect MCP after upgrading.
+| Platform | Content | Audience |
+| --- | --- | --- |
+| Xiaohongshu | 1–18 images or one video, with topics, originality and AI disclosures | Public, private or mutual followers |
+| Douyin | MP4 video | Public or private |
+| WeChat Channels | MP4 video, published immediately with location hidden | Public |
 
-v3.8.0 restored interactive exploration and updated Douyin and Xiaohongshu media checks.
+**Keep accounts separate.** Give work and personal accounts separate browser profiles. Enable posting for work while keeping your personal account read-only.
 
-v3.7.2 fixes WeChat Channels receipts when the editor supplies no post ID. The adapter checks the original account, publication time, short title, caption, public visibility and video checksum against the management list. Reconnect after upgrading.
+**Try another site.** Share its official homepage, sign in and ask “What are this community’s latest submission rules?” Results depend on what the page exposes, your permissions and what the AI can verify.
 
-For delayed Channels receipts, call `social_task` with the original `task_id` and a `verify` object containing the original `title`, `content`, `video` and `visibility`. For older tasks without a submission digest, `data.matched_receipt` reports a unique matching post while preserving the original task status. Do not resubmit.
+**Adapt to page changes.** Common publishing flows are built in. When a page changes, your AI can try to finish within the original authorization. With source access and development permissions, an agent can also repair the adapter or turn a recurring task into a built-in feature with your consent.
 
-v3.7.1 recognizes captionless WeChat Channels posts so they no longer block subsequent uploads. A login redirect in a read-only tab now prompts an account check.
+## Quick start
 
-v3.7.0 fixes video validation and location selection in WeChat Channels and lets transient login redirects settle before checking identity.
+Install Chrome or Chromium and use an MCP client that supports local stdio servers and structured results.
 
-WeChat Channels and Douyin still publish in one call. For troubleshooting, pass `"preflight_only": true` in the `args` of `post.publish`. This requires write approval, uploads the video, fills the form and checks the account without clicking Publish. Success returns `ready=true` and `submission=not_sent`. Form failures can include multiple checks in `data.issues`.
-
-v3.6.0 treats an explicit publish request as approval for that post, fixes WeChat Channels list and editor detection, and prevents Chrome launches in the restricted Codex command sandbox on macOS.
-
-v3.5.1 sets a UTF-8 locale for isolated Chrome on Linux to support Chinese media filenames.
-
-In v3.5.0 one inspection can check the publishing requirements. Private Douyin videos can be verified against new creator cards. Click failures retain their stage. Reconnect after upgrading and check `data.version` in `social_inspect`.
-
-A local stdio MCP server with five tools. The only bundled action is `post.publish`. Writes are off by default.
-
-| Platform | Supported publication |
-|---|---|
-| `xiaohongshu` | 1–18 images or one video. Topics, originality and AI declarations. Public, private or mutual followers |
-| `wechat_channels` | Public MP4, immediate publication, no location shown |
-| `douyin` | Public or private MP4 |
-
-## Design principles
-
-- **Lightweight operation.** One Go binary starts Chrome on demand and keeps routine calls and context small.
-- **AI-driven evolution.** Use the smart layer to finish a blocked task within the original authorization. Deliver the result before repairing the adapter. Ask before implementing a new capability.
-- **Extensibility.** Add or remove platform packages independently while sharing sessions, permissions and the task ledger. See [project principles](VISION.md).
-
-## Installation
-
-Install Chrome or Chromium and unpack a [release](https://github.com/cht123456abc/ai-social-mcp/releases) for your system. Alternatively, build from source with Go 1.27.5+.
-
-```sh
-go build -trimpath -buildvcs=false -ldflags='-s -w' -o bin/ai-social-mcp .
-```
-
-Configure a client that supports structured results. Use absolute paths for the binary and a persistent data directory.
+1. [Download and unpack](https://github.com/cht123456abc/ai-social-mcp/releases/latest) the archive for macOS (Apple silicon or Intel), Linux x64 or Windows x64. Keep the directory together.
+2. Add the JSON below to your client’s MCP configuration. Replace both paths with absolute paths. Use `.exe` on Windows. Keep the data directory outside the unpacked folder and reuse it across upgrades.
+3. Reconnect MCP and ask **“Connect my Xiaohongshu account.”** Sign in and close all windows opened for this connection. Try “Show me my recent notes.”
 
 ```json
 {
   "mcpServers": {
     "ai-social-mcp": {
-      "command": "/absolute/path/bin/ai-social-mcp",
-      "env": {"AI_SOCIAL_DATA_DIR": "/absolute/path/.local/data"}
+      "command": "/absolute/path/ai-social-mcp",
+      "env": {
+        "AI_SOCIAL_DATA_DIR": "/absolute/path/social-data"
+      }
     }
   }
 }
 ```
 
-- Call `social_connect` once with `platform` and the official HTTPS homepage in `url`. Registered or bundled origins can omit the URL. Ask the user to sign in and close all windows opened by this call, or cancel to abandon it. Stop on connection success.
-- Use `social_inspect` for discovery. Supply a platform to list actions, then an action to get its input schema. For example, `{"platform":"douyin","action":"post.publish"}` is static. Add `live=true` to the same request to check the account and write setting.
-- Use `social_browser` for live exploration. Start queries with `open` and new authorized writes with `begin`. On `not_sent` plus `next=act`, take a snapshot with the original grant. Choose actions from live feedback, use `submit` once and check the outcome with `verify`. See [handoff](docs/configuration-en.md#smart-handoff).
-- Call `social_run` directly when inputs are known. On an enabled profile, an explicit publish request authorizes that post. Check the account, media, text and visibility, then pass `confirm=true` without asking again. Ask only about missing or conflicting details. Users may delegate media selection or drafting.
-- Query `social_task` by `task_id`. If a disconnect loses the ID, check the original account’s post list. Add `verify: {}` to recheck a linked Xiaohongshu receipt in the original profile. A verified receipt ends the task.
+**Enable writes when ready.** Writes are off by default. Add `"AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels"` to `env`, keep only the profiles you need and reconnect. Use the full name for a secondary profile, such as `douyin:work`. Asking to publish authorizes that post. Ask for a draft if you only want a preview.
 
-Each profile must connect first. Data lives under `AI_SOCIAL_DATA_DIR/v3/`. Pass approved absolute file paths directly without staging assets or configuring a media directory. List exact authorized profiles in `AI_SOCIAL_CONNECTED_WRITES`.
+**Optional agent guidance.** If your client can read local instructions, point it to `AGENTS.md` in the unpacked folder. The MCP server also sends built-in guidance when connected.
+
+## Run it locally
+
+One Go executable starts Chrome on demand. Keep the local data directory private. It holds your browser profiles and task history. Your AI client receives tool results and requested screenshots. Publishing uploads media to the destination platform.
+
+Want to add a platform or improve an existing workflow? Install Go 1.27.5+ and build from source, then point the client at the resulting binary.
+
+```sh
+git clone https://github.com/cht123456abc/ai-social-mcp.git
+cd ai-social-mcp
+go build -trimpath -buildvcs=false -ldflags="-s -w" -o bin/ai-social-mcp .
+```
+
+[Release notes](https://github.com/cht123456abc/ai-social-mcp/releases) · [Report an issue or suggest a platform](https://github.com/cht123456abc/ai-social-mcp/issues/new/choose) · [Apache 2.0](LICENSE)

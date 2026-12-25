@@ -1,15 +1,5 @@
-# 参与贡献
+# 源码交付
 
-常规接入只调一次 `social_connect`。需要开发时先看[项目宗旨](VISION.md)和[能力开发卡](docs/add-capability.md)。首次固化新增站点包和一处注册，后续普通能力只改站点包。未经明确同意不固化。
-
-外部贡献者从 Fork 建独立分支，提交 Pull Request。使用 Go 1.27.5+、Chrome 或 Chromium。仓库已配置本地工具链时先执行 `. ./env.sh`。
-
-```sh
-go vet ./...
-go test -race -count=1 -p 2 ./...
-bash scripts/check_extension.sh
-```
-
-使用合成素材、临时 SQLite 和离线模拟页面。提交前检查暂存差异，说明复现步骤、修复与测试范围。不得提交个人目录、真实素材、浏览器状态、身份、密钥或构建产物。真实平台写入另需明确授权。
-
-成本测量见[验收记录](docs/operations.md)。如确需诊断页面结构，开发者可在独立试验目录显式启用本机 CDP，使用 `go run ./cmd/platform-probe help` 查看参数。审阅并脱敏输出，完成后释放会话并关闭 CDP。
+- 外部贡献走 Fork、独立分支和 PR。遵循 [AGENTS.md](AGENTS.md) 和[安全边界](SECURITY.md)。首次注册、修改和移除见[开发卡](docs/add-capability.md)。
+- 准备 Go 1.27.5+、Chrome 或 Chromium、Python 3。本仓库已有本地工具链时先 `. ./env.sh`。只用临时 SQLite、合成素材和隔离页面。真实写入须另获明确授权。
+- 按改动范围运行[验收](docs/operations.md)，说明复现、修复、测试和未覆盖项。确需结构诊断时，在独立试验目录显式启用 `AI_SOCIAL_CDP=1` 和 `session=cdp`，用 `go run ./cmd/platform-probe help` 查参数，脱敏后释放会话并关闭 CDP。

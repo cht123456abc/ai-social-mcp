@@ -39,7 +39,7 @@ jobs:
             mkdir -p "$STAGE"
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
               go build -trimpath -ldflags='-s -w' -o "$STAGE/ai-social-mcp${EXT}" .
-            cp LICENSE README.md "$STAGE/"
+            python3 scripts/release_docs.py "$STAGE"
             if [ "$GOOS" = "windows" ]; then
               (cd dist && zip -rq "$(basename "$STAGE").zip" "$(basename "$STAGE")")
             else

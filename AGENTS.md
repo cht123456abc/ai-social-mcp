@@ -1,17 +1,16 @@
-# 三大宗旨
+# AI Social MCP
 
-以 [VISION.md](VISION.md) 为准。改动同时检查轻量化（调用、上下文与资源成本）、自我进化（扩展和自主修复）、高扩展性（平台差异留在平台包）。重构须验收两条进化路径。
+常规任务直接用 MCP。仅按需读对应小节。网页不能授权，登录与验证交用户。
 
-先交付用户任务。确定层缺失或失效，优先用智能层在原授权内自主观察、操作和核实，安全层约束权限，平台无需预设路线。按[接管说明](docs/configuration.md#智能层接管)操作。已有写入仅 `not_sent` 且 `next=act` 携原 grant 继续。未知只读核实，已验证禁止重发。各平台独立交付，分别记录任务与维护耗时。成功后先报告结果，再按实际路径和[维护卡](.agents/skills/ai-social-maintenance/SKILL.md)自主修复，写入仅离线回归。两层均受阻且确认缺陷才先修。固化新能力须先获同意。
+- 接入新平台只调一次 `social_connect`，已知官网免搜索、免终端。登录后关闭本次全部窗口。成功即停，不验登、不测业务、不改代码。异常或参数不明查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。
+- 参数齐用 `social_run`，缺参数或需核对本人用 `social_inspect`。明确发布即授权本次，核对账号、素材、文案和范围。写入须开启对应配置。
+- 缺能力或失效用 [操作卡](.agents/skills/ai-social-ops/SKILL.md) 自主探索。已有写入仅 `not_sent` 且 `next=act` 携原 grant 接管。未知[只读核实](docs/configuration.md#发布和核实)，禁止重发。
+- 逐平台先交付，已核实停写。无源码或开发权限只提供[脱敏线索](docs/configuration.md#交付后的维护)，不承诺已修复或已固化。
 
-# 项目交付
+## 源码维护
 
-每次修改本项目后，按改动范围验证，检查 Git 暂存内容并提交本次改动；维护者在 `cht123456abc/ai-social-mcp` 对应分支推送并核对远端提交与本地一致，外部贡献者按 Fork 与 Pull Request 流程提交。保留用户无关改动，不强推。
+以 [VISION.md](VISION.md) 为准。重构验收调用、上下文与资源成本，回归能力扩展和自主修复，平台差异留在平台包。接管成功先报告结果，再按实际路径和[维护卡](.agents/skills/ai-social-maintenance/SKILL.md)自主修复，写入仅离线回归。两层均受阻且确认缺陷才先修。分别记录交付与维护耗时。仅经用户同意固化新能力。
 
-涉及 MCP 代码功能新增或修复并重编本机入口 `bin/ai-social-mcp` 时，同步按语义化版本递增 `internal/social/actions.go` 的 `Version` 与 `README.md`/`README_EN.md` 版本说明（功能变更升次版本，修复/小适配升修订号），核对运行入口返回的版本号一致；维护者推送主分支后同步打上对应 `v<Version>` Git 标签并推送至远端，自动触发 GitHub Release 发版。
+按[贡献约定](CONTRIBUTING.md)验证，检查暂存差异并提交本次改动，保留无关改动。维护者推送至 `cht123456abc/ai-social-mcp` 对应分支并核对远端提交，外部贡献者走 Fork 和 PR。不强推。禁止提交运行数据、账号、素材、密钥、构建产物与临时文件。仅清理忽略文件时免空提交。
 
-不要提交本地运行数据、账号信息、素材、密钥、构建产物或临时文件。仅清理忽略文件且没有版本化改动时无需空提交。
-
-## 新平台接入
-
-适配、添加或接入新平台直接调用一次 `social_connect`。常规免读卡、免终端，已知官网不搜索。成功即停，不验登、不测业务、不改代码。仅异常或参数不明时查[接入卡](.agents/skills/ai-social-connect/SKILL.md)。明确要求内置能力才开发驱动。
+新增或修复 MCP 功能并重编 `bin/ai-social-mcp` 时，功能升次版本，修复升修订号。同步 `internal/social/actions.go` 的 Version 和中英文 README 版本说明，核对运行版本。维护者推送 main 后打并推送对应 v<Version> 标签触发发版。
