@@ -24,11 +24,13 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 		if name != "social_task" {
 			r.Source, r.AdapterVersion = "", ""
 		}
-		if r.Data["sent_at"] != nil || r.Data["pending_path"] != nil {
+		if r.Data["sent_at"] != nil || r.Data["pending_path"] != nil || r.Data["target_digest"] != nil {
 			r.Data = maps.Clone(r.Data)
 			delete(r.Data, "pending_path")
 			delete(r.Data, "sent_at")
 			delete(r.Data, "review_digest")
+			delete(r.Data, "target_digest")
+			delete(r.Data, "lease_digest")
 		}
 		var imgContent *mcp.ImageContent
 		if img, ok := r.Data["image"].(string); ok && strings.HasPrefix(img, "data:image/") {

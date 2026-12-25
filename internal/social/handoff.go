@@ -3,6 +3,7 @@ package social
 import (
 	"context"
 	"crypto/rand"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,10 @@ import (
 // BrowserWork is a permission boundary. It contains no step list, editor
 // selector, callback into a business driver, or caller-supplied executable code.
 type BrowserWork struct {
+	PageRequest                 PageRequest
+	FinalActive                 atomic.Bool
+	Document                    string
+	CheckPage                   PageCheck
 	UploadOrigins               []string
 	UploadActive                atomic.Bool
 	Home, SubmitOrigin, Account string
@@ -46,6 +51,7 @@ type grant struct {
 	scope           Scope
 	key, token, id  string
 	repair, started bool
+	prior           *Result
 	steps           []string
 	until           time.Time
 	timer           *time.Timer
@@ -155,7 +161,26 @@ func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*gra
 		return nil, Fail("invalid_input", "grant", "已注册能力先调 social_run，仅用原授权接管。")
 	}
 	id := Digest([]string{"browser", in.Platform, in.Business, in.Key})
-	if old := s.TaskStatus(id); old.Code != "not_found" {
+	var check PageCheck
+	if p.WritePage != "" && in.URL == p.WritePage {
+		check = p.PagePolicy(in.Business, *a)
+		if check == nil {
+			return nil, Fail("invalid_input", "grant", "核对管理页允许的业务、账号与目标标识。")
+		}
+	}
+	var prior *Result
+	old := s.TaskStatus(id)
+	if a.ResumeTask != "" {
+		// Only a platform proof of the unchanged target can resolve interrupted
+		// preparation. Never reopen a submit attempt, even with fresh consent.
+		if check == nil || a.ResumeTask != id || old.ID != id || old.Source != "smart-browser" ||
+			old.Submission != "unknown" || (old.Stage != "interacting" && old.Stage != "resumed") ||
+			old.Data["target_digest"] != Digest(a.Values) ||
+			old.Platform != in.Platform || old.Action != in.Business || old.Account != a.Account {
+			return nil, old
+		}
+		prior = &old
+	} else if old.Code != "not_found" {
 		return nil, old
 	}
 	if _, busy := s.grants.Load(in.Platform); busy {
@@ -167,6 +192,14 @@ func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*gra
 	}
 	g := &grant{scope: Scope{Platform: in.Platform, Account: a.Account, Action: in.Business, Confirm: true}, key: in.Key, id: id, cleanup: clean}
 	g.work = BrowserWork{Home: p.Home, Account: a.Account, Values: slices.Clone(a.Values), Files: files}
+	if check != nil {
+		u, _ := url.Parse(p.WritePage)
+		g.work.Document = p.WritePage
+		g.work.SubmitOrigin = "https://" + u.Host + "/"
+		g.work.CheckPage = check
+		g.work.PageRequest = p.PageRequest
+		g.prior = prior
+	}
 	s.installGrant(d, g)
 	return g, Success()
 }
@@ -174,7 +207,13 @@ func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*gra
 func (g *grant) pending() Result {
 	r := guidance(Uncertain(g.id))
 	r.Platform, r.Action, r.Account, r.Source, r.AdapterVersion = g.scope.Platform, g.scope.Action, g.scope.Account, "smart-browser", Version
+	if g.work.CheckPage != nil {
+		r.Data = map[string]any{"target_digest": Digest(g.work.Values), "lease_digest": Digest(g.token)}
+	}
 	r.Stage = "interacting"
+	if g.prior != nil {
+		r.Stage = "resumed"
+	}
 	if g.work.Submitted {
 		r.Stage = "submit_attempted"
 	}
@@ -272,7 +311,7 @@ func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
 	if (in.Op == "type" || in.Op == "select") && !slices.Contains(g.work.Values, in.Text) {
 		return bad
 	}
-	if in.Action == "submit" && in.Op == "scroll" {
+	if in.Action == "submit" && (in.Op == "scroll" || in.Op == "hover") {
 		return bad
 	}
 	if len(g.steps) >= 128 && event {
@@ -298,11 +337,15 @@ func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
 			g.work.Submitted = true
 		}
 		if !g.started {
-			if !s.store.createTask(g.pending()) {
+			if g.prior != nil {
+				if !s.store.advanceReview(*g.prior, g.pending(), g.prior.Stage == "interacting") {
+					return false
+				}
+			} else if !s.store.createTask(g.pending()) {
 				return false
 			}
 			g.started = true
-		} else if g.work.Submitted && !s.store.complete(g.pending()) {
+		} else if g.work.Submitted && !s.saveBrowser(g, g.pending()) {
 			return false
 		}
 		acted = true
@@ -332,7 +375,7 @@ func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
 		if g.repair {
 			done.Next = "deliver_then_repair"
 		}
-		if !s.store.complete(done) {
+		if !s.saveBrowser(g, done) {
 			return g.pending()
 		}
 		if !g.repair {
@@ -347,6 +390,10 @@ func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
 	if g.work.Submitted {
 		pending := g.pending()
 		pending.Data = r.Data
+		if g.work.CheckPage != nil {
+			pending.Advice = "仅携原 grant 调 verify 复核，禁止重发。"
+			return pending
+		}
 		pending.Advice = "只读查看新回执，用同一 grant、verify、text 和独立核实页 url 核对，禁止重发。"
 		return pending
 	}
@@ -363,4 +410,16 @@ func repairPath(r *Result, path string) {
 		r.Data = map[string]any{"repair_path": append(strings.Split(path, "."), "verified")}
 		r.Next = "deliver_then_repair"
 	}
+}
+
+// A resumed grant retains the original result. Only its review advances.
+func (s *Service) saveBrowser(g *grant, next Result) bool {
+	if g.prior == nil {
+		return s.store.complete(next)
+	}
+	prev := g.pending()
+	if next.Stage == "submit_attempted" {
+		prev.Stage = "resumed"
+	}
+	return s.store.advanceReview(prev, next, false)
 }

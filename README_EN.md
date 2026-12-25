@@ -1,6 +1,8 @@
-# AI Social MCP · v3.9.1
+# AI Social MCP · v3.10.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+
+v3.10.0 lets the smart browser work on the explicitly authorized Xiaohongshu note manager, reveal controls on hover and check video removal. Ordinary browsing stays read-only. Reconnect MCP after upgrading.
 
 v3.9.1 waits for Xiaohongshu notes to load during preflight. After an authorized file selection, the editor can upload to designated media storage origins during handoff. Reconnect MCP after upgrading.
 

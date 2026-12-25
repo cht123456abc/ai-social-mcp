@@ -12,7 +12,7 @@ const home = "https://www.xiaohongshu.com/"
 func Platform() social.Platform {
 	return social.Platform{
 		Name: "xiaohongshu", Home: home,
-		ReadPages: []string{managerURL}, Review: review,
+		ReadPages: []string{managerURL}, WritePage: managerURL, PagePolicy: managerPolicy, PageRequest: managerRequest, Review: review,
 		Identify: identify, QR: loginQRCode,
 		Capabilities: []social.Capability{
 			social.Write(publication.Action, "发布本人图文或视频，保留可见范围、原创与 AI 声明。未确认时用 social_task 传 verify={} 复核。", validatePost, prepare).

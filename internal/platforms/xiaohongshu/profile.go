@@ -100,9 +100,13 @@ func publishProfile(ctx context.Context, page *rod.Page, id string) (profileSnap
 	if browser.Click(el.Context(p.GetContext())) != nil {
 		return profileSnapshot{}, social.PageError()
 	}
-	if err = p.Wait(rod.Eval(`()=>{const d=window.__INITIAL_STATE__?.user?.userPageData
+	return loadedProfile(p, id)
+}
+
+func loadedProfile(p *rod.Page, id string) (profileSnapshot, social.Result) {
+	if err := p.Wait(rod.Eval(`()=>{const d=window.__INITIAL_STATE__?.user?.userPageData
  return !!(d?.value??d?._value)?.basicInfo||!!document.querySelector('.login-container')}`)); err != nil {
-		if blocked := checkPageBlocked(page); blocked != nil {
+		if blocked := checkPageBlocked(p); blocked != nil {
 			return profileSnapshot{}, browserFailure(blocked)
 		}
 		return profileSnapshot{}, social.Fail("page_changed", "profile", "主页信息未加载，请核对登录和页面。")
@@ -114,6 +118,7 @@ func publishProfile(ctx context.Context, page *rod.Page, id string) (profileSnap
 	// sample, including the one used for the publication baseline.
 	deadline := time.Now().Add(3 * time.Second)
 	var s profileSnapshot
+	var err error
 	for {
 		s, err = readSnapshot(p)
 		if err != nil {

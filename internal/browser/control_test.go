@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -379,5 +380,73 @@ func TestUploadRequestScope(t *testing.T) {
 		if uploadRequest(work, e) != tc.allow {
 			t.Errorf("unexpected access for %+v", tc)
 		}
+	}
+}
+
+func TestSmartDocumentHover(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<!doctype html><style>.row {width:150px;margin:50px;cursor:pointer}
+ .row span{display:none;cursor:default}.row:hover span{display:block}.row i{cursor:pointer;display:block;position:relative}
+ svg{display:block;width:100%;height:24px}</style><header>owner</header>
+ <div class="row">sample<span><i><svg></svg></i></span></div>
+ <script>document.querySelector('svg').addEventListener('click',()=>document.querySelector('header').textContent='clicked')</script>`)
+	}))
+	defer srv.Close()
+	d := NewProfile("test", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
+	defer d.Close()
+	work := &social.BrowserWork{Home: "https://example.org/", Document: srv.URL + "/manager", SubmitOrigin: srv.URL + "/", Account: "owner"}
+	for _, other := range []string{work.Home, work.SubmitOrigin, work.Document + "?draft", work.Document + "/other"} {
+		if allowed(work, other) {
+			t.Fatal("grant expanded", other)
+		}
+	}
+	step := func(c social.BrowserArgs) social.Result {
+		r := d.Control(t.Context(), work, c, func(string) bool { return true })
+		if r.Code != "" {
+			t.Fatal(r)
+		}
+		return r
+	}
+	r := step(social.BrowserArgs{Action: "open", URL: work.Document})
+	get := func(i int) string {
+		els := r.Data["elements"].([]any)
+		if len(els) <= i {
+			t.Fatal("missing hover control", els)
+		}
+		return els[i].(map[string]any)["ref"].(string)
+	}
+	r = step(social.BrowserArgs{Action: "act", Op: "hover", Ref: get(0)})
+	r = step(social.BrowserArgs{Action: "act", Op: "click", Ref: get(1)})
+	if !strings.Contains(r.Data["text"].(string), "clicked") {
+		t.Fatal("nested icon did not receive click")
+	}
+}
+
+func TestDocumentMutationScope(t *testing.T) {
+	w := &social.BrowserWork{Document: "https://app.example/manage", SubmitOrigin: "https://app.example/", PageRequest: func(u *url.URL, method string, final bool) bool {
+		return final && u.Host == "api.example" && u.Path == "/remove" && method == "POST"
+	}}
+	r := &proto.NetworkRequest{URL: "https://api.example/remove", Method: "OPTIONS", Headers: proto.NetworkHeaders{"Origin": gson.New("https://app.example"), "Access-Control-Request-Method": gson.New("POST")}}
+	e := &proto.FetchRequestPaused{Request: r}
+	if pageMutation(w, e) {
+		t.Fatal("premature")
+	}
+	w.FinalActive.Store(true)
+	e.ResourceType = proto.NetworkResourceTypeDocument
+	if pageMutation(w, e) {
+		t.Fatal("document")
+	}
+	e.ResourceType = proto.NetworkResourceTypeXHR
+	if !pageMutation(w, e) {
+		t.Fatal("preflight")
+	}
+	r.Method = "POST"
+	r.Headers["Origin"] = gson.New("https://other.example")
+	if pageMutation(w, e) {
+		t.Fatal("origin")
+	}
+	r.Headers["Origin"] = gson.New("https://app.example")
+	if !pageMutation(w, e) || pageMutation(w, e) {
+		t.Fatal("must allow exactly one mutation")
 	}
 }

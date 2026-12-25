@@ -41,3 +41,11 @@ Use `act` for preparation only. A site can save on any event. The Agent must jud
 After submission use read-only observations. With the same grant call `verify` with a unique new receipt ID in `text` and an independent page in `url`. The ID must be absent before submission and uniquely visible on both subsequent views under the same account. Avoid generic status labels and reflected inputs. Only `verified` confirms success. After disconnection or insufficient evidence use `social_task` and inspect the account read-only. Never resubmit. Browser evidence expires on restart. Closing a grant preserves pending ledger entries.
 
 Deliver each platform result first. On `deliver_then_repair`, use the original failure, live observations and the operation and control types in `data.repair_path` to reproduce and repair the adapter. Test completed writes offline only. Report delivery and maintenance times separately. Successful new queries and verified writes count toward the extension suggestion. Ask before adding a capability. Use `decline` with the profile and business if the user refuses.
+
+### Xiaohongshu note manager
+
+Ordinary `open` remains read-only. For a specifically authorized video removal, use `begin` with the exact `write_page` from `social_inspect`, business `video.delete`, a stable key, the owner's account ID and `authorize.confirm=true`. Supply `authorize.values` in order as video ID, full title, publication minute (`YYYY-MM-DD HH:mm`) and owner ID. Check both IDs against the note link on the owner's profile.
+
+Use `act` with `hover` to reveal controls. Check the card and confirmation title before a single `submit`. Call `verify` with the same grant and no receipt or URL. Both the profile and management list must show only the target ID removed. Stop on ambiguous titles or conflicting evidence.
+
+After an interruption during preparation, check the original task and video first. Only if submission was never attempted and authorization still applies, pass the original task ID as `authorize.resume_task` with the same account, key and values. The target digest and both inventories must match. Unbound tasks, submission attempts and verified results cannot be reopened.

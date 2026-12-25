@@ -67,7 +67,7 @@ const runSmartSnapshot = (limit, prefix, edit) => {
       const link=el.closest('a[href]')
       if(link && (link.download || link.hasAttribute('download') || link.target && link.target!=='_self' ||
         !['http:','https:'].includes(link.protocol) || link.origin!==location.origin))return ops
-      ops.push('click')
+      ops.push('click','hover')
       if(el.matches('select') && !el.multiple) ops.push('select')
       if(!el.readOnly && (el.matches('textarea') || el.isContentEditable ||
           (el.matches('input') && ['text','url','email','tel','number','search','date','time'].includes(el.type))))
@@ -86,7 +86,8 @@ const runSmartSnapshot = (limit, prefix, edit) => {
   }
   const fingerprint = el => [el.ownerDocument.URL, el.tagName, el.type, el.value,
     el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-controls'),
-    el.getAttribute('aria-expanded'), el.getAttribute('href'), el.getAttribute('accept'), el.checked, el.innerText].join('\n')
+    el.getAttribute('aria-expanded'), el.getAttribute('href'), el.getAttribute('accept'), el.checked, el.innerText,
+    !el.matches(selector) ? el.parentElement?.parentElement?.innerText?.slice(0,180) : null].join('\n')
   const resolve = (ref,op) => {
     const bound = controls.get(ref)
     if (!bound || location.href !== url || !bound.ops.includes(op)) return false
@@ -164,7 +165,18 @@ const runSmartSnapshot = (limit, prefix, edit) => {
   }
 
   for (const entry of docs) {
-    const nodes = entry.doc.querySelectorAll(selector)
+    // Framework event handlers and CSS hover menus often have no ARIA role.
+    // Keep semantic controls first and bound the extra scan to editable tabs.
+    const nodes = [...entry.doc.querySelectorAll(selector)]
+    if (edit && nodes.length < maxItems) {
+      for (const el of entry.doc.querySelectorAll('div,span,li,i')) {
+        if (nodes.length >= maxItems * 2) break
+        if (el.closest(selector) || !isVisible(el) || !el.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue
+        const win=el.ownerDocument.defaultView
+        if(win.getComputedStyle(el).cursor==='pointer' &&
+            (!el.parentElement || win.getComputedStyle(el.parentElement).cursor!=='pointer')) nodes.push(el)
+      }
+    }
     for (const el of nodes) {
       if (elements.length >= maxItems) break
       if (seen.has(el)) continue
@@ -178,6 +190,10 @@ const runSmartSnapshot = (limit, prefix, edit) => {
       if (tag === 'input' && inputType === 'hidden') continue
 
       const item = { tag }
+      if(edit && !el.matches(selector)) {
+        const rect=el.getBoundingClientRect()
+        item.xy=[Math.round(rect.x+rect.width/2),Math.round(rect.y+rect.height/2)]
+      }
       if (entry.frame > 0) item.frame = entry.frame
       if (inputType) item.type = inputType
       const role = el.getAttribute('role')

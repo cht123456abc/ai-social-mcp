@@ -166,3 +166,26 @@ func (l *ledger) saveRiskState(platform string, st platformState) {
 		timeToUnixMilli(st.lastRead),
 	)
 }
+
+// Claim a single continuation by comparing the exact original journal entry.
+// Stale grants and competing processes cannot replace a newer review.
+func (l *ledger) advanceReview(old, next Result, first bool) bool {
+	from, err := json.Marshal(old)
+	if err != nil {
+		return false
+	}
+	to, err := json.Marshal(next)
+	if err != nil {
+		return false
+	}
+	query := "UPDATE tasks SET review=? WHERE id=? AND review=?"
+	if first {
+		query = "UPDATE tasks SET review=? WHERE id=? AND result=? AND review IS NULL"
+	}
+	res, err := l.Exec(query, to, old.ID, from)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n == 1
+}

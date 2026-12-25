@@ -64,6 +64,11 @@ func readManaged(ctx context.Context, p *rod.Page, account string, badge creator
 	if tab.Navigate(managerURL) != nil {
 		return nil, "management_unavailable"
 	}
+	return managedRows(tab.GetContext(), tab, account, badge)
+}
+func managedRows(ctx context.Context, p *rod.Page, account string, badge creatorBadge) (map[string]managedNote, string) {
+	tab := p.Context(ctx).Timeout(8 * time.Second)
+	defer tab.CancelTimeout()
 	for tab.GetContext().Err() == nil {
 		var rows []managedNote
 		val, err := tab.Eval(managementRows, managerURL, account, badge)

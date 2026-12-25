@@ -16,6 +16,12 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
+// PageRequest permits only explicitly scoped requests from the authorized document.
+type PageRequest func(u *url.URL, method string, final bool) bool
+
+// PageCheck only observes identity and evidence. It never chooses controls.
+type PageCheck func(ctx context.Context, page *rod.Page, action string) Result
+
 // Platform describes compiled code. It never creates a browser profile.
 type Platform struct {
 	QR           func(context.Context, *rod.Page) Result
@@ -24,6 +30,9 @@ type Platform struct {
 	Identify     func(context.Context, *rod.Page) Result
 	Capabilities []Capability
 	ReadPages    []string // Exact additional HTTPS pages for read-only exploration.
+	WritePage    string   // Explicitly opted-in entry, never inferred from ReadPages.
+	PageRequest  PageRequest
+	PagePolicy   func(business string, auth Authorization) PageCheck
 
 	// A read-only match can never verify an unbound task.
 	AllowUnboundMatch bool
@@ -152,6 +161,11 @@ func (s *Service) Install(platforms []Platform) error {
 				return fmt.Errorf("invalid read page for %s", p.Name)
 			}
 		}
+		hasPage := p.WritePage != ""
+		if hasPage != (p.PagePolicy != nil) || hasPage != (p.PageRequest != nil) ||
+			hasPage && !slices.Contains(p.ReadPages, p.WritePage) {
+			return fmt.Errorf("invalid smart write page for %s", p.Name)
+		}
 		p.ReadPages = slices.Clone(p.ReadPages)
 		p.Capabilities = slices.Clone(p.Capabilities)
 		registry[p.Name] = p
@@ -198,6 +212,9 @@ func (s *Service) Discover(slot, action string) Result {
 			r.Data = map[string]any{"home": home}
 			if len(p.ReadPages) > 0 {
 				r.Data["read_pages"] = slices.Clone(p.ReadPages)
+				if p.WritePage != "" {
+					r.Data["write_page"] = p.WritePage
+				}
 			}
 		}
 		if _, ok := s.sessions.Load(slot); p.Name == "" && home == "" && !ok {

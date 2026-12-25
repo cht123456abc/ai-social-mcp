@@ -65,13 +65,21 @@ Agent 依据用户目标和当前页面决定下一步。先用已有能力。�
 {"platform":"demo:work","action":"begin","business":"record.create","key":"request-42","url":"https://demo.example/","authorize":{"account":"demo-owner","confirm":true,"values":["示例内容","仅自己可见"],"files":[]}}
 ```
 
+### 小红书笔记管理页
+
+普通 `open` 仍是只读。仅在用户明确指定要删除的本人视频后，用 `social_inspect` 返回的精确 `write_page` 地址启动 `begin`。业务名为 `video.delete`，每条视频使用一个稳定的任务键。传入 `authorize.confirm=true` 和本人账号 ID，`authorize.values` 按顺序填写视频 ID、完整标题、发布时间（`YYYY-MM-DD HH:mm`）、本人账号 ID。可从本人主页的笔记链接核对两个 ID。
+
+智能层自行选择控件。用 `act` 的 `hover` 查看隐藏操作，结合截图核对图标和卡片。只在确认框里的标题与委托一致时用一次 `submit`。随后用同一授权执行 `verify`，无需填回执或网址。平台会独立重读本人主页和管理页，要求目标 ID 从两处消失，其他记录不变。列表不一致、标题重复或证据不足时停止，不得重发。
+
+若在准备阶段中断，先查原任务和本人页面。仅在明确未进入最终提交、原视频仍在且用户授权仍有效时，才可用原键、原账号及原参数在 `authorize.resume_task` 指定原任务号。服务器核对目标摘要和两页证据后才允许继续。缺少摘要、已尝试提交或已核实的任务均不能恢复写入。
+
 ### 如何操作和核实
 
 后续每次传原配置和 `grant`。授权有效期十分钟，释放、重启、关闭或复用业务会话后失效。可用 `open` 在允许来源内导航。每次从最新快照选择 `ref` 和一个 `op`。按需要点击、滚动、输入、选项、按键或上传。每次操作返回新快照，旧编号随快照更新或控件变化失效。
 
 | 操作 | 参数 |
 |---|---|
-| `click`、`scroll` | 省略 `text` |
+| `click`、`scroll`、`hover`（仅授权页） | 省略 `text` |
 | `type`、`select` | `text` 为已授权内容或选项标签 |
 | `press` | `text` 为 Enter、Tab、方向键名、Escape 或空格 |
 | `upload` | `text` 为从 1 开始的冻结文件序号字符串 |

@@ -16,6 +16,9 @@ import (
 )
 
 func allowed(w *social.BrowserWork, raw string) bool {
+	if w.Document != "" {
+		return raw == w.Document
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil || u.Host == "" {
 		return false
@@ -44,6 +47,38 @@ func uploadRequest(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
 	return false
 }
 
+// Apply the same policy to a CORS preflight and its actual request.
+func pageMutation(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
+	r := e.Request
+	u, err := url.Parse(r.URL)
+	if err != nil || u.User != nil || u.Scheme != "https" || e.ResourceType == proto.NetworkResourceTypeDocument || w.PageRequest == nil {
+		return false
+	}
+	method := r.Method
+	var origin string
+	if method == "OPTIONS" {
+		method = ""
+	}
+	for name, value := range r.Headers {
+		if strings.EqualFold(name, "Origin") {
+			origin = value.Str() + "/"
+		}
+		if r.Method == "OPTIONS" && strings.EqualFold(name, "Access-Control-Request-Method") {
+			method = value.Str()
+		}
+	}
+	if origin != w.SubmitOrigin || method == "" {
+		return false
+	}
+	if w.PageRequest(u, method, false) {
+		return true
+	}
+	if !w.FinalActive.Load() || !w.PageRequest(u, method, true) {
+		return false
+	}
+	return r.Method == "OPTIONS" || w.FinalActive.CompareAndSwap(true, false)
+}
+
 // Keep write-enabled browsing separate from the GET-only exploration tab.
 func guardPage(p *rod.Page, w *social.BrowserWork, readOnly bool) bool {
 	if (proto.NetworkSetBypassServiceWorker{Bypass: true}).Call(p) != nil ||
@@ -55,6 +90,9 @@ func guardPage(p *rod.Page, w *social.BrowserWork, readOnly bool) bool {
 		r := e.Request
 		mutation := r.Method != "GET" && r.Method != "HEAD"
 		external := (mutation || e.ResourceType == proto.NetworkResourceTypeDocument) && !allowed(w, r.URL)
+		if w.Document != "" && mutation {
+			external = !pageMutation(w, e)
+		}
 		if mutation && readOnly || external && (readOnly || !uploadRequest(w, e)) {
 			_ = (proto.FetchFailRequest{RequestID: e.RequestID, ErrorReason: proto.NetworkErrorReasonBlockedByClient}).Call(p)
 			return
@@ -151,8 +189,11 @@ func uniqueLine(lines []string, text string) bool {
 	return n == 1
 }
 
-func owner(ctx context.Context, p *rod.Page, w *social.BrowserWork) social.Result {
+func owner(ctx context.Context, p *rod.Page, w *social.BrowserWork, action string) social.Result {
 	bad := social.Fail("account_mismatch", "grant", "当前页面无法唯一核实已授权账号。")
+	if w.CheckPage != nil {
+		return w.CheckPage(ctx, p, action)
+	}
 	if w.CheckAccount == nil {
 		if lines, ok := evidence(p); ok && uniqueLine(lines, w.Account) {
 			return social.Success()
@@ -215,7 +256,7 @@ func confirmEvidence(ctx context.Context, p *rod.Page, w *social.BrowserWork, c 
 	if !ok || !uniqueLine(rows, c.Text) {
 		return bad
 	}
-	if id := owner(ctx, tab, w); id.Code != "" {
+	if id := owner(ctx, tab, w, "verify"); id.Code != "" {
 		return id
 	}
 	return social.Verified(w.Account, "smart_"+social.Digest(c.Text)[:32])
@@ -223,7 +264,7 @@ func confirmEvidence(ctx context.Context, p *rod.Page, w *social.BrowserWork, c 
 
 func dispatch(p *rod.Page, w *social.BrowserWork, c social.BrowserArgs, before func(string) bool) social.Result {
 	bad := social.Fail("invalid_input", "control", "控件编号已变化或参数超出授权。请重新观察。")
-	if w.Controls == nil || !slices.Contains([]string{"upload", "type", "select", "scroll", "press", "click"}, c.Op) {
+	if w.Controls == nil || !slices.Contains([]string{"upload", "type", "select", "scroll", "hover", "press", "click"}, c.Op) {
 		return bad
 	}
 	kind, err := p.Evaluate(rod.Eval(`function(ref,op,final,text){return this.describe(ref,op,final,text)}`, c.Ref, c.Op, c.Action == "submit", c.Text).This(w.Controls))
@@ -238,7 +279,7 @@ func dispatch(p *rod.Page, w *social.BrowserWork, c social.BrowserArgs, before f
 			return bad
 		}
 		file = w.Files[i-1]
-	case "click", "scroll":
+	case "click", "scroll", "hover":
 		if c.Text != "" {
 			return bad
 		}
@@ -263,8 +304,8 @@ func dispatch(p *rod.Page, w *social.BrowserWork, c social.BrowserArgs, before f
 		c.Action == "submit" && w.SubmitOrigin != "" && !strings.HasPrefix(raw, w.SubmitOrigin) || !before(c.Action+"."+c.Op+"."+kind.Value.Str()) {
 		return bad
 	}
-	if file != "" {
-		obj, err := p.Evaluate(rod.Eval(`function(ref){return this.resolve(ref,"upload")}`, c.Ref).This(w.Controls).ByObject())
+	if file != "" || c.Op == "hover" || (w.Document != "" && c.Op == "click") {
+		obj, err := p.Evaluate(rod.Eval(`function(ref,op){return this.resolve(ref,op)}`, c.Ref, c.Op).This(w.Controls).ByObject())
 		if err != nil || obj.ObjectID == "" {
 			return bad
 		}
@@ -272,6 +313,24 @@ func dispatch(p *rod.Page, w *social.BrowserWork, c social.BrowserArgs, before f
 		el, err := p.ElementFromObject(obj)
 		if err != nil {
 			return bad
+		}
+		if c.Op == "click" {
+			// Hit-test the visible descendant, including SVG icons inside pointer wrappers.
+			if c.Action == "submit" {
+				w.FinalActive.Store(true)
+				time.AfterFunc(10*time.Second, func() { w.FinalActive.Store(false) })
+			}
+			if el.Timeout(3*time.Second).Click(proto.InputMouseButtonLeft, 1) != nil {
+				w.FinalActive.Store(false)
+				return bad
+			}
+			return social.Success()
+		}
+		if c.Op == "hover" {
+			if el.Timeout(3*time.Second).Hover() != nil {
+				return bad
+			}
+			return social.Success()
 		}
 		w.UploadActive.Store(len(w.UploadOrigins) > 0 && strings.HasPrefix(raw, w.SubmitOrigin))
 		if el.SetFiles([]string{file}) != nil {
@@ -298,7 +357,7 @@ func (d *Session) Control(ctx context.Context, w *social.BrowserWork, c social.B
 	case "snapshot":
 	case "open":
 		if c.Authorize != nil {
-			if r := owner(ctx, p, w); r.Code != "" {
+			if r := owner(ctx, p, w, c.Action); r.Code != "" {
 				return r
 			}
 		}
@@ -313,9 +372,15 @@ func (d *Session) Control(ctx context.Context, w *social.BrowserWork, c social.B
 		}
 		return social.DataResult("", map[string]any{"image": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(shot.Data)})
 	case "verify":
+		if w.CheckPage != nil {
+			return w.CheckPage(ctx, p, c.Action)
+		}
 		return confirmEvidence(ctx, p, w, c)
 	case "act", "submit":
-		if r := owner(ctx, p, w); r.Code != "" {
+		if w.Document != "" && c.Action == "submit" && c.Op != "click" {
+			return social.Fail("invalid_input", "control", "仅支持点击已核对的确认控件。")
+		}
+		if r := owner(ctx, p, w, c.Action); r.Code != "" {
 			return r
 		}
 		if r := dispatch(p, w, c, before); r.Code != "" {
