@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" alt="AI Social MCP" width="88"></p>
 
-# AI Social MCP · v3.11.1
+# AI Social MCP · v3.11.2
 
 **Publish to Xiaohongshu, Douyin and WeChat Channels in one conversation. Get a separate result for each account.**
 
@@ -47,7 +47,7 @@ Install Chrome or Chromium and use an MCP client that supports local stdio serve
 
 **Enable writes when ready.** Writes are off by default. Add `"AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels"` to `env`, keep only the profiles you need and reconnect. Use the full name for a secondary profile, such as `douyin:work`. Asking to publish authorizes that post. Ask for a draft if you only want a preview.
 
-**Optional agent guidance.** If your client can read local instructions, point it to `AGENTS.md` in the unpacked folder. The MCP server also sends built-in guidance when connected.
+**v3.11.2 includes the complete agent operating guide.** Keep the hidden `.agents` directory and the `docs` directory when unpacking. If your client supports local instructions, point it to `AGENTS.md` in the unpacked folder. The MCP server also sends built-in guidance when connected.
 
 ## Run it locally
 
