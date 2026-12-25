@@ -141,6 +141,6 @@ func server(s *social.Service) *mcp.Server {
 		}
 		return s.Connect(ctx, v.Platform, home, v.Relogin)
 	})
-	register(srv, "social_browser", "查询 open/snapshot/act/wait/screenshot，成功 close 带 business、key，拒绝固化 decline。授权新写入 begin 传 url、business、key、authorize。接管用原 grant 取 snapshot。按 ref、op、text 操作，上传序号从 1 起。最终动作 submit 一次，verify 传新回执 text 和独立页 url。", s.RunBrowser)
+	register(srv, "social_browser", "查询 open，完成 close 带 business、key。探索同站后台加 backend={}。新写入 begin 传 url、business、key、authorize，后台范围放 backend。接管用原 grant 取 snapshot。按 ref、op、text 操作，上传从 1 起。最终 submit 一次。verify 用新回执 text 和独立页 url，绑定 record 时仅传 grant。", s.RunBrowser)
 	return srv
 }

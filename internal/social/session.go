@@ -70,6 +70,9 @@ func (s *Service) RunBrowser(ctx context.Context, in BrowserArgs) (out Result) {
 		return s.interact(ctx, in)
 	}
 	bad := Fail("invalid_input", "validate", "检查浏览动作、网址或任务标识。")
+	if in.Backend != nil && (in.Action != "open" || !in.Backend.Empty()) {
+		return bad
+	}
 	if in.Action != "act" && (in.Op != "" || in.Ref != "") {
 		return bad
 	}

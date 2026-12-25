@@ -1,4 +1,4 @@
-const runSmartSnapshot = (limit, prefix, edit) => {
+const runSmartSnapshot = (limit, prefix, edit, inspect, record, records) => {
   const maxItems = Math.max(1, Math.min(120, Number(limit) || 60))
   const clip = (s, n) => {
     const t = String(s || '').replace(/\s+/g, ' ').trim()
@@ -58,11 +58,20 @@ const runSmartSnapshot = (limit, prefix, edit) => {
   // on navigation, replacement, role changes or a new snapshot.
   const controls = new Map()
   const url = location.href
+  const belongs = el => {
+    if (!record) return true
+    for (let row=el.closest(records.selector); row; row=row.parentElement?.closest(records.selector)) {
+      const id=records.identify(row)
+      if (id && id!==record) return false
+    }
+    return true
+  }
   const operations = el => {
+    if (!belongs(el)) return []
     if (el.matches(':disabled,[aria-disabled=true],input[type=password],input[autocomplete=one-time-code],input[autocomplete^=cc-]') ||
         el.closest('[inert],[aria-hidden=true]')) return []
     if(el.matches('input[type=file]')) return edit && !el.webkitdirectory ? ['upload'] : []
-    const ops = ['scroll']
+    const ops = inspect ? ['scroll','hover'] : ['scroll']
     if(edit) {
       const link=el.closest('a[href]')
       if(link && (link.download || link.hasAttribute('download') || link.target && link.target!=='_self' ||
@@ -168,7 +177,7 @@ const runSmartSnapshot = (limit, prefix, edit) => {
     // Framework event handlers and CSS hover menus often have no ARIA role.
     // Keep semantic controls first and bound the extra scan to editable tabs.
     const nodes = [...entry.doc.querySelectorAll(selector)]
-    if (edit && nodes.length < maxItems) {
+    if ((edit || inspect) && nodes.length < maxItems) {
       for (const el of entry.doc.querySelectorAll('div,span,li,i')) {
         if (nodes.length >= maxItems * 2) break
         if (el.closest(selector) || !isVisible(el) || !el.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue
@@ -190,7 +199,7 @@ const runSmartSnapshot = (limit, prefix, edit) => {
       if (tag === 'input' && inputType === 'hidden') continue
 
       const item = { tag }
-      if(edit && !el.matches(selector)) {
+      if((edit || inspect) && !el.matches(selector)) {
         const rect=el.getBoundingClientRect()
         item.xy=[Math.round(rect.x+rect.width/2),Math.round(rect.y+rect.height/2)]
       }

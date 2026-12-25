@@ -21,6 +21,13 @@ import (
 // BrowserWork is a permission boundary. It contains no step list, editor
 // selector, callback into a business driver, or caller-supplied executable code.
 type BrowserWork struct {
+	Blocked chan string
+	// Pages are exact, grant-local document URLs, including the entry page.
+	Pages                       []string
+	CheckURL                    string
+	Record                      string
+	PrepareActive               atomic.Bool
+	FinalSent                   atomic.Bool
 	PageRequest                 PageRequest
 	FinalActive                 atomic.Bool
 	Document                    string
@@ -63,6 +70,8 @@ const lifetime = 10 * time.Minute
 func (s *Service) revoke(g *grant) {
 	if s.grants.CompareAndDelete(g.scope.Platform, g) {
 		g.timer.Stop()
+		g.work.PrepareActive.Store(false)
+		g.work.FinalActive.Store(false)
 		if g.work.Close != nil {
 			g.work.Close()
 		}
@@ -162,6 +171,9 @@ func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*gra
 	}
 	id := Digest([]string{"browser", in.Platform, in.Business, in.Key})
 	var check PageCheck
+	if in.Backend != nil && (a.ResumeTask != "" || overlapsWritePage(p.WritePage, in.URL, in.Backend.Pages)) {
+		return nil, Fail("permission", "grant", "通用后台授权不能替代已有专用校验或恢复未决任务。")
+	}
 	if p.WritePage != "" && in.URL == p.WritePage {
 		check = p.PagePolicy(in.Business, *a)
 		if check == nil {
@@ -207,7 +219,7 @@ func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*gra
 func (g *grant) pending() Result {
 	r := guidance(Uncertain(g.id))
 	r.Platform, r.Action, r.Account, r.Source, r.AdapterVersion = g.scope.Platform, g.scope.Action, g.scope.Account, "smart-browser", Version
-	if g.work.CheckPage != nil {
+	if g.work.CheckPage != nil && len(g.work.Pages) == 0 {
 		r.Data = map[string]any{"target_digest": Digest(g.work.Values), "lease_digest": Digest(g.token)}
 	}
 	r.Stage = "interacting"
@@ -224,7 +236,7 @@ func (g *grant) pending() Result {
 // may save on change. Never assume an interrupted browser task was not sent.
 func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
 	bad := Fail("invalid_input", "grant", "检查授权、操作、控件编号与参数。")
-	if in.Limit < 0 || in.Limit > 120 || in.WaitMS < 0 || in.WaitMS > 10000 || len(in.Text) > 16000 || len(in.URL) > 2048 ||
+	if in.Backend != nil && in.Action != "begin" || in.Limit < 0 || in.Limit > 120 || in.WaitMS < 0 || in.WaitMS > 10000 || len(in.Text) > 16000 || len(in.URL) > 2048 ||
 		(in.Action != "begin" && (in.Authorize != nil || in.Business != "" || in.Key != "")) ||
 		(in.Action != "open" && in.Action != "begin" && in.Action != "verify" && in.URL != "") {
 		return bad
@@ -334,6 +346,7 @@ func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
 			return false
 		}
 		if in.Action == "submit" {
+			g.work.PrepareActive.Store(false)
 			g.work.Submitted = true
 		}
 		if !g.started {
@@ -422,4 +435,18 @@ func (s *Service) saveBrowser(g *grant, next Result) bool {
 		prev.Stage = "resumed"
 	}
 	return s.store.advanceReview(prev, next, false)
+}
+
+// Query parameters and trailing slashes must not downgrade a platform check.
+func overlapsWritePage(protected, entry string, pages []string) bool {
+	if protected == "" {
+		return false
+	}
+	target, _ := url.Parse(protected)
+	for _, raw := range append([]string{entry}, pages...) {
+		if u, err := url.Parse(raw); err == nil && strings.EqualFold(u.Host, target.Host) && strings.TrimRight(u.Path, "/") == strings.TrimRight(target.Path, "/") {
+			return true
+		}
+	}
+	return false
 }

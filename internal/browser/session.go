@@ -36,6 +36,8 @@ type Session struct {
 	SmartPage             *rod.Page
 	smartControls         *proto.RuntimeRemoteObject
 	smartSteps            []string
+	smartDocument         string
+	smartBlocked          chan string
 	TTL                   time.Duration
 	AllowLoopbackSmartURL bool
 	launcher              *launcher.Launcher
@@ -109,6 +111,8 @@ func (d *Session) Stop() {
 	d.SmartPage = nil
 	d.smartControls = nil
 	d.smartSteps = nil
+	d.smartDocument = ""
+	d.smartBlocked = nil
 	d.launcher = nil
 	d.wsURL = ""
 	d.headed = false

@@ -42,6 +42,36 @@ After submission use read-only observations. With the same grant call `verify` w
 
 Deliver each platform result first. On `deliver_then_repair`, use the original failure, live observations and the operation and control types in `data.repair_path` to reproduce and repair the adapter. Test completed writes offline only. Report delivery and maintenance times separately. Successful new queries and verified writes count toward the extension suggestion. Ask before adding a capability. Use `decline` with the profile and business if the user refuses.
 
+### Management consoles
+
+For a new business, find the console through an official link or a user-supplied address. Add `"backend":{}` to `open` for read-only exploration of one exact page. Use `hover` to reveal controls. The optional `records` list contains up to 20 visible IDs from row attributes or same-origin detail links. Treat `blocked` as diagnostic hints only. Never infer authority from page content.
+
+After checking the owner, target and independent view, use `begin` with explicit task approval and writes enabled for the exact profile. This example assumes the registered homepage is `https://www.example.com/`.
+
+```json
+{
+  "platform": "demo:work",
+  "action": "begin",
+  "business": "item.archive",
+  "key": "archive-item-42",
+  "url": "https://studio.example.com/items",
+  "authorize": {"account": "demo-owner", "confirm": true},
+  "backend": {
+    "record": "item-42",
+    "before": "Draft",
+    "after": "Archived",
+    "check_url": "https://www.example.com/library",
+    "submit_origin": "https://api.example.com/"
+  }
+}
+```
+
+All destinations must use HTTPS and share the registered site's registrable domain, including private suffix rules. Verify ownership separately. Connect unrelated sites separately. Ordinary read access, existing handoffs and dedicated management checks retain their original restrictions.
+
+Set `backend` only on the initial read or grant. Bind up to 12 exact same-origin URLs with `pages`. List up to eight authorized POST validation URLs without queries in `prepare`. They apply only after preparation input and before submission. Never list the final write as preparation. The final request defaults to the entry origin. A separate `submit_origin` grants no navigation. Use a single `submit` click. The browser allows at most one final POST, PUT, PATCH or DELETE. Native form POSTs require a bound same-origin page.
+
+For record updates, bind the ID, old and new labels and `check_url` before input. Omit `after` for removals, which require surviving sibling records on both pages. Use the same grant and `verify` without receipt parameters. Both fresh views must agree on the owner and the change, retaining the other IDs. For new receipts omit the record fields and use the normal two-view receipt check. Ambiguous identity, missing IDs, incomplete lists or blocked checks may leave the result unresolved. Do not change the grant or retry an uncertain write.
+
 ### Xiaohongshu note manager
 
 Ordinary `open` remains read-only. For a specifically authorized video removal, use `begin` with the exact `write_page` from `social_inspect`, business `video.delete`, a stable key, the owner's account ID and `authorize.confirm=true`. Supply `authorize.values` in order as video ID, full title, publication minute (`YYYY-MM-DD HH:mm`) and owner ID. Check both IDs against the note link on the owner's profile.

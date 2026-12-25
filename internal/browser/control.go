@@ -17,7 +17,7 @@ import (
 
 func allowed(w *social.BrowserWork, raw string) bool {
 	if w.Document != "" {
-		return raw == w.Document
+		return raw == w.Document || slices.Contains(w.Pages, raw)
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil || u.Host == "" {
@@ -51,7 +51,7 @@ func uploadRequest(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
 func pageMutation(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
 	r := e.Request
 	u, err := url.Parse(r.URL)
-	if err != nil || u.User != nil || u.Scheme != "https" || e.ResourceType == proto.NetworkResourceTypeDocument || w.PageRequest == nil {
+	if err != nil || u.User != nil || (u.Scheme != "https" && !strings.HasPrefix(w.SubmitOrigin, "http://127.0.0.1:")) || w.PageRequest == nil {
 		return false
 	}
 	method := r.Method
@@ -70,13 +70,25 @@ func pageMutation(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
 	if origin != w.SubmitOrigin || method == "" {
 		return false
 	}
-	if w.PageRequest(u, method, false) {
+	if e.ResourceType == proto.NetworkResourceTypeDocument {
+		// Native forms must POST to an explicitly bound same-origin page.
+		if len(w.Pages) == 0 || method != "POST" || !allowed(w, r.URL) {
+			return false
+		}
+	} else if w.PageRequest(u, method, false) {
 		return true
 	}
 	if !w.FinalActive.Load() || !w.PageRequest(u, method, true) {
 		return false
 	}
-	return r.Method == "OPTIONS" || w.FinalActive.CompareAndSwap(true, false)
+	if r.Method == "OPTIONS" {
+		return true
+	}
+	if !w.FinalActive.CompareAndSwap(true, false) {
+		return false
+	}
+	w.FinalSent.Store(true)
+	return true
 }
 
 // Keep write-enabled browsing separate from the GET-only exploration tab.
@@ -90,10 +102,11 @@ func guardPage(p *rod.Page, w *social.BrowserWork, readOnly bool) bool {
 		r := e.Request
 		mutation := r.Method != "GET" && r.Method != "HEAD"
 		external := (mutation || e.ResourceType == proto.NetworkResourceTypeDocument) && !allowed(w, r.URL)
-		if w.Document != "" && mutation {
+		if w.Document != "" && mutation && !readOnly {
 			external = !pageMutation(w, e)
 		}
 		if mutation && readOnly || external && (readOnly || !uploadRequest(w, e)) {
+			hintBlocked(w.Blocked, r)
 			_ = (proto.FetchFailRequest{RequestID: e.RequestID, ErrorReason: proto.NetworkErrorReasonBlockedByClient}).Call(p)
 			return
 		}
@@ -223,12 +236,19 @@ func independent(from, to, text string) bool {
 		return false
 	}
 	decoded, err := url.QueryUnescape(to)
-	return err == nil && !strings.Contains(decoded, text)
+	return err == nil && (text == "" || !strings.Contains(decoded, text))
 }
 
 func confirmEvidence(ctx context.Context, p *rod.Page, w *social.BrowserWork, c social.BrowserArgs) social.Result {
 	bad := social.Fail("unconfirmed", "receipt", "需要提交后出现且在独立核实页唯一可见的新回执标识。")
-	if w.Before == nil || !allowed(w, c.URL) || !social.Valid(c.Text, 128) || len(c.Text) < 4 ||
+	if w.CheckURL != "" && c.URL == "" {
+		c.URL = w.CheckURL
+	}
+	authorized := allowed(w, c.URL)
+	if w.CheckURL != "" {
+		authorized = c.URL == w.CheckURL
+	}
+	if w.Before == nil || !authorized || !social.Valid(c.Text, 128) || len(c.Text) < 4 ||
 		c.Text == w.Account || slices.Contains(w.Values, c.Text) || w.Before[social.Digest(c.Text)] {
 		return bad
 	}
@@ -239,6 +259,15 @@ func confirmEvidence(ctx context.Context, p *rod.Page, w *social.BrowserWork, c 
 	lines, ok := evidence(p)
 	if !ok || !uniqueLine(lines, c.Text) {
 		return bad
+	}
+	if len(w.Pages) > 0 {
+		if !uniqueLine(lines, w.Account) || !readWitness(ctx, p, c.URL, func(tab *rod.Page) bool {
+			rows, ok := evidence(tab)
+			return ok && uniqueLine(rows, w.Account) && uniqueLine(rows, c.Text)
+		}) {
+			return bad
+		}
+		return social.Verified(w.Account, "smart_"+social.Digest(c.Text)[:32])
 	}
 	tab, err := p.Browser().Context(ctx).Page(proto.TargetCreateTarget{Background: true})
 	if err != nil {
@@ -304,6 +333,9 @@ func dispatch(p *rod.Page, w *social.BrowserWork, c social.BrowserArgs, before f
 		c.Action == "submit" && w.SubmitOrigin != "" && !strings.HasPrefix(raw, w.SubmitOrigin) || !before(c.Action+"."+c.Op+"."+kind.Value.Str()) {
 		return bad
 	}
+	if len(w.Pages) > 0 {
+		w.PrepareActive.Store(c.Action == "act")
+	}
 	if file != "" || c.Op == "hover" || (w.Document != "" && c.Op == "click") {
 		obj, err := p.Evaluate(rod.Eval(`function(ref,op){return this.resolve(ref,op)}`, c.Ref, c.Op).This(w.Controls).ByObject())
 		if err != nil || obj.ObjectID == "" {
@@ -349,6 +381,9 @@ func dispatch(p *rod.Page, w *social.BrowserWork, c social.BrowserArgs, before f
 // Control runs under the profile lease. The Agent chooses the next action
 // from live snapshots. The journal callback runs before any input event.
 func (d *Session) Control(ctx context.Context, w *social.BrowserWork, c social.BrowserArgs, before func(string) bool) social.Result {
+	if c.Backend != nil && !d.bindBackend(w, c) {
+		return social.Fail("permission", "scope", "核对本次后台地址、同站来源、请求范围与复核条件。")
+	}
 	p, status := d.controlPage(ctx, w, c)
 	if status.Code != "" {
 		return status
@@ -356,7 +391,7 @@ func (d *Session) Control(ctx context.Context, w *social.BrowserWork, c social.B
 	switch c.Action {
 	case "snapshot":
 	case "open":
-		if c.Authorize != nil {
+		if c.Authorize != nil || len(w.Pages) > 0 {
 			if r := owner(ctx, p, w, c.Action); r.Code != "" {
 				return r
 			}
@@ -372,6 +407,9 @@ func (d *Session) Control(ctx context.Context, w *social.BrowserWork, c social.B
 		}
 		return social.DataResult("", map[string]any{"image": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(shot.Data)})
 	case "verify":
+		if len(w.Pages) > 0 && !w.FinalSent.Load() {
+			return social.Fail("unconfirmed", "request", "未观察到本次提交请求，保持只读。")
+		}
 		if w.CheckPage != nil {
 			return w.CheckPage(ctx, p, c.Action)
 		}
@@ -393,9 +431,10 @@ func (d *Session) Control(ctx context.Context, w *social.BrowserWork, c social.B
 	if _, r := d.controlPage(ctx, w, social.BrowserArgs{}); r.Code != "" {
 		return r
 	}
-	snap, err := captureControls(ctx, p, c.Limit, &w.Controls, !w.Submitted)
+	snap, err := captureControls(ctx, p, c.Limit, &w.Controls, !w.Submitted, false, w.Record)
 	if err != nil {
 		return social.PageError()
 	}
+	d.reportBlocked(w.Blocked, snap)
 	return social.DataResult("", snap)
 }

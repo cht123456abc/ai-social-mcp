@@ -1,6 +1,6 @@
 package social
 
-const Version = "3.10.0"
+const Version = "3.11.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -21,7 +21,20 @@ type Authorization struct {
 	Files      []string `json:"files,omitempty"`
 }
 
+// Backend is scoped to one browser task. Fields describe boundaries and
+// evidence, never executable code or a sequence of UI actions.
+type Backend struct {
+	Pages        []string `json:"pages,omitempty"`
+	Prepare      []string `json:"prepare,omitempty"`
+	SubmitOrigin string   `json:"submit_origin,omitempty"`
+	CheckURL     string   `json:"check_url,omitempty"`
+	Record       string   `json:"record,omitempty"`
+	Before       string   `json:"before,omitempty"`
+	After        string   `json:"after,omitempty"`
+}
+
 type BrowserArgs struct {
+	Backend   *Backend       `json:"backend,omitempty"`
 	Grant     string         `json:"grant,omitempty"`
 	Authorize *Authorization `json:"authorize,omitempty"`
 	Op        string         `json:"op,omitempty"`
@@ -38,3 +51,7 @@ type BrowserArgs struct {
 }
 
 func Unsupported() Result { return Fail("unsupported", "capability", "该平台没有此能力。") }
+
+func (b Backend) Empty() bool {
+	return len(b.Pages) == 0 && len(b.Prepare) == 0 && b.SubmitOrigin == "" && b.CheckURL == "" && b.Record == "" && b.Before == "" && b.After == ""
+}

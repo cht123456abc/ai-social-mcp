@@ -1,6 +1,8 @@
-# AI Social MCP · v3.10.0
+# AI Social MCP · v3.11.0
 
 [中文](README.md) · [Configuration](docs/configuration-en.md) · [Offline results](docs/operations.md)
+
+v3.11.0 adds per-task access to same-site management consoles without a new driver. Verify state changes and removals with stable record IDs. Reconnect MCP after upgrading. See [backend examples](docs/configuration-en.md#management-consoles).
 
 v3.10.0 lets the smart browser work on the explicitly authorized Xiaohongshu note manager, reveal controls on hover and check video removal. Ordinary browsing stays read-only. Reconnect MCP after upgrading.
 
