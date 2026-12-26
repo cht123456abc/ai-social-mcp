@@ -42,7 +42,7 @@ func matchManaged(rows map[string]managedNote, proof string) (string, string) {
 
 // The current success page omits the note ID. Only link a single new
 // matching card in the same account and submission window.
-func newManagedID(before, after map[string]managedNote, in publication.Post, start, end time.Time) string {
+func newManagedID(before, after map[string]managedNote, in Post, start, end time.Time) string {
 	const minute = "2006-01-02 15:04"
 	var id string
 	for _, n := range after {

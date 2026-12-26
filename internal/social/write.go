@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -86,15 +87,18 @@ func (s *Service) executeIntent(ctx context.Context, source string, scope Scope,
 	var mu sync.Mutex
 	var delivered, closed bool
 	var sent time.Time
+	var attempted atomic.Bool
 	submit := func(click func() error) error {
+		// Consume the grant before entering adapter code. A transport failure,
+		// panic or concurrent retry must never erase the first click's evidence.
+		if !attempted.CompareAndSwap(false, true) {
+			return errors.New("submission already attempted")
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		if closed || click == nil || ctx.Err() != nil || !pageOK(true) {
 			return errors.New("submission unavailable")
 		}
-		delivered = false
-		delete(pending.Data, "review_digest")
-		delete(pending.Data, "sent_at")
 		pending.Stage = "submit_attempted"
 		if !s.store.complete(pending) || ctx.Err() != nil || !pageOK(true) {
 			return errors.New("cannot journal submit")

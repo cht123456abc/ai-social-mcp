@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
-	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/input"
@@ -30,7 +29,7 @@ const (
 	aiDeclarationOption = "笔记含AI合成内容"
 )
 
-func prepareNote(ctx context.Context, page *rod.Page, in publication.Post, badge creatorBadge) (*proto.RuntimeRemoteObject, error) {
+func prepareNote(ctx context.Context, page *rod.Page, in Post, badge creatorBadge) (*proto.RuntimeRemoteObject, error) {
 	setup := page.Timeout(20 * time.Second)
 	defer setup.CancelTimeout()
 	if err := setup.Navigate(creatorPublishURL); err != nil {
@@ -55,7 +54,7 @@ func prepareNote(ctx context.Context, page *rod.Page, in publication.Post, badge
 	}
 	tags := make([]string, len(in.Tags))
 	for i, raw := range in.Tags {
-		tags[i] = publication.Topic(raw)
+		tags[i] = topic(raw)
 		if tags[i] == "" {
 			return nil, errors.New("empty topic")
 		}
@@ -72,7 +71,7 @@ func prepareNote(ctx context.Context, page *rod.Page, in publication.Post, badge
 	return uploadNote(ctx, page, in)
 }
 
-func uploadNote(ctx context.Context, page *rod.Page, in publication.Post) (*proto.RuntimeRemoteObject, error) {
+func uploadNote(ctx context.Context, page *rod.Page, in Post) (*proto.RuntimeRemoteObject, error) {
 	video, paths := in.Video != "", in.Images
 	if video {
 		paths = []string{in.Video}
@@ -227,7 +226,7 @@ func waitImageUploadCount(ctx context.Context, page *rod.Page, want int) error {
 	return fmt.Errorf("image upload %d timed out", want)
 }
 
-func fillPublish(ctx context.Context, page *rod.Page, in publication.Post) error {
+func fillPublish(ctx context.Context, page *rod.Page, in Post) error {
 	titleEl, err := page.Element("div.d-input input")
 	if err != nil {
 		return err
@@ -377,7 +376,7 @@ func appendPublishTags(ctx context.Context, editor *rod.Element, tags []string) 
 	}
 
 	for _, raw := range tags {
-		tag := publication.Topic(raw)
+		tag := topic(raw)
 		if tag == "" {
 			continue
 		}

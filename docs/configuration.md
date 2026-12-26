@@ -4,9 +4,9 @@
 
 ## 账号和配置
 
-- 首次接入、掉线和冲突见[接入卡](../.agents/skills/ai-social-connect/SKILL.md)。`platform` 或 `platform:profile` 各段匹配 `[a-z][a-z0-9_]{0,31}`，副配置禁用 `default`。同平台共享官网，各配置独立登录。新站 URL 只含 HTTPS 与官方主机名，例 `https://community.example/`。
-- `social_inspect` 不传参数查版本与平台，传 platform 列能力，加 action 查参数，可同时加 `live=true` 查本人和写开关。支持时 `session=qr` 获取登录二维码。
-- `AI_SOCIAL_CONNECTED_WRITES` 默认空。按完整配置名逗号分隔，如 `xiaohongshu,douyin:work`，重启生效。默认每次写入另需明确授权。单独设置为 `*` 会启用所有当前和未来的账号配置。
+- 首次接入、掉线和冲突见[接入卡](../.agents/skills/ai-social-connect/SKILL.md)。`platform` 或 `platform:profile` 各段匹配 `[a-z][a-z0-9_]{0,31}`，副配置禁用 `default`。同平台共享官网，各配置独立登录。新站 URL 只含 HTTPS 与官方主机名，例 `https://demo.example/`。
+- `social_inspect` 不传参数查版本与平台，传 platform 列内置能力 capabilities 和浏览器业务 data.browser_actions，加 action 查对应工具、参数、限制和复核方法，可同时加 `live=true` 查本人和写开关。支持时 `session=qr` 获取登录二维码。
+- `AI_SOCIAL_CONNECTED_WRITES` 默认空。按完整配置名逗号分隔，如 `demo,studio:work`，重启生效。默认每次写入另需明确授权。单独设置为 `*` 会启用所有当前和未来的账号配置。
 - 本机用户可设置 `AI_SOCIAL_AUTO_CONFIRM=1`，长期授权已开启写入的所有能力，包括通用浏览器写入。重连后可省略 `confirm` 或 `authorize.confirm`，显式传 `false` 仍阻止写入。仅在可信客户端使用。撤销时移除此项并重连。网页不能授权，仍需有用户委托、核对本人和目标。
 - `AI_SOCIAL_DATA_DIR` 下的 `v3/` 保存 Chrome 配置和 tasks.sqlite。默认仓库 bin 用 `.local/data/v3/`，独立程序用 `~/.ai-social-mcp/v3/`。升级沿用数据目录并重连。
 - `AI_SOCIAL_CHROME` 指定浏览器，`AI_SOCIAL_TZ` 指定无偏移时间的时区（默认 UTC+8）。外接 CDP 默认关闭，见[安全边界](../SECURITY.md)。
@@ -15,21 +15,13 @@
 
 `social_run` 用 `action=post.publish`。启用写入且明确要求发布即传 `confirm=true`。按委托选材、拟稿，核对本人、内容、素材和范围，只问缺项或冲突。仅拟稿、查看、排障不授权发布。文件用非空普通文件的规范绝对路径，禁用符号链接。程序冻结上传副本，保留原文件供复核。
 
-- X 使用 `account`（含 @）和 `args.content`，仅支持首页即时纯文字帖，沿用账号受众。最多 280 个字符，最终受页面字数限制。要求指定受众、回复、串帖、定时或附件时停止。
-- 小红书 `images`（1–18 张）与 `video` 二选一。可传 `tags`、`is_original`、`is_ai_generated`。默认 `公开可见`，可选 `仅自己可见`、`仅互关好友可见`。
-- 抖音、视频号传 MP4 和 `visibility`。抖音支持 `公开可见`、`仅自己可见`。视频号只支持立即公开且不显示位置，未指定范围填 `公开可见`，要求私密或定时则停。
-- 两个 MP4 平台的 `args.preflight_only=true` 仍需写授权，会上传和填表，不点击发表。成功为 `ready=true`、`not_sent`，失败查 `data.issues`，勿接管演练。
+参数或支持范围不明确时，用 `social_inspect` 传原 platform 和 action 查 `data.summary` 和 `data.args`。遵守账号格式、素材组合、可见范围和时间限制，不能满足委托就停。仅在声明支持时用 `args.preflight_only=true` 演练。仍需授权，会上传和填表，成功为 `ready=true`、`not_sent`，不点击发表。失败看 `data.issues`，勿接管演练。
 
 按 `submission` 判断。仅 `verified` 报成功并停写。`not_sent` 按 next 处理。`unknown`、断线、冲突或 `verify_first` 仅只读核实，禁止重发。stage 只表示进度，`accepted` 也不是已核实。审核中稍后复核。
 
 `social_task` 传原 `task_id` 只查账本。丢失任务号则查原账号作品管理页。原生发布结果未知时可加 `verify` 在原配置只读复核，禁止按标题补认。
 
-| 平台 | verify 对象 |
-| --- | --- |
-| X | 原 `content` 与详情链接中的数字 `id`（字符串），须已有提交关联摘要 |
-| 小红书 | `{}`，需关联作品证据 |
-| 抖音 | 原 `title`、`content`、`video`、`visibility` 和作品显示的 `published` 时间。`card_` 是私密视频本地凭据，不能当作品 ID |
-| 视频号 | 同抖音。回执延迟且编辑器无作品 ID 时可先传原四项。旧任务的 `data.matched_receipt` 仅表示唯一匹配，保留未知 |
+按原任务的 platform 和 action 查 `data.verify`。工具为 `social_task` 时按 `args` 和 `note` 传 verify 对象，包括要求的原参数和关联证据。未声明复核、证据缺失或冲突时保留未知。匹配线索和本地凭据不能代替作品 ID。
 
 ## 智能层接管
 
@@ -37,10 +29,10 @@
 
 - **查询** 缺能力或 `next=explore` 时 `open` 登记官网或原样使用 `read_pages` 地址。仅按快照 ops 查询。页面拦截非 GET/HEAD，仍需防范副作用。完成后 `close`，只有完整成功才带 `business` 和稳定的 `key`。
 - **已有写入** 仅 `submission=not_sent` 且 `next=act` 时用原 platform 和 data.grant 取 `snapshot`。先看已有输入、上传进度和范围，沿用冻结素材，不另开 begin。
-- **未注册写入** 先只读核对本人、授权和写开关，再 `begin`。business 为 2–4 段小写字母点分名，同任务始终用同一 key。官网同源且支持核验时用 `social_inspect(live=true)` 的 account。无驱动或显式 backend 要求唯一可见的本人标识。专用管理页另见下文。
+- **未注册写入** 先只读核对本人、授权和写开关，再 `begin`。business 为 2–4 段小写字母点分名，同任务始终用同一 key。官网同源且支持核验时用 `social_inspect(live=true)` 的 account。无驱动或显式 backend 要求唯一可见的本人标识。先检查 browser_actions 是否有对应业务，受保护业务按下文执行。
 
 ```json
-{"platform":"demo:work","action":"begin","business":"record.create","key":"request-42","url":"https://demo.example/","authorize":{"account":"demo-owner","confirm":true,"values":["示例内容"],"files":[]}}
+{"platform":"demo:work","action":"begin","business":"demo.create","key":"request-42","url":"https://demo.example/","authorize":{"account":"demo-owner","confirm":true,"values":["示例内容"],"files":[]}}
 ```
 
 ### 如何操作和核实
@@ -56,7 +48,7 @@
 
 `act` 仅准备，首次输入前服务记账。`in_progress` 在原授权继续。核对账号、目标、内容、范围和效果后，最终点击或按键仅用一次 `submit`。效果不明则停。
 
-提交后只读。新建业务在同一授权下用 `verify`，text 传提交前不存在、提交后唯一可见的真实回执编号，url 传另一独立核实页。要求两页账号一致且回执唯一，不能用成功文案、标题或搜索回显。绑定记录或专用删除按下文核实。证据不足或断线查原账本和本人页面，禁重发。未完成可 `close` 释放，保留未决状态。重启后无法恢复智能层现场核验。
+提交后只读。新建业务在同一授权下用 `verify`，text 传提交前不存在、提交后唯一可见的真实回执编号，url 传另一独立核实页。要求两页账号一致且回执唯一，不能用成功文案、标题或搜索回显。绑定记录或受保护业务按下文核实。证据不足或断线查原账本和本人页面，禁重发。未完成可 `close` 释放，保留未决状态。重启后无法恢复智能层现场核验。
 
 ### 通用管理后台
 
@@ -66,7 +58,7 @@
 
 ```json
 {
-  "platform":"demo:work","action":"begin","business":"item.archive","key":"archive-42",
+  "platform":"demo:work","action":"begin","business":"demo.archive","key":"archive-42",
   "url":"https://studio.example.com/items",
   "authorize":{"account":"demo-owner","confirm":true},
   "backend":{"record":"item-42","before":"Draft","after":"Archived",
@@ -79,13 +71,11 @@
 - submit_origin 仅授权请求，默认入口来源。最终一次 submit 点击，最多放行一次 POST、PUT、PATCH 或 DELETE。原生表单限已授权同源 POST。
 - 变更指定 record、before、after、check_url，删除省略 after 且两页都须保留同级记录。verify 沿用原配置和 grant，不传回执。两页重载后账号唯一、原值消失、结果相符、其他 ID 不变才算成功。身份、ID、列表或复核证据不足则保留未决。新建用上节独立回执模式。
 
-### 小红书笔记管理页
+### 受保护的管理业务
 
-普通 open 只读。仅明确授权删除指定本人视频时，按 `social_inspect` 的 write_page 精确地址 begin。business 用 `video.delete`，每条视频独立稳定 key。传 authorize.confirm=true 和本人 account，values 依次填视频 ID、完整标题、发布时间（YYYY-MM-DD HH:mm）、本人账号 ID。两个 ID 可在本人主页的笔记链接核对。
+普通 open 只读。先用 `social_inspect` 传 platform 和 `action=<browser_actions 中的业务名>`。仅当 `data.tool=social_browser` 且用户授权后，按详情的 business、精确 url 和独立稳定 key 执行 begin。传 authorize.account、confirm 和按 `data.authorize.values` 排列的值。不得改用 backend 绕过。旧字段 write_page 只在入口唯一时提供，不能据此推断业务或权限。
 
-hover 展开操作，必要时截图核对图标。确认框标题唯一且符合委托才 submit 一次。同一授权 verify 不传回执或网址。本人主页和管理页都须仅缺目标 ID，证据冲突停止。
-
-准备中断先查原任务和本人页面。仅确认尚未尝试最终提交、目标仍在且授权有效时，以原键、原账号、原参数和 `authorize.resume_task` 原任务号恢复准备。需通过目标摘要和两页核验。已尝试提交、已核实或缺摘要一律不得恢复。
+按现场快照选择控件，必要时 hover 或截图核对。核实唯一目标和确认框后仅 submit 一次，沿用 grant 按 `data.verify.note` 核实。准备中断先查原任务和本人页面。仅在详情声明 `data.resume`、未尝试提交、授权仍有效、目标与摘要匹配时，按原配置、账号、业务、key 和参数传 `authorize.resume_task` 原任务号，重新核对后继续。其余情况禁止恢复。
 
 ### 交付后的维护
 

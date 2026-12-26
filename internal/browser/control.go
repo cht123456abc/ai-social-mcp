@@ -16,6 +16,9 @@ import (
 )
 
 func allowed(w *social.BrowserWork, raw string) bool {
+	if w.ProtectedPage(raw) {
+		return false
+	}
 	if w.Document != "" {
 		return raw == w.Document || slices.Contains(w.Pages, raw)
 	}
@@ -31,7 +34,7 @@ func allowed(w *social.BrowserWork, raw string) bool {
 // and completion on a dedicated storage origin. Never allow document loads.
 func uploadRequest(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
 	r := e.Request
-	if !w.UploadActive.Load() || e.ResourceType == proto.NetworkResourceTypeDocument ||
+	if w.ProtectedPage(r.URL) || !w.UploadActive.Load() || e.ResourceType == proto.NetworkResourceTypeDocument ||
 		(r.Method != "OPTIONS" && r.Method != "PUT" && r.Method != "POST") {
 		return false
 	}
@@ -51,7 +54,7 @@ func uploadRequest(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
 func pageMutation(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
 	r := e.Request
 	u, err := url.Parse(r.URL)
-	if err != nil || u.User != nil || (u.Scheme != "https" && !strings.HasPrefix(w.SubmitOrigin, "http://127.0.0.1:")) || w.PageRequest == nil {
+	if err != nil || u.User != nil || (u.Scheme != "https" && !strings.HasPrefix(w.SubmitOrigin, "http://127.0.0.1:")) || w.PageRequest == nil || w.ProtectedPage(r.URL) {
 		return false
 	}
 	method := r.Method
@@ -72,7 +75,7 @@ func pageMutation(w *social.BrowserWork, e *proto.FetchRequestPaused) bool {
 	}
 	if e.ResourceType == proto.NetworkResourceTypeDocument {
 		// Native forms must POST to an explicitly bound same-origin page.
-		if len(w.Pages) == 0 || method != "POST" || !allowed(w, r.URL) {
+		if !w.AllowForm || method != "POST" || !allowed(w, r.URL) {
 			return false
 		}
 	} else if w.PageRequest(u, method, false) {
@@ -260,7 +263,7 @@ func confirmEvidence(ctx context.Context, p *rod.Page, w *social.BrowserWork, c 
 	if !ok || !uniqueLine(lines, c.Text) {
 		return bad
 	}
-	if len(w.Pages) > 0 {
+	if w.IndependentWitness {
 		if !uniqueLine(lines, w.Account) || !readWitness(ctx, p, c.URL, func(tab *rod.Page) bool {
 			rows, ok := evidence(tab)
 			return ok && uniqueLine(rows, w.Account) && uniqueLine(rows, c.Text)
@@ -333,7 +336,7 @@ func dispatch(p *rod.Page, w *social.BrowserWork, c social.BrowserArgs, before f
 		c.Action == "submit" && w.SubmitOrigin != "" && !strings.HasPrefix(raw, w.SubmitOrigin) || !before(c.Action+"."+c.Op+"."+kind.Value.Str()) {
 		return bad
 	}
-	if len(w.Pages) > 0 {
+	if w.AllowPrepare {
 		w.PrepareActive.Store(c.Action == "act")
 	}
 	if file != "" || c.Op == "hover" || (w.Document != "" && c.Op == "click") {
@@ -391,7 +394,7 @@ func (d *Session) Control(ctx context.Context, w *social.BrowserWork, c social.B
 	switch c.Action {
 	case "snapshot":
 	case "open":
-		if c.Authorize != nil || len(w.Pages) > 0 || w.CheckAccount != nil {
+		if c.Authorize != nil || w.Document != "" || w.CheckAccount != nil {
 			if r := owner(ctx, p, w, c.Action); r.Code != "" {
 				return r
 			}
@@ -407,7 +410,7 @@ func (d *Session) Control(ctx context.Context, w *social.BrowserWork, c social.B
 		}
 		return social.DataResult("", map[string]any{"image": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(shot.Data)})
 	case "verify":
-		if len(w.Pages) > 0 && !w.FinalSent.Load() {
+		if w.RequireRequest && !w.FinalSent.Load() {
 			return social.Fail("unconfirmed", "request", "未观察到本次提交请求，保持只读。")
 		}
 		if w.CheckPage != nil {

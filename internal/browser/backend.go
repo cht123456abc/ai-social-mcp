@@ -79,23 +79,25 @@ func (d *Session) bindBackend(w *social.BrowserWork, c social.BrowserArgs) bool 
 			return false
 		}
 	}
+	scope := social.PageScope{Document: c.URL, Pages: pages, CheckURL: b.CheckURL, AllowForm: true, AllowPrepare: len(prepare) > 0, RequireRequest: true, IndependentWitness: true}
 	if b.Record != "" {
 		if b.CheckURL == "" || !social.Valid(b.Record, 256) || !social.Valid(b.Before, 512) || len(b.After) > 512 || b.Before == b.After || b.Record == w.Account {
 			return false
 		}
-		w.Record = b.Record
-		w.CheckPage = recordCheck(*b, w.Account, c.URL)
+		scope.Record = b.Record
+		scope.CheckPage = recordCheck(*b, w.Account, c.URL)
 	} else if b.Before != "" || b.After != "" {
 		return false
 	}
 	w.Blocked = make(chan string, 16)
-	w.Document, w.SubmitOrigin, w.Pages, w.CheckURL = c.URL, origin, pages, b.CheckURL
-	w.PageRequest = func(u *url.URL, method string, final bool) bool {
+	w.SubmitOrigin = origin
+	scope.PageRequest = func(u *url.URL, method string, final bool) bool {
 		if method == "POST" && slices.Contains(prepare, u.String()) {
 			return !final && w.PrepareActive.Load()
 		}
 		return final && originOf(u) == submit && slices.Contains([]string{"POST", "PUT", "PATCH", "DELETE"}, method)
 	}
+	w.PageScope = scope
 	return true
 }
 
@@ -109,7 +111,7 @@ func readWitness(ctx context.Context, p *rod.Page, raw string, check func(*rod.P
 		return false
 	}
 	defer tab.Close()
-	if !guardPage(tab, &social.BrowserWork{Document: raw}, true) || tab.Navigate(raw) != nil || tab.WaitLoad() != nil {
+	if !guardPage(tab, &social.BrowserWork{PageScope: social.PageScope{Document: raw}}, true) || tab.Navigate(raw) != nil || tab.WaitLoad() != nil {
 		return false
 	}
 	// Allow a short hydration interval, but never accept a different route.

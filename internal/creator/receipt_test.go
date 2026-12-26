@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
@@ -32,7 +31,7 @@ func TestReviewUsesSubmissionTime(t *testing.T) {
 }
 
 func TestAmbiguous(t *testing.T) {
-	c := publication.Post{Title: "私密测试", Visibility: "仅自己可见"}
+	c := VideoPost{Title: "私密测试", Visibility: "仅自己可见"}
 	now := time.Now()
 	a := post{ID: "1", Title: c.Title, Published: now.In(china).Format("2006年1月2日 15:04"), Visibility: c.Visibility}
 	b := a
@@ -51,11 +50,11 @@ func TestAmbiguous(t *testing.T) {
 }
 func TestWriteRestrictions(t *testing.T) {
 	in := VideoPost{Title: "样片", Video: "sample.mp4", Visibility: "仅自己可见"}
-	if (Site{}).ValidatePost(in) == nil || (Site{Private: true}).ValidatePost(in) != nil {
+	if (Site{PublicVisibility: "公开可见"}).ValidatePost(in) == nil || (Site{PublicVisibility: "公开可见", PrivateVisibility: "仅自己可见"}).ValidatePost(in) != nil {
 		t.Fatal("visibility")
 	}
 	in.Video = "sample.mov"
-	if (Site{Private: true}).ValidatePost(in) == nil {
+	if (Site{PublicVisibility: "公开可见", PrivateVisibility: "仅自己可见"}).ValidatePost(in) == nil {
 		t.Fatal("non-MP4")
 	}
 }
@@ -65,11 +64,11 @@ func TestValidVideoMultilineHashtags(t *testing.T) {
 		Title: "Sign4 手写签名演示 ✨", Content: "第一段正文\n\n第二段体验 ✨🎉\n\n#手写签名 #签名小程序",
 		Video: "/tmp/demo.mp4", Visibility: "公开可见",
 	}
-	if (Site{}).ValidatePost(in) != nil || (Site{Private: true}).ValidatePost(in) != nil {
+	if (Site{PublicVisibility: "公开可见"}).ValidatePost(in) != nil || (Site{PublicVisibility: "公开可见", PrivateVisibility: "仅自己可见"}).ValidatePost(in) != nil {
 		t.Fatal("expected multiline + emoji + inline hashtags content to be valid")
 	}
 	in.Title = "第一行\n第二行"
-	if (Site{Private: true}).ValidatePost(in) == nil {
+	if (Site{PublicVisibility: "公开可见", PrivateVisibility: "仅自己可见"}).ValidatePost(in) == nil {
 		t.Fatal("expected multiline title to be rejected")
 	}
 }
@@ -77,7 +76,7 @@ func TestValidVideoMultilineHashtags(t *testing.T) {
 func TestMatchCollapsedMultilineAndReceiptState(t *testing.T) {
 	now := time.Now()
 	pub := now.In(china).Format("2006年1月2日 15:04")
-	c := publication.Post{
+	c := VideoPost{
 		Title: "Sign4 演示", Visibility: "公开可见",
 		Content: "第一段\n\n第二段 ✨\n\n#手写签名 #签名小程序",
 	}
@@ -145,7 +144,7 @@ func TestParsePublishedFormats(t *testing.T) {
 
 func TestIncompleteReceiptEvidence(t *testing.T) {
 	now := time.Now()
-	in := publication.Post{Title: "one", Content: "body", Visibility: "公开可见"}
+	in := VideoPost{Title: "one", Content: "body", Visibility: "公开可见"}
 	for _, row := range []post{
 		{ID: "one", Title: "one body"},
 		{ID: "local_123", Title: "one body", Visibility: "公开可见"},
@@ -160,7 +159,8 @@ func TestIncompleteReceiptEvidence(t *testing.T) {
 
 func TestPrivateCardEvidence(t *testing.T) {
 	now := time.Now()
-	in := publication.Post{Title: "test", Content: "caption", Visibility: "仅自己可见", VideoDigest: social.Digest("video")}
+	site := Site{PrivateCardReceipt: true, PrivateVisibility: "仅自己可见"}
+	in := VideoPost{Title: "test", Content: "caption", Visibility: "仅自己可见", VideoDigest: social.Digest("video")}
 	row := post{ID: "local_123", Title: "test caption", Visibility: in.Visibility, Published: now.In(china).Format("2006年1月2日 15:04"), PrivateSeconds: 8}
 	for _, tc := range []struct {
 		name   string
@@ -174,16 +174,24 @@ func TestPrivateCardEvidence(t *testing.T) {
 	} {
 		r := row
 		tc.mutate(&r)
-		if matchPrivateCard(in, nil, []post{r}, 8, now, now) != "" {
+		if site.matchPrivateCard(in, nil, []post{r}, 8, now, now) != "" {
 			t.Error(tc.name)
 		}
 	}
 	other := row
 	other.ID = "local_456"
-	if matchPrivateCard(in, []post{row}, []post{row}, 8, now, now) != "" ||
-		matchPrivateCard(in, nil, []post{row, other}, 8, now, now) != "" ||
-		matchPrivateCard(in, nil, []post{row}, 0, now, now) != "" ||
+	if site.matchPrivateCard(in, []post{row}, []post{row}, 8, now, now) != "" ||
+		site.matchPrivateCard(in, nil, []post{row, other}, 8, now, now) != "" ||
+		site.matchPrivateCard(in, nil, []post{row}, 0, now, now) != "" ||
 		match(in, nil, []post{row}, now, now) != "" {
 		t.Fatal("incomplete evidence")
+	}
+}
+
+func TestLegacyVideoEvidence(t *testing.T) {
+	in := VideoPost{Account: "owner", VideoDigest: "hash", Title: "sample", Content: "a\r\nb", Visibility: "公开可见"}
+	if social.Digest(videoReceipt("123", in)) != "812439bece57555ee84f16a85f591928a46154fd1002a92148241f6541ce740b" ||
+		social.Digest(managedEvidence(in)) != "74a4e66809d9e89a96ae641f4c1634aa662464e9649e1374e770c7d8d458614c" {
+		t.Fatal("legacy evidence no longer matches")
 	}
 }

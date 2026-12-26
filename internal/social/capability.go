@@ -24,15 +24,13 @@ type PageCheck func(ctx context.Context, page *rod.Page, action string) Result
 
 // Platform describes compiled code. It never creates a browser profile.
 type Platform struct {
-	QR           func(context.Context, *rod.Page) Result
-	Review       func(context.Context, View, Result, map[string]any) string
-	Name, Home   string
-	Identify     func(context.Context, *rod.Page) Result
-	Capabilities []Capability
-	ReadPages    []string // Exact additional HTTPS pages for read-only exploration.
-	WritePage    string   // Explicitly opted-in entry, never inferred from ReadPages.
-	PageRequest  PageRequest
-	PagePolicy   func(business string, auth Authorization) PageCheck
+	QR                      func(context.Context, *rod.Page) Result
+	Review                  func(context.Context, View, Result, map[string]any) string
+	Name, Home, DisplayName string
+	Identify                func(context.Context, *rod.Page) Result
+	Capabilities            []Capability
+	BrowserActions          []BrowserAction
+	ReadPages               []string // Exact additional HTTPS pages for read-only exploration.
 
 	// A read-only match can never verify an unbound task.
 	AllowUnboundMatch bool
@@ -59,12 +57,13 @@ type RunArgs struct {
 }
 
 type Capability struct {
-	uploadOrigins                 []string
-	write                         bool
-	action, summary, submitOrigin string
-	access                        Access
-	schema                        *jsonschema.Resolved
-	bind                          func(map[string]any) (func(context.Context, View) Result, error)
+	uploadOrigins        []string
+	write                bool
+	Description          Description
+	action, submitOrigin string
+	access               Access
+	schema               *jsonschema.Resolved
+	bind                 func(map[string]any) (func(context.Context, View) Result, error)
 }
 
 var platformID = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
@@ -81,7 +80,7 @@ func definition[T any](action, summary string, access Access) Capability {
 	if err != nil {
 		return Capability{}
 	}
-	return Capability{action: action, summary: summary, access: access, schema: resolved}
+	return Capability{action: action, Description: Description{summary: summary}, access: access, schema: resolved}
 }
 
 func decodeInput[T any](schema *jsonschema.Resolved, args map[string]any, validate func(T) error) (T, error) {
@@ -136,7 +135,7 @@ func (c Capability) valid(p Platform) bool {
 			return false
 		}
 	}
-	return actionID.MatchString(c.action) && len(c.action) <= 64 && Valid(c.summary, 512) && c.schema != nil && c.bind != nil &&
+	return actionID.MatchString(c.action) && len(c.action) <= 64 && Valid(c.Description.summary, 512) && (c.Description.review == nil || c.write && p.Review != nil) && c.schema != nil && c.bind != nil &&
 		(c.access == Public && !c.write || c.access == Self && p.Identify != nil) &&
 		(c.submitOrigin == "" || c.write && originURL(c.submitOrigin))
 }
@@ -161,10 +160,13 @@ func (s *Service) Install(platforms []Platform) error {
 				return fmt.Errorf("invalid read page for %s", p.Name)
 			}
 		}
-		hasPage := p.WritePage != ""
-		if hasPage != (p.PagePolicy != nil) || hasPage != (p.PageRequest != nil) ||
-			hasPage && !slices.Contains(p.ReadPages, p.WritePage) {
-			return fmt.Errorf("invalid smart write page for %s", p.Name)
+		p.BrowserActions = slices.Clone(p.BrowserActions)
+		for i, a := range p.BrowserActions {
+			if seen[a.Business] || !a.valid(p) {
+				return fmt.Errorf("invalid or duplicate browser action %s/%s", p.Name, a.Business)
+			}
+			seen[a.Business] = true
+			p.BrowserActions[i].Values = slices.Clone(a.Values)
 		}
 		p.ReadPages = slices.Clone(p.ReadPages)
 		p.Capabilities = slices.Clone(p.Capabilities)
@@ -210,10 +212,17 @@ func (s *Service) Discover(slot, action string) Result {
 		}
 		if home != "" {
 			r.Data = map[string]any{"home": home}
+			if len(p.BrowserActions) > 0 {
+				names := make([]string, len(p.BrowserActions))
+				for i, a := range p.BrowserActions {
+					names[i] = a.Business
+				}
+				r.Data["browser_actions"] = names
+			}
 			if len(p.ReadPages) > 0 {
 				r.Data["read_pages"] = slices.Clone(p.ReadPages)
-				if p.WritePage != "" {
-					r.Data["write_page"] = p.WritePage
+				if page := p.singleEntry(); page != "" {
+					r.Data["write_page"] = page
 				}
 			}
 		}
@@ -225,15 +234,15 @@ func (s *Service) Discover(slot, action string) Result {
 		}
 		return r
 	}
-	c, ok := p.find(action)
-	if !ok {
-		return Unsupported()
+	if c, ok := p.find(action); ok {
+		return c.describe()
 	}
-	effect := "read"
-	if c.write {
-		effect = "write"
+	for _, a := range p.BrowserActions {
+		if a.Business == action {
+			return a.describe()
+		}
 	}
-	return DataResult("", map[string]any{"summary": c.summary, "access": c.access, "effect": effect, "args": c.schema.Schema()})
+	return Unsupported()
 }
 
 func (s *Service) checkHome(ctx context.Context, p Platform, slot string) Result {

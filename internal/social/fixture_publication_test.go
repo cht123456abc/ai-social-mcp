@@ -9,28 +9,36 @@ import (
 	"testing"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/media"
 	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/cht123456abc/ai-social-mcp/internal/testutil"
 	"github.com/go-rod/rod"
 )
 
+type fixturePost struct {
+	Title      string   `json:"title"`
+	Visibility string   `json:"visibility,omitempty"`
+	Video      string   `json:"video,omitempty"`
+	Images     []string `json:"images,omitempty"`
+}
+
 type fixturePublisher struct {
 	outcome         string
 	entered, clicks int
 }
 
-func (f *fixturePublisher) prepare(ctx context.Context, v social.View, in publication.Post) (social.Intent, social.Result) {
-	return publication.Prepare(ctx, v, in, func(_ context.Context, v social.View, snapshot publication.Post, submit social.Submit) social.Result {
+func (f *fixturePublisher) prepare(ctx context.Context, v social.View, in fixturePost) (social.Intent, social.Result) {
+	paths := in.Images
+	if in.Video != "" {
+		paths = []string{in.Video}
+	}
+	return publication.Prepare(ctx, v, paths, []string{in.Title, in.Visibility}, in.Video != "", func(_ context.Context, snapshot media.Snapshot, submit social.Submit) social.Result {
 		f.entered++
 		if f.outcome == "not_sent" {
 			return social.Fail("fixture_preflight", "publish_preflight", "")
 		}
-		paths := in.Images
-		copies := snapshot.Images
-		if in.Video != "" {
-			paths, copies = []string{in.Video}, []string{snapshot.Video}
-		}
+		copies := snapshot.Files
 		if len(paths) != 1 || len(copies) != 1 || paths[0] == copies[0] || filepath.Base(paths[0]) != filepath.Base(copies[0]) {
 			return social.Fail("fixture_snapshot", "publish_preflight", "Expected one separate media snapshot.")
 		}
@@ -60,7 +68,7 @@ func fixtureService(t *testing.T, db, root string, specs ...fixturePlatform) *so
 	sessions := make(map[string]social.Session)
 	registrations := make(map[string]social.Platform)
 	publishers := make(map[string]*fixturePublisher)
-	prepare := func(ctx context.Context, v social.View, in publication.Post) (social.Intent, social.Result) {
+	prepare := func(ctx context.Context, v social.View, in fixturePost) (social.Intent, social.Result) {
 		return publishers[v.Platform].prepare(ctx, v, in)
 	}
 	for _, spec := range specs {
@@ -97,7 +105,7 @@ func fixtureService(t *testing.T, db, root string, specs ...fixturePlatform) *so
 	return s
 }
 
-func validateFixturePost(p publication.Post) error {
+func validateFixturePost(p fixturePost) error {
 	if (p.Video != "") == (len(p.Images) != 0) {
 		return os.ErrInvalid
 	}

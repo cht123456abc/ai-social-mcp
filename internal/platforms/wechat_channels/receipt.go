@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/creator"
 	"github.com/cht123456abc/ai-social-mcp/internal/media"
-	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
@@ -23,7 +23,7 @@ const listPath = "/micro/content/cgi-bin/mmfinderassistant-bin/post/post_list"
 
 // Observe only the list response already loaded by the authenticated page.
 // No direct API calls, replay, or capture of request parameters.
-func watchReceipt(p *rod.Page, in publication.Post, since time.Time) func() (string, time.Time) {
+func watchReceipt(p *rod.Page, in creator.VideoPost, since time.Time) func() (string, time.Time) {
 	ctx, cancel := context.WithCancel(p.GetContext())
 	var id proto.NetworkRequestID
 	var body []byte
@@ -80,7 +80,7 @@ type byteCount int64
 
 func (n *byteCount) Write(b []byte) (int, error) { *n += byteCount(len(b)); return len(b), nil }
 
-func matchList(ctx context.Context, body []byte, in publication.Post, since, now time.Time) (string, time.Time) {
+func matchList(ctx context.Context, body []byte, in creator.VideoPost, since, now time.Time) (string, time.Time) {
 	var result struct {
 		ErrCode *int
 		Data    struct{ List []feedRow }

@@ -39,3 +39,10 @@ for doc in stage.rglob("*.md"):
             raise SystemExit(f"{doc.name}: missing heading {link}")
         if not doc.name.startswith("README") and target.name.startswith("README"):
             raise SystemExit(f"{doc.name}: agent guidance must not depend on {link}")
+
+# A standalone distribution must explain both discovery routes and recovery.
+guide = (stage / "docs/configuration.md").read_text(encoding="utf-8")
+for term in ("social_inspect", "capabilities", "browser_actions", "data.verify",
+             "authorize.resume_task", "not_sent", "unknown", "verified"):
+    if term not in guide:
+        raise SystemExit(f"Missing standalone guidance for {term}")

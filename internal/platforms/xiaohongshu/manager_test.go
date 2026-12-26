@@ -69,3 +69,23 @@ func TestManagerScope(t *testing.T) {
 		t.Fatal("unexpected operation")
 	}
 }
+
+func TestManagerDiscoveryContract(t *testing.T) {
+	p := Platform()
+	if len(p.BrowserActions) != 1 {
+		t.Fatal(p.BrowserActions)
+	}
+	a := p.BrowserActions[0]
+	fields := map[string]string{"video_id": "n1", "title": "note title", "published": "2026-01-01 12:00", "owner_id": "owner"}
+	auth := social.Authorization{Account: "owner", Confirm: true}
+	for _, name := range a.Values {
+		auth.Values = append(auth.Values, fields[name])
+	}
+	if a.URL != managerURL || a.PagePolicy(a.Business, auth) == nil {
+		t.Fatal("advertised grant rejected")
+	}
+	auth.Files = []string{"/unused"}
+	if a.PagePolicy(a.Business, auth) != nil {
+		t.Fatal("files accepted")
+	}
+}

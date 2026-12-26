@@ -93,6 +93,20 @@ go build -o "$scratch/second" .
 cp "$site/platform.go" "$scratch/second.go"
 second_elapsed=$(python3 -c 'import sys,time; print(round(time.monotonic()-float(sys.argv[1]),3))' "$start")
 
+# Bind an additional browser-only business without touching the core or registry.
+sed -e '/"context"/a\
+	"net/url"
+' -e 's/Capabilities: /ReadPages: []string{home+"items"}, BrowserActions: []social.BrowserAction{managed()}, Capabilities: /' "$scratch/second.go" > "$site/platform.go"
+cat >> "$site/platform.go" <<'GO'
+func managed() social.BrowserAction {
+	return social.BrowserAction{Business:"item.archive", URL:home+"items", Summary:"Archive a record.", Values:[]string{"id"}, Verify:"Check inventory.",
+		PagePolicy:func(string,social.Authorization) social.PageCheck { return nil },
+		PageRequest:func(*url.URL,string,bool) bool { return false }}
+}
+GO
+go build -o "$scratch/managed" .
+cmp "$registry" "$scratch/registered.go"
+
 # Reproduce a stale route check in one capability, then rebuild the fixed site.
 sed '/func rules(/,/^}/s/if err != nil {/if err != nil || path.Base(page.URL) != "old-rules" {/' "$scratch/second.go" > "$site/platform.go"
 go build -o "$scratch/stale" .
@@ -122,4 +136,10 @@ cp "$scratch/first.go" "$site/platform.go"
 cp "$scratch/registered.go" "$registry"
 go build -o "$scratch/restored" .
 
+# Exercise the real entry and staged docs with each production package withdrawn.
+cd "$root"
+mkdir "$scratch/production"
+cp -R go.mod go.sum main.go internal "$scratch/production/"
+python3 scripts/release_docs.py "$scratch/release"
+go build -trimpath -o "$scratch/release/ai-social-mcp" .
 python3 "$root/scripts/testdata/check_extension.py" "$scratch" "$first_elapsed" "$second_elapsed"

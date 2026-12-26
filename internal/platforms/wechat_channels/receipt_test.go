@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/creator"
 	"github.com/cht123456abc/ai-social-mcp/internal/media"
-	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 )
 
 func TestMatchList(t *testing.T) {
@@ -23,7 +23,7 @@ func TestMatchList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := publication.Post{Title: "样片", Video: path, VideoDigest: digest, Visibility: "公开可见", Account: "owner"}
+	in := creator.VideoPost{Title: "样片", Video: path, VideoDigest: digest, Visibility: "公开可见", Account: "owner"}
 	row := fmt.Sprintf(`{"objectId":"demo/123","createTime":105,"status":1,"visibleType":1,"desc":{"mediaType":4,"shortTitle":[{"shortTitle":"样片"}],"description":"","media":[{"fileSize":"9","videoPlayLen":3,"md5sum":"%x","mediaType":4}]}}`, md5.Sum(data))
 	body := `{"errCode":0,"data":{"list":[` + row + `]}}`
 	since, now := time.Unix(100, 0), time.Unix(400, 0)

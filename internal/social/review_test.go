@@ -3,7 +3,10 @@ package social
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -94,11 +97,10 @@ func TestReceiptCheckpoint(t *testing.T) {
 		if err := submit(func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
-		Observe(ctx, "prior")
-		if err := submit(func() error { return nil }); err != nil {
-			t.Fatal(err)
-		}
 		Observe(ctx, "original")
+		if err := submit(func() error { t.Error("second click"); return nil }); err == nil {
+			t.Error("second submit accepted")
+		}
 		Observe(ctx, "replacement")
 		panic("lost response")
 	}}
@@ -175,5 +177,46 @@ func TestUnboundMatchNeverBecomesTaskReceipt(t *testing.T) {
 	}
 	if stored := s.TaskStatus(old.ID); stored.Submission != "unknown" || stored.Data["matched_receipt"] != nil {
 		t.Fatal("changed original", stored)
+	}
+}
+
+func TestSubmitSingleAttempt(t *testing.T) {
+	for _, mode := range []string{"success", "error", "panic"} {
+		t.Run(mode, func(t *testing.T) {
+			s, err := New(":memory:", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			var clicks atomic.Int32
+			plan := Intent{Execute: func(ctx context.Context, submit Submit) Result {
+				var group sync.WaitGroup
+				for range 12 {
+					group.Go(func() {
+						defer func() {
+							if r := recover(); r != nil && mode != "panic" {
+								t.Errorf("unexpected panic: %v", r)
+							}
+						}()
+						_ = submit(func() error {
+							clicks.Add(1)
+							switch mode {
+							case "error":
+								return errors.New("transport")
+							case "panic":
+								panic("lost response")
+							}
+							return nil
+						})
+					})
+				}
+				group.Wait()
+				return Verified("owner", "id")
+			}}
+			r := s.executeIntent(t.Context(), "test", Scope{Platform: "demo", Account: "owner", Action: "item.create"}, plan, func(bool) bool { return true })
+			if clicks.Load() != 1 || (r.Submission == "verified") != (mode == "success") || mode != "success" && r.Submission != "unknown" {
+				t.Fatalf("clicks %d, result %v", clicks.Load(), r.Submission)
+			}
+		})
 	}
 }

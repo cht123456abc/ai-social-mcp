@@ -2,18 +2,65 @@ package xiaohongshu
 
 import (
 	"context"
-	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"strings"
 	"time"
 
+	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/media"
 	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 )
 
-func prepare(ctx context.Context, v social.View, in publication.Post) (social.Intent, social.Result) {
-	return publication.Prepare(ctx, v, in, execute)
+type Post struct {
+	Account    string   `json:"-"`
+	Title      string   `json:"title"`
+	Content    string   `json:"content,omitempty"`
+	Video      string   `json:"video,omitempty" jsonschema:"视频绝对路径，与 images 二选一"`
+	Images     []string `json:"images,omitempty" jsonschema:"图片绝对路径，1–18 张，与 video 二选一"`
+	Tags       []string `json:"tags,omitempty"`
+	Visibility string   `json:"visibility,omitempty" jsonschema:"公开可见、仅自己可见或仅互关好友可见"`
+	Original   bool     `json:"is_original,omitempty"`
+	AI         bool     `json:"is_ai_generated,omitempty"`
 }
 
-func execute(ctx context.Context, v social.View, in publication.Post, submit social.Submit) (result social.Result) {
+func topic(raw string) string {
+	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(raw), "#"))
+}
+
+func (p Post) normalized() Post {
+	p.Content = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(p.Content)
+	if p.Visibility == "" {
+		p.Visibility = "公开可见"
+	}
+	if len(p.Tags) > 0 {
+		tags := make([]string, len(p.Tags))
+		for i, tag := range p.Tags {
+			tags[i] = topic(tag)
+		}
+		p.Tags = tags
+	}
+	return p
+}
+
+func prepare(ctx context.Context, v social.View, in Post) (social.Intent, social.Result) {
+	in = in.normalized()
+	in.Account = v.Account
+	paths := in.Images
+	if in.Video != "" {
+		paths = []string{in.Video}
+	}
+	values := append([]string{in.Title, in.Content, in.Visibility}, in.Tags...)
+	return publication.Prepare(ctx, v, paths, values, false, func(ctx context.Context, snap media.Snapshot, submit social.Submit) social.Result {
+		if in.Video != "" {
+			in.Video = snap.Files[0]
+		} else {
+			in.Images = snap.Files
+		}
+		return execute(ctx, v, in, submit)
+	})
+}
+
+func execute(ctx context.Context, v social.View, in Post, submit social.Submit) (result social.Result) {
 	page := v.Page.Context(ctx)
 	public := in.Visibility == "公开可见"
 	red, _ := v.Identity.Data["red_id"].(string)
@@ -121,7 +168,7 @@ func execute(ctx context.Context, v social.View, in publication.Post, submit soc
 	return social.Verified(v.Account, id)
 }
 
-func newPostID(before, after []feed, in publication.Post) string {
+func newPostID(before, after []feed, in Post) string {
 	old := map[string]bool{}
 	for _, f := range before {
 		old[f.ID] = true

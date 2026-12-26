@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
-	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
@@ -343,7 +342,7 @@ func (d Site) waitFormStage(ctx context.Context, p *rod.Page, run func(string) (
 	return publishFail("timeout", stage, lastReason, "")
 }
 
-func (d Site) publish(ctx context.Context, v social.View, in publication.Post, submit social.Submit) (result social.Result) {
+func (d Site) publish(ctx context.Context, v social.View, in VideoPost, submit social.Submit) (result social.Result) {
 	before, r := d.list(ctx, v)
 	if r.Code != "" {
 		if r.Submission == "not_sent" {
@@ -425,7 +424,7 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	}
 	// Read only the selected snapshot's metadata. Without it, require a platform ID.
 	seconds := 0
-	if d.PrivateCardReceipt && in.Visibility == "仅自己可见" {
+	if d.PrivateCardReceipt && d.PrivateVisibility != "" && in.Visibility == d.PrivateVisibility {
 		if duration, err := p.Eval(`()=>window.__creatorPublish.duration()`); err == nil {
 			seconds = duration.Value.Int()
 		}
@@ -556,7 +555,7 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 				if ref := match(in, before, after, started, time.Now()); ref == expected {
 					return social.Verified(v.Account, ref)
 				}
-			} else if ref := matchPrivateCard(in, before, after, seconds, started, time.Now()); ref != "" {
+			} else if ref := d.matchPrivateCard(in, before, after, seconds, started, time.Now()); ref != "" {
 				return social.Verified(v.Account, ref)
 			}
 			state := receiptState(in, before, after)
@@ -586,7 +585,7 @@ func (d Site) publish(ctx context.Context, v social.View, in publication.Post, s
 	return pending
 }
 
-func (d Site) confirmManaged(ctx context.Context, v social.View, in publication.Post, started time.Time, before []post) social.Result {
+func (d Site) confirmManaged(ctx context.Context, v social.View, in VideoPost, started time.Time, before []post) social.Result {
 	// This checkpoint binds the delivered click and exact local file. A
 	// verified receipt still requires independent evidence from the list.
 	social.Observe(ctx, managedEvidence(in))
@@ -622,7 +621,7 @@ func normalizeSpace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func receiptState(in publication.Post, before, after []post) string {
+func receiptState(in VideoPost, before, after []post) string {
 	seen := map[string]bool{}
 	for _, row := range before {
 		seen[row.ID] = true
@@ -666,8 +665,8 @@ func titleMatches(actual, title, content string) bool {
 
 // Only after a confirmed click and editor success or redirect. The card reference
 // is local evidence, never a platform ID and never usable for historical lookup.
-func matchPrivateCard(in publication.Post, before, after []post, seconds int, start, end time.Time) string {
-	if seconds <= 0 || in.Visibility != "仅自己可见" || in.VideoDigest == "" {
+func (d Site) matchPrivateCard(in VideoPost, before, after []post, seconds int, start, end time.Time) string {
+	if seconds <= 0 || !d.PrivateCardReceipt || d.PrivateVisibility == "" || in.Visibility != d.PrivateVisibility || in.VideoDigest == "" {
 		return ""
 	}
 	ref := newMatch(in, before, after, start, end, seconds)
@@ -677,11 +676,11 @@ func matchPrivateCard(in publication.Post, before, after []post, seconds int, st
 	return "card_" + social.Digest(videoReceipt(ref, in))[:24]
 }
 
-func match(in publication.Post, before, after []post, start, end time.Time) string {
+func match(in VideoPost, before, after []post, start, end time.Time) string {
 	return newMatch(in, before, after, start, end, 0)
 }
 
-func newMatch(in publication.Post, before, after []post, start, end time.Time, privateSeconds int) string {
+func newMatch(in VideoPost, before, after []post, start, end time.Time, privateSeconds int) string {
 	seen := map[string]bool{}
 	for _, row := range before {
 		// A prior processing row with no platform ID may gain one on completion.

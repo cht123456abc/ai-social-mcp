@@ -5,9 +5,8 @@ import (
 	"crypto/rand"
 	"net/url"
 	"os"
-	"path/filepath"
+	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,30 +17,75 @@ import (
 	"github.com/go-rod/rod/lib/proto"
 )
 
+// PageScope is fixed before opening the first authorized document.
+// Flags describe permissions explicitly, independently of page count.
+type PageScope struct {
+	Document, CheckURL, Record                           string
+	Pages                                                []string
+	PageRequest                                          PageRequest
+	CheckPage                                            PageCheck
+	AllowForm, AllowPrepare, RequireRequest, AllowResume bool
+	IndependentWitness                                   bool
+}
+
+func (p Platform) pageScope(in BrowserArgs) (PageScope, Result) {
+	var scope PageScope
+	for _, a := range p.BrowserActions {
+		if a.Business == in.Business {
+			if in.Backend != nil || in.URL != a.URL || len(in.Authorize.Values) != len(a.Values) || a.AllowResume && len(in.Authorize.Files) > 0 {
+				return scope, Fail("permission", "grant", "核对受保护业务、入口和授权参数。")
+			}
+			check := a.PagePolicy(in.Business, *in.Authorize)
+			if check == nil {
+				return scope, Fail("invalid_input", "grant", "核对账号与目标标识。")
+			}
+			return PageScope{Document: a.URL, CheckPage: check, PageRequest: a.PageRequest, AllowResume: a.AllowResume, RequireRequest: true}, Success()
+		}
+	}
+	var extra []string
+	if in.Backend != nil {
+		extra = slices.Concat(in.Backend.Pages, in.Backend.Prepare)
+	}
+	for _, a := range p.BrowserActions {
+		if overlapsWritePage(a.URL, in.URL, extra) {
+			return scope, Fail("permission", "grant", "通用授权不能替代受保护页面校验。")
+		}
+	}
+	return scope, Success()
+}
+
+// ProtectedPage also covers later navigation under a generic origin grant.
+func (w *BrowserWork) ProtectedPage(raw string) bool {
+	for _, page := range w.protected {
+		if overlapsWritePage(page, raw, nil) {
+			return true
+		}
+	}
+	return false
+}
+func (w *BrowserWork) protect(p Platform) {
+	for _, a := range p.BrowserActions {
+		w.protected = append(w.protected, a.URL)
+	}
+}
+
 // BrowserWork is a permission boundary. It contains no step list, editor
 // selector, callback into a business driver, or caller-supplied executable code.
 type BrowserWork struct {
 	Blocked chan string
-	// Pages are exact, grant-local document URLs, including the entry page.
-	Pages                       []string
-	CheckURL                    string
-	Record                      string
-	PrepareActive               atomic.Bool
-	FinalSent                   atomic.Bool
-	PageRequest                 PageRequest
-	FinalActive                 atomic.Bool
-	Document                    string
-	CheckPage                   PageCheck
-	UploadOrigins               []string
-	UploadActive                atomic.Bool
-	Home, SubmitOrigin, Account string
-	Files, Values               []string
-	Page                        *rod.Page
-	Close                       func()
-	Controls                    *proto.RuntimeRemoteObject
-	Before                      map[string]bool
-	Submitted                   bool
-	CheckAccount                func(context.Context, *rod.Page) Result
+	PageScope
+	protected                             []string
+	PrepareActive, FinalSent, FinalActive atomic.Bool
+	UploadOrigins                         []string
+	UploadActive                          atomic.Bool
+	Home, SubmitOrigin, Account           string
+	Files, Values                         []string
+	Page                                  *rod.Page
+	Close                                 func()
+	Controls                              *proto.RuntimeRemoteObject
+	Before                                map[string]bool
+	Submitted                             bool
+	CheckAccount                          func(context.Context, *rod.Page) Result
 }
 
 type controller interface {
@@ -107,6 +151,7 @@ func (s *Service) handoff(session Session, scope Scope, c Capability, plan *Inte
 	p := s.platform(scope.Platform)
 	g := &grant{scope: scope, id: rand.Text(), repair: true, cleanup: plan.Cleanup}
 	g.work = BrowserWork{Home: p.Home, SubmitOrigin: c.submitOrigin, UploadOrigins: c.uploadOrigins, Account: scope.Account, Files: plan.Files, Values: plan.Values, CheckAccount: p.Identify}
+	g.work.protect(p)
 	s.installGrant(d, g)
 	plan.Cleanup = nil
 	if r.Data == nil {
@@ -126,33 +171,12 @@ func freeze(ctx context.Context, root string, files []string) ([]string, func(),
 	if len(files) == 0 {
 		return nil, nil, nil
 	}
-	if root == "" || len(files) > 18 {
+	// Keep the existing browser grant budget independent of native editors.
+	if len(files) > 18 {
 		return nil, nil, os.ErrInvalid
 	}
-	dir, err := os.MkdirTemp(root, "upload-*")
-	if err != nil {
-		return nil, nil, err
-	}
-	clean := func() { _ = os.RemoveAll(dir) }
-	var paths []string
-	for i, path := range files {
-		dest := filepath.Join(dir, strconv.Itoa(i), filepath.Base(path))
-		if err = os.Mkdir(filepath.Dir(dest), 0700); err == nil {
-			var f *os.File
-			if f, err = os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400); err == nil {
-				err = media.Copy(ctx, path, f)
-				if e := f.Close(); err == nil {
-					err = e
-				}
-			}
-		}
-		if err != nil {
-			clean()
-			return nil, nil, err
-		}
-		paths = append(paths, dest)
-	}
-	return paths, clean, nil
+	snap, cleanup, err := media.Freeze(ctx, root, files, false)
+	return snap.Files, cleanup, err
 }
 
 func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*grant, Result) {
@@ -170,22 +194,19 @@ func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*gra
 		return nil, Fail("invalid_input", "grant", "已注册能力先调 social_run，仅用原授权接管。")
 	}
 	id := Digest([]string{"browser", in.Platform, in.Business, in.Key})
-	var check PageCheck
-	if in.Backend != nil && (a.ResumeTask != "" || overlapsWritePage(p.WritePage, in.URL, in.Backend.Pages)) {
-		return nil, Fail("permission", "grant", "通用后台授权不能替代已有专用校验或恢复未决任务。")
+	scope, status := p.pageScope(in)
+	if status.Code != "" {
+		return nil, status
 	}
-	if p.WritePage != "" && in.URL == p.WritePage {
-		check = p.PagePolicy(in.Business, *a)
-		if check == nil {
-			return nil, Fail("invalid_input", "grant", "核对管理页允许的业务、账号与目标标识。")
-		}
+	if a.ResumeTask != "" && !scope.AllowResume {
+		return nil, Fail("permission", "grant", "未授权恢复此业务的准备阶段。")
 	}
 	var prior *Result
 	old := s.TaskStatus(id)
 	if a.ResumeTask != "" {
 		// Only a platform proof of the unchanged target can resolve interrupted
 		// preparation. Never reopen a submit attempt, even with fresh consent.
-		if check == nil || a.ResumeTask != id || old.ID != id || old.Source != "smart-browser" ||
+		if a.ResumeTask != id || old.ID != id || old.Source != "smart-browser" ||
 			old.Submission != "unknown" || (old.Stage != "interacting" && old.Stage != "resumed") ||
 			old.Data["target_digest"] != Digest(a.Values) ||
 			old.Platform != in.Platform || old.Action != in.Business || old.Account != a.Account {
@@ -204,17 +225,18 @@ func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*gra
 	}
 	g := &grant{scope: Scope{Platform: in.Platform, Account: a.Account, Action: in.Business, Confirm: true}, key: in.Key, id: id, cleanup: clean}
 	g.work = BrowserWork{Home: p.Home, Account: a.Account, Values: slices.Clone(a.Values), Files: files}
-	if check != nil {
-		u, _ := url.Parse(p.WritePage)
-		g.work.Document = p.WritePage
+	g.work.PageScope = scope
+	if scope.Document != "" {
+		u, _ := url.Parse(scope.Document)
 		g.work.SubmitOrigin = "https://" + u.Host + "/"
-		g.work.CheckPage = check
-		g.work.PageRequest = p.PageRequest
 		g.prior = prior
-	} else if in.Backend == nil {
-		// A registered home can verify its own account even on pages without
-		// a visible ID. Never transfer that proof to a sibling console.
-		g.work.CheckAccount = p.Identify
+	} else {
+		g.work.protect(p)
+		if in.Backend == nil {
+			// A registered home can verify its own account even on pages without
+			// a visible ID. Never transfer that proof to a sibling console.
+			g.work.CheckAccount = p.Identify
+		}
 	}
 	s.installGrant(d, g)
 	return g, Success()
@@ -223,7 +245,7 @@ func (s *Service) begin(ctx context.Context, d controller, in BrowserArgs) (*gra
 func (g *grant) pending() Result {
 	r := guidance(Uncertain(g.id))
 	r.Platform, r.Action, r.Account, r.Source, r.AdapterVersion = g.scope.Platform, g.scope.Action, g.scope.Account, "smart-browser", Version
-	if g.work.CheckPage != nil && len(g.work.Pages) == 0 {
+	if g.work.AllowResume {
 		r.Data = map[string]any{"target_digest": Digest(g.work.Values), "lease_digest": Digest(g.token)}
 	}
 	r.Stage = "interacting"
@@ -344,9 +366,9 @@ func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
 		return r
 	}
 	defer func() { s.guard.After(in.Platform, pace, out) }()
-	acted := false
+	acted, lost := false, false
 	before := func(step string) bool {
-		if acted || !event || ctx.Err() != nil || !writesEnabled(d) || time.Now().After(g.until) {
+		if lost || acted || !event || ctx.Err() != nil || !writesEnabled(d) || time.Now().After(g.until) {
 			return false
 		}
 		if in.Action == "submit" {
@@ -356,20 +378,36 @@ func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
 		if !g.started {
 			if g.prior != nil {
 				if !s.store.advanceReview(*g.prior, g.pending(), g.prior.Stage == "interacting") {
+					lost = true
 					return false
 				}
 			} else if !s.store.createTask(g.pending()) {
+				lost = true
 				return false
 			}
 			g.started = true
-		} else if g.work.Submitted && !s.saveBrowser(g, g.pending()) {
-			return false
+		} else if g.work.Submitted {
+			if !s.saveBrowser(g, g.pending()) {
+				lost = true
+				return false
+			}
+		} else if g.work.AllowResume {
+			// A different process may have resumed preparation since the last input.
+			current := s.store.status(g.id)
+			if current.Submission != "unknown" || current.Stage != g.pending().Stage || current.Data["lease_digest"] != Digest(g.token) {
+				lost = true
+				return false
+			}
 		}
 		acted = true
 		g.steps = append(g.steps, step)
 		return true
 	}
 	r := d.Control(ctx, &g.work, in, before)
+	if lost {
+		s.revoke(g)
+		return g.pending()
+	}
 	if r.Code != "" {
 		if in.Authorize != nil {
 			s.revoke(g)
@@ -383,7 +421,7 @@ func (s *Service) interact(ctx context.Context, in BrowserArgs) (out Result) {
 		return guidance(r)
 	}
 	if in.Action == "verify" {
-		if !Valid(r.Receipt, 128) || !g.started {
+		if !g.started || r.State != "verified" || r.Submission != "verified" || r.Account != g.scope.Account || !Valid(r.Receipt, 128) {
 			return g.pending()
 		}
 		done := Verified(g.scope.Account, r.Receipt)
@@ -448,7 +486,7 @@ func overlapsWritePage(protected, entry string, pages []string) bool {
 	}
 	target, _ := url.Parse(protected)
 	for _, raw := range append([]string{entry}, pages...) {
-		if u, err := url.Parse(raw); err == nil && strings.EqualFold(u.Host, target.Host) && strings.TrimRight(u.Path, "/") == strings.TrimRight(target.Path, "/") {
+		if u, err := url.Parse(raw); err == nil && strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), strings.TrimSuffix(target.Hostname(), ".")) && path.Clean(strings.ReplaceAll(u.Path, "\\", "/")) == path.Clean(target.Path) {
 			return true
 		}
 	}

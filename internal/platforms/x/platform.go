@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -20,18 +21,27 @@ const home = "https://x.com/"
 //go:embed page.js
 var pageJS string
 
+const maxCharacters = 280
+
 type post struct {
 	Content string `json:"content" jsonschema:"单条纯文字，按账号默认受众立即发帖。"`
 }
 
+type reviewInput struct {
+	Content string `json:"content"`
+	ID      string `json:"id" jsonschema:"详情链接中的 16–20 位数字字符串，首位非零"`
+}
+
 func Platform() social.Platform {
-	return social.Platform{Name: "x", Home: home, Identify: identify, Review: review, Capabilities: []social.Capability{
-		social.Write("post.publish", "X 首页立即发布一条纯文字帖，沿用账号受众。", validate, prepare),
+	return social.Platform{Name: "x", DisplayName: "X", Home: home, Identify: identify, Review: review, Capabilities: []social.Capability{
+		social.WithReview[reviewInput](
+			social.Write("post.publish", fmt.Sprintf("account 含 @。仅首页立即发单条纯文字，沿用账号受众，正文非空，禁止首尾空白、NUL、CR、Tab，最多 %d 字符且须通过页面限制。不支持附件、回复、串帖、定时或指定受众。", maxCharacters), validate, prepare),
+			"原内容和作品 ID 须与提交证据一致。"),
 	}}
 }
 
 func validate(in post) error {
-	if !social.Valid(in.Content, 4096) || !utf8.ValidString(in.Content) || strings.TrimSpace(in.Content) != in.Content || strings.ContainsAny(in.Content, "\x00\r\t") || utf8.RuneCountInString(in.Content) > 280 {
+	if !social.Valid(in.Content, 4096) || !utf8.ValidString(in.Content) || strings.TrimSpace(in.Content) != in.Content || strings.ContainsAny(in.Content, "\x00\r\t") || utf8.RuneCountInString(in.Content) > maxCharacters {
 		return errors.New("invalid text")
 	}
 	return nil

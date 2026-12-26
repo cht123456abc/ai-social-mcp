@@ -61,10 +61,51 @@ func TestStdio(t *testing.T) {
 	}
 	defer client.Close()
 	ls, err := client.ListTools(ctx, nil)
-	if err != nil || len(ls.Tools) != 5 || client.InitializeResult().ServerInfo.Version != social.Version || social.Version != "3.12.0" {
+	if err != nil || len(ls.Tools) != 5 || client.InitializeResult().ServerInfo.Version != social.Version || social.Version != "3.13.0" {
 		t.Fatal("v3 five-tool surface", client.InitializeResult().ServerInfo.Version, err)
 	}
-	if _, err = os.Stat(filepath.Join(dataDir, "v3", "tasks.sqlite")); err != nil {
+	ledger := filepath.Join(dataDir, "v3", "tasks.sqlite")
+	if _, err = os.Stat(ledger); !os.IsNotExist(err) {
+		t.Fatal("discovery opened the ledger", err)
+	}
+	if r := callLegacy(t, client, "social_inspect", map[string]any{}); r.Code != "" || r.Data["version"] != social.Version {
+		t.Fatal(r)
+	}
+	if _, err = os.Stat(ledger); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLazyServiceLifecycle(t *testing.T) {
+	calls := 0
+	l := &lazyService{open: func() (*social.Service, error) {
+		calls++
+		if calls == 1 {
+			return nil, os.ErrPermission
+		}
+		return social.New(":memory:", nil)
+	}}
+	if _, err := l.get(); err != os.ErrPermission {
+		t.Fatal(err)
+	}
+	results := make(chan *social.Service, 12)
+	for range cap(results) {
+		go func() {
+			s, err := l.get()
+			if err != nil {
+				t.Error(err)
+			}
+			results <- s
+		}()
+	}
+	first := <-results
+	for i := 1; i < cap(results); i++ {
+		if <-results != first {
+			t.Fatal("multiple services")
+		}
+	}
+	l.close()
+	if s, err := l.get(); err == nil || s != nil || calls != 2 {
+		t.Fatal("reopened after shutdown", calls)
 	}
 }

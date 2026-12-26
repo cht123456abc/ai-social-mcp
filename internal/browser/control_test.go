@@ -416,7 +416,7 @@ func TestSmartDocumentHover(t *testing.T) {
 	defer srv.Close()
 	d := NewProfile("test", t.TempDir(), os.Getenv("AI_SOCIAL_CHROME"))
 	defer d.Close()
-	work := &social.BrowserWork{Home: "https://example.org/", Document: srv.URL + "/manager", SubmitOrigin: srv.URL + "/", Account: "owner"}
+	work := &social.BrowserWork{Home: "https://example.org/", PageScope: social.PageScope{Document: srv.URL + "/manager"}, SubmitOrigin: srv.URL + "/", Account: "owner"}
 	for _, other := range []string{work.Home, work.SubmitOrigin, work.Document + "?draft", work.Document + "/other"} {
 		if allowed(work, other) {
 			t.Fatal("grant expanded", other)
@@ -445,9 +445,9 @@ func TestSmartDocumentHover(t *testing.T) {
 }
 
 func TestDocumentMutationScope(t *testing.T) {
-	w := &social.BrowserWork{Document: "https://app.example/manage", SubmitOrigin: "https://app.example/", PageRequest: func(u *url.URL, method string, final bool) bool {
+	w := &social.BrowserWork{SubmitOrigin: "https://app.example/", PageScope: social.PageScope{Document: "https://app.example/manage", PageRequest: func(u *url.URL, method string, final bool) bool {
 		return final && u.Host == "api.example" && u.Path == "/remove" && method == "POST"
-	}}
+	}}}
 	r := &proto.NetworkRequest{URL: "https://api.example/remove", Method: "OPTIONS", Headers: proto.NetworkHeaders{"Origin": gson.New("https://app.example"), "Access-Control-Request-Method": gson.New("POST")}}
 	e := &proto.FetchRequestPaused{Request: r}
 	if pageMutation(w, e) {

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
+	"github.com/cht123456abc/ai-social-mcp/internal/media"
 	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 	"github.com/cht123456abc/ai-social-mcp/internal/testutil"
@@ -22,6 +23,17 @@ import (
 // All uploads and clicks are simulated. The service, registry, MCP, SQLite transactions and submit grants are real.
 const fixtureAccount = "fixture"
 
+type fixturePost struct {
+	Account    string   `json:"-"`
+	Title      string   `json:"title"`
+	Content    string   `json:"content,omitempty"`
+	Visibility string   `json:"visibility,omitempty"`
+	Video      string   `json:"video,omitempty"`
+	Images     []string `json:"images,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
+	AI         bool     `json:"is_ai_generated,omitempty"`
+}
+
 type publicationFixture struct {
 	clicks             atomic.Int32
 	mode, video, image string
@@ -30,7 +42,7 @@ type publicationFixture struct {
 	cancel             context.CancelFunc
 }
 
-func (f *publicationFixture) execute(ctx context.Context, v social.View, c publication.Post, submit social.Submit) social.Result {
+func (f *publicationFixture) execute(ctx context.Context, v social.View, c fixturePost, submit social.Submit) social.Result {
 	f.saved = submit
 	if f.entered != nil && c.Title == "first" {
 		close(f.entered)
@@ -83,11 +95,11 @@ func publicationService(t *testing.T, path, slot string, f *publicationFixture) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	media := filepath.Join(root, "media")
-	if err = os.MkdirAll(media, 0700); err != nil {
+	mediaDir := filepath.Join(root, "media")
+	if err = os.MkdirAll(mediaDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	f.video, f.image = filepath.Join(media, "demo.mp4"), filepath.Join(media, "cover.png")
+	f.video, f.image = filepath.Join(mediaDir, "demo.mp4"), filepath.Join(mediaDir, "cover.png")
 	for _, file := range []string{f.video, f.image} {
 		if err = os.WriteFile(file, []byte("sample"), 0600); err != nil {
 			t.Fatal(err)
@@ -107,8 +119,20 @@ func publicationService(t *testing.T, path, slot string, f *publicationFixture) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	cap := social.Write("post.publish", "fixture", func(publication.Post) error { return nil }, func(ctx context.Context, v social.View, in publication.Post) (social.Intent, social.Result) {
-		return publication.Prepare(ctx, v, in, f.execute)
+	cap := social.Write("post.publish", "fixture", func(fixturePost) error { return nil }, func(ctx context.Context, v social.View, in fixturePost) (social.Intent, social.Result) {
+		in.Account = v.Account
+		paths := in.Images
+		if in.Video != "" {
+			paths = []string{in.Video}
+		}
+		return publication.Prepare(ctx, v, paths, append([]string{in.Title, in.Content, in.Visibility}, in.Tags...), in.Video != "", func(ctx context.Context, snap media.Snapshot, submit social.Submit) social.Result {
+			if in.Video != "" {
+				in.Video = snap.Files[0]
+			} else {
+				in.Images = snap.Files
+			}
+			return f.execute(ctx, v, in, submit)
+		})
 	})
 	if err = s.Install([]social.Platform{{Name: name, Home: home, Identify: func(context.Context, *rod.Page) social.Result { return social.DataResult(fixtureAccount, nil) }, Capabilities: []social.Capability{cap}}}); err != nil {
 		t.Fatal(err)
@@ -152,7 +176,7 @@ func TestInspectLiveContract(t *testing.T) {
 		raw, _ := json.Marshal(res.StructuredContent)
 		var r social.Result
 		if json.Unmarshal(raw, &r) != nil || r.Data["version"] != client.InitializeResult().ServerInfo.Version ||
-			live && (r.Account != fixtureAccount || r.Data["writes_enabled"] != true || r.Data["args"] == nil) || f.clicks.Load() != 0 {
+			live && (r.Account != fixtureAccount || r.Data["writes_enabled"] != true || r.Data["args"] == nil || r.Data["tool"] != "social_run") || f.clicks.Load() != 0 {
 			t.Errorf("inspect live=%v: %s", live, raw)
 		}
 	}
@@ -293,5 +317,35 @@ func TestRepairGuidance(t *testing.T) {
 		if tc.mode == "changed" && (!strings.Contains(r.Advice, "missing button") || r.Data["grant"] == nil || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "grant=")) {
 			t.Fatal(r)
 		}
+	}
+}
+
+func TestHandoffKeepsFrozenAssetUntilClose(t *testing.T) {
+	f := &publicationFixture{mode: "changed"}
+	root := t.TempDir()
+	s := publicationService(t, filepath.Join(root, "tasks.sqlite"), "demo", f)
+	defer s.Close()
+	r := s.Run(t.Context(), social.RunArgs{Scope: social.Scope{Platform: "demo", Action: "post.publish", Account: fixtureAccount, Confirm: true}, Args: map[string]any{"title": "note", "video": f.video}})
+	grant, _ := r.Data["grant"].(string)
+	if r.Next != "act" || r.Submission != "not_sent" || grant == "" {
+		t.Fatal("no handoff", r.Code)
+	}
+	if err := os.WriteFile(f.video, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	copies, err := filepath.Glob(filepath.Join(root, "upload-*", "*", "demo.mp4"))
+	if err != nil || len(copies) != 1 {
+		t.Fatal("snapshot not retained", err)
+	}
+	data, err := os.ReadFile(copies[0])
+	if err != nil || string(data) != "sample" {
+		t.Fatal("wrong frozen bytes", err)
+	}
+	closed := s.RunBrowser(t.Context(), social.BrowserArgs{Platform: "demo", Action: "close", Grant: grant})
+	if closed.Data["closed"] != true || f.clicks.Load() != 0 {
+		t.Fatal("close changed submission", closed.Code)
+	}
+	if _, err = os.Stat(copies[0]); !os.IsNotExist(err) {
+		t.Fatal("snapshot outlived grant", err)
 	}
 }

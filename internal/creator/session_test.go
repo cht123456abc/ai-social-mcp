@@ -134,7 +134,7 @@ func TestLocalWorkflow(t *testing.T) {
 				t.Fatal(r)
 			}
 			visibility := "公开可见"
-			if site.Private {
+			if site.PrivateVisibility != "" {
 				visibility = "仅自己可见"
 			}
 			req := social.RunArgs{
@@ -163,7 +163,7 @@ func TestLocalWorkflow(t *testing.T) {
 			if ref != "123" {
 				t.Fatal(pub)
 			}
-			if !site.Private {
+			if site.PrivateVisibility == "" {
 				req.Args["visibility"] = "仅自己可见"
 				if got := s.Run(ctx, req); got.Code != "invalid_input" || got.Submission != "not_sent" {
 					t.Fatal(got)

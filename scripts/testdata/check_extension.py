@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
@@ -16,6 +17,7 @@ slot = "community"
 rules = "community.rules"
 origin = "community.origin"
 measurements = {}
+surface = None
 encoding = None
 if os.getenv("AI_SOCIAL_COST_TOKENIZER") == "o200k_base":
     import tiktoken
@@ -24,8 +26,9 @@ if os.getenv("AI_SOCIAL_COST_TOKENIZER") == "o200k_base":
 
 @contextmanager
 def launch(binary, phase):
+    global surface
     env = {"AI_SOCIAL_DATA_DIR": str(root / "data"), "EXTENSION_PHASE": phase}
-    with subprocess.Popen([str(root / binary)], env=env, stdin=subprocess.PIPE,
+    with subprocess.Popen([str(root / binary)], env=env, cwd=(root / binary).parent, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE) as server:
         request_id = 0
 
@@ -72,6 +75,9 @@ def launch(binary, phase):
             assert sorted(t["name"] for t in listing["tools"]) == [
                 "social_browser", "social_connect", "social_inspect", "social_run", "social_task"
             ], listing
+            if surface is None:
+                surface = listing
+            assert surface == listing, phase
             yield call
         finally:
             server.stdin.close()
@@ -146,6 +152,15 @@ with launch("second", "second") as call:
     result = call("run", platform=slot, action=origin)
     assert result["data"]["same_origin"], result
 
+with launch("managed", "managed") as call:
+    expect_capabilities(call, [rules, origin])
+    action = "item.archive"
+    assert call("inspect", platform=slot)["data"]["browser_actions"] == [action]
+    managed = call("inspect", platform=slot, action=action)["data"]
+    assert managed["tool"] == "social_browser" and managed["url"] == home + "items"
+    assert managed["authorize"]["values"] == ["id"] and managed["verify"]["action"] == "verify"
+    call("run", platform=slot, action=action, code="unsupported")
+
 with launch("stale", "stale") as call:
     failure = call("run", platform=slot, action=rules, code="page_changed")
     assert failure["next"] == "explore" and failure["submission"] == "not_sent", failure
@@ -196,6 +211,72 @@ with launch("removed-all", "after_silence") as call:
     explore(call, "two")
     explore(call, "three", expected=True)
 
+# The normal entry uses the v3 directory. Seed only disposable accounts and
+# receipts so each removed site can still be looked up as a connected home.
+def discover(call, name):
+    info = call("inspect", platform=name)
+    details = {}
+    for action in info.get("capabilities", []) + info["data"].get("browser_actions", []):
+        details[action] = call("inspect", platform=name, action=action)["data"]
+    return info, details
+
+
+with launch(Path("release/ai-social-mcp"), "standalone") as call:
+    sites = {name: discover(call, name) for name in call("inspect")["data"]["platforms"]}
+
+# Product contracts are independent of the withdrawal comparison below.
+for name, terms in {
+    "x": ["首页", "280", "受众", "id", "提交证据"],
+    "douyin": ["MP4", "仅自己可见", "preflight_only", "published", "card_"],
+    "wechat_channels": ["公开", "位置", "preflight_only", "published", "matched_receipt"],
+    "xiaohongshu": ["1–18", "仅互关好友可见", "is_ai_generated", "关联作品证据"],
+}.items():
+    detail = sites[name][1]["post.publish"]
+    assert detail["tool"] == "social_run" and detail["verify"]["tool"] == "social_task"
+    assert all(term in json.dumps(detail, ensure_ascii=False) for term in terms), name
+managed = sites["xiaohongshu"][1]["video.delete"]
+assert managed["tool"] == "social_browser" and "resume_task" in managed["resume"]
+assert managed["authorize"]["values"] == ["video_id", "title", "published", "owner_id"]
+assert managed["verify"]["action"] == "verify" and "本人主页" in managed["verify"]["note"]
+
+source = root / "production"
+registry = source / "internal/platforms/registry.go"
+original = registry.read_text()
+packages = re.findall(r'^\s*(\w+)\.Platform\(\),', original, re.M)
+assert len(packages) == len(sites)
+with closing(sqlite3.connect(root / "data/v3/tasks.sqlite")) as ledger, ledger:
+    for name, (info, _) in sites.items():
+        ledger.execute("INSERT INTO connected_platforms VALUES(?,?,1,0)", (name, info["data"]["home"]))
+        receipt = dict(task_id=name, platform=name, state="verified", submission="verified", receipt="demo")
+        ledger.execute("INSERT INTO tasks(id,result) VALUES(?,?)", (name, json.dumps(receipt).encode()))
+
+withdrawn = []
+for package in packages:
+    folder = registry.parent / package
+    folder.rename(root / "withdrawn")
+    try:
+        registry.write_text("".join(line for line in original.splitlines(True)
+                                    if f'/platforms/{package}"' not in line and
+                                    line.strip() != package + ".Platform(),"))
+        subprocess.run(["go", "build", "-o", root / "without", "."], cwd=source, check=True)
+        with launch("without", "without_" + package) as call:
+            assert set(call("inspect")["data"]["platforms"]) == set(sites)
+            removed = []
+            for name, baseline in sites.items():
+                current = discover(call, name)
+                if current == baseline:
+                    continue
+                assert current[0]["data"]["home"] == baseline[0]["data"]["home"]
+                assert not current[1] and not current[0]["data"].get("read_pages")
+                assert call("task", task_id=name)["receipt"] == "demo"
+                removed.append(name)
+            assert len(removed) == 1, removed
+            withdrawn.extend(removed)
+    finally:
+        (root / "withdrawn").rename(folder)
+        registry.write_text(original)
+assert sorted(withdrawn) == sorted(sites)
+
 first_lines = len((root / "first.go").read_text().splitlines())
 print(json.dumps({
     "first_extension": {"files": 2, "site_source_lines": first_lines,
@@ -204,6 +285,7 @@ print(json.dumps({
                         "core_files": 0, "edit_and_build_seconds": float(sys.argv[2])},
     "second_extension": {"files": 1, "site_source_delta": len((root / "second.go").read_text().splitlines())
                          - first_lines, "core_files": 0, "edit_and_build_seconds": float(sys.argv[3])},
+    "withdrawn": withdrawn,
     "wire_cost": measurements,
     "ledger": {"registrations": len(rows), "distinct_completed_reports": count, "declines": declines},
 }, ensure_ascii=False, indent=2))

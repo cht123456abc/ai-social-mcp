@@ -16,13 +16,13 @@ import (
 
 type toolServer struct {
 	*mcp.Server
-	service     *social.Service
+	load        func() (*social.Service, error)
 	autoConfirm bool
 }
 
 // Apply the local delegation only to omitted confirmations. Keep explicit
 // refusals and read-only calls intact. All session gates still run.
-func (s toolServer) defaults(input any, raw json.RawMessage) {
+func (s toolServer) defaults(service *social.Service, input any, raw json.RawMessage) {
 	if !s.autoConfirm {
 		return
 	}
@@ -37,7 +37,7 @@ func (s toolServer) defaults(input any, raw json.RawMessage) {
 	}
 	switch in := input.(type) {
 	case *social.RunArgs:
-		if fields.Confirm == nil && s.service.Discover(in.Platform, in.Action).Data["effect"] == "write" {
+		if fields.Confirm == nil && service.IsWriteCapability(in.Platform, in.Action) {
 			in.Confirm = true
 		}
 	case *social.BrowserArgs:
@@ -47,13 +47,19 @@ func (s toolServer) defaults(input any, raw json.RawMessage) {
 	}
 }
 
-func register[T any](s toolServer, name, desc string, run func(context.Context, T) social.Result) {
+func register[T any](s toolServer, name, desc string, run func(*social.Service, context.Context, T) social.Result) {
 	// Describe the shared result once, without enumerating optional fields.
 	tool := &mcp.Tool{Name: name, Description: desc}
 	tool.OutputSchema = map[string]any{"type": "object", "required": []string{"state"}}
 	mcp.AddTool(s.Server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in T) (*mcp.CallToolResult, social.Result, error) {
-		s.defaults(&in, req.Params.Arguments)
-		r := run(ctx, in)
+		service, err := s.load()
+		var r social.Result
+		if err != nil {
+			r = social.Fail("storage_failure", "ledger", "本地服务初始化失败，检查数据目录和账本，恢复后先查任务记录。")
+		} else {
+			s.defaults(service, &in, req.Params.Arguments)
+			r = run(service, ctx, in)
+		}
 		// Source and build metadata remain on the stored task.
 		if name != "social_task" {
 			r.Source, r.AdapterVersion = "", ""
@@ -123,6 +129,10 @@ func register[T any](s toolServer, name, desc string, run func(context.Context, 
 func server(s *social.Service) *mcp.Server { return configuredServer(s, false) }
 
 func configuredServer(s *social.Service, autoConfirm bool) *mcp.Server {
+	return buildServer(func() (*social.Service, error) { return s, nil }, autoConfirm)
+}
+
+func buildServer(load func() (*social.Service, error), autoConfirm bool) *mcp.Server {
 	writeHint := "明确要求发布即授权本次，核对账号、素材、文案、范围，按委托拟稿选材，confirm=true。"
 	runHint := "执行已注册能力。写入传准确 account。用户明确要求发布时直接传 confirm=true，无需再次确认。"
 	if autoConfirm {
@@ -130,9 +140,9 @@ func configuredServer(s *social.Service, autoConfirm bool) *mcp.Server {
 		runHint = "执行已注册能力。写入传准确 account。长期授权下可省略 confirm，false 禁止写入。"
 	}
 	instructions := "social_connect 一次，已知官网免搜索。登录后关本次全部窗口，成功即停不验登。参数齐 social_run。" + writeHint + "缺能力、explore 或 not_sent 且 next=act 用 social_browser 自主探索。未知只读核实，禁止重发。各平台独立交付，再按成功路径自主修复。无路径先只读诊断。"
-	srv := toolServer{mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions}), s, autoConfirm}
-	register(srv, "social_run", runHint, s.Run)
-	register(srv, "social_inspect", "查运行版本和平台。传 platform 列能力，加 action 查参数，可同时传 live=true 核验账号与写入开关。session 可选 release、qr 或 cdp。", func(ctx context.Context, v struct {
+	srv := toolServer{mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions}), load, autoConfirm}
+	register(srv, "social_run", runHint, (*social.Service).Run)
+	register(srv, "social_inspect", "查版本与平台。platform 列能力及 browser_actions，action 查工具、参数和复核。live=true 查本人和写开关。session 用 release/qr/cdp。", func(s *social.Service, ctx context.Context, v struct {
 		Platform string `json:"platform,omitempty"`
 		Action   string `json:"action,omitempty"`
 		Live     bool   `json:"live,omitempty"`
@@ -151,21 +161,15 @@ func configuredServer(s *social.Service, autoConfirm bool) *mcp.Server {
 		if v.Platform == "" && (v.Live || v.Action != "") {
 			return social.Fail("invalid_input", "validate", "请指定 platform。")
 		}
-		var r social.Result
-		if v.Live {
-			var contract social.Result
-			if v.Action != "" {
-				contract = s.Discover(v.Platform, v.Action)
-				if contract.Code != "" {
-					return contract
-				}
+		r := s.Discover(v.Platform, v.Action)
+		if v.Live && r.Code == "" {
+			live := s.InspectAccount(ctx, v.Platform)
+			if live.Code != "" {
+				return live
 			}
-			r = s.InspectAccount(ctx, v.Platform)
-			if r.Code == "" {
-				maps.Copy(r.Data, contract.Data)
-			}
-		} else {
-			r = s.Discover(v.Platform, v.Action)
+			maps.Copy(live.Data, r.Data)
+			live.Capabilities = r.Capabilities
+			r = live
 		}
 		if r.Code == "" {
 			if r.Data == nil {
@@ -175,14 +179,14 @@ func configuredServer(s *social.Service, autoConfirm bool) *mcp.Server {
 		}
 		return r
 	})
-	register(srv, "social_task", "按 task_id 查回执。可加 verify 只读复核。", s.CheckTask)
-	register(srv, "social_connect", "接入一次，如 wechat_channels。登录后关闭本次全部窗口。重登先 release 再传 relogin=true。", func(ctx context.Context, v social.ConnectArgs) social.Result {
+	register(srv, "social_task", "按 task_id 查回执。可加 verify 只读复核。", (*social.Service).CheckTask)
+	register(srv, "social_connect", "接入一次。登录后关闭本次全部窗口。重登先 release 再传 relogin=true。", func(s *social.Service, ctx context.Context, v social.ConnectArgs) social.Result {
 		home, ok := browser.ConnectHome(v.URL)
 		if !ok || !validSlot(v.Platform) {
 			return social.Fail("invalid_input", "validate", "请核对平台标识与官方 HTTPS 首页。")
 		}
 		return s.Connect(ctx, v.Platform, home, v.Relogin)
 	})
-	register(srv, "social_browser", "查询 open，完成 close 带 business、key。探索同站后台加 backend={}。新写入 begin 传 url、business、key、authorize，后台范围放 backend。接管用原 grant 取 snapshot。按 ref、op、text 操作，上传从 1 起。最终 submit 一次。verify 用新回执 text 和独立页 url，绑定 record 时仅传 grant。", s.RunBrowser)
+	register(srv, "social_browser", "查询 open，成功 close 带 business、key。同站后台加 backend={}。新写入 begin 传 url、business、key、authorize，后台范围放 backend。接管用原 grant 取 snapshot。按 ref、op、text 操作，上传从 1 起。submit 一次。verify 用新回执 text 和独立页 url，绑定 record 仅传 grant，受保护业务按 inspect。", (*social.Service).RunBrowser)
 	return srv.Server
 }

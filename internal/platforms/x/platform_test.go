@@ -114,7 +114,7 @@ func TestPublish(t *testing.T) {
 		t.Fatal("echo or missing toast", r)
 	}
 	const id = "2112345678901234567"
-	old := social.Result{Action: "post.publish", Data: map[string]any{"review_digest": social.Digest(proof(view.Account, "hello", id))}}
+	old := social.Result{Action: "post.publish", Data: map[string]any{"review_digest": "3b0ca90e277b9d073be29049604738eaaedf404cdd0db589045b25c975c7a891"}}
 	if review(ctx, view, old, map[string]any{"content": "hello", "id": id}) != id ||
 		review(ctx, view, old, map[string]any{"content": "other", "id": id}) != "" ||
 		review(ctx, view, old, map[string]any{"content": "hello", "id": "2112345678901234568"}) != "" {
@@ -150,7 +150,10 @@ func TestPublish(t *testing.T) {
 }
 
 func TestInput(t *testing.T) {
-	for _, s := range []string{"", " ", " test", "test\x00", strings.Repeat("a", 281)} {
+	if statusID.MatchString("0112345678901234567") || !statusID.MatchString("2112345678901234567") {
+		t.Fatal("invalid status ID boundary")
+	}
+	for _, s := range []string{"", " ", " test", "trailing ", "a\tb", "a\rb", "test\x00", strings.Repeat("a", 281)} {
 		if validate(post{s}) == nil {
 			t.Error("invalid content accepted")
 		}

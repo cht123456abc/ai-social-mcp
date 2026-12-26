@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
@@ -124,6 +125,40 @@ func resolveDataDir(exe string, getenv func(string) string, userHome func() (str
 	return filepath.Join(home, ".ai-social-mcp", "v3"), nil
 }
 
+// Tool listing is independent of profiles and SQLite. Serialize first use and
+// shutdown, and never initialize the service just to close an unused server.
+type lazyService struct {
+	mu     sync.Mutex
+	open   func() (*social.Service, error)
+	active *social.Service
+}
+
+func (l *lazyService) get() (*social.Service, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.open == nil {
+		return nil, context.Canceled
+	}
+	if l.active == nil {
+		s, err := l.open()
+		if err != nil {
+			return nil, err
+		}
+		l.active = s
+	}
+	return l.active, nil
+}
+
+func (l *lazyService) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.open = nil
+	if l.active != nil {
+		l.active.Close()
+		l.active = nil
+	}
+}
+
 func Run() error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -136,12 +171,11 @@ func Run() error {
 	if err = os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	s, err := newService(root, os.Getenv("AI_SOCIAL_CHROME"), platforms.Registry(), os.Getenv)
-	if err != nil {
-		return err
-	}
-	defer s.Close()
+	service := lazyService{open: func() (*social.Service, error) {
+		return newService(root, os.Getenv("AI_SOCIAL_CHROME"), platforms.Registry(), os.Getenv)
+	}}
+	defer service.close()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	return configuredServer(s, os.Getenv("AI_SOCIAL_AUTO_CONFIRM") == "1").Run(ctx, &mcp.StdioTransport{})
+	return buildServer(service.get, os.Getenv("AI_SOCIAL_AUTO_CONFIRM") == "1").Run(ctx, &mcp.StdioTransport{})
 }

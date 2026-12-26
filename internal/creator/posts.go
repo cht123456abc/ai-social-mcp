@@ -32,7 +32,7 @@ func (d Site) list(ctx context.Context, v social.View) ([]post, social.Result) {
 }
 
 type receiptCheck struct {
-	in        publication.Post
+	in        VideoPost
 	since     time.Time
 	ref       string
 	published time.Time
@@ -96,12 +96,6 @@ func (d Site) readList(ctx context.Context, v social.View, check *receiptCheck) 
 				return nil, social.PageError()
 			}
 			seen[r.ID] = true
-			if r.Visibility == "私密" {
-				r.Visibility = "仅自己可见"
-			}
-			if r.Visibility == "公开" {
-				r.Visibility = "公开可见"
-			}
 		}
 		if finish != nil {
 			collect := finish
@@ -120,7 +114,7 @@ func (d Site) readList(ctx context.Context, v social.View, check *receiptCheck) 
 
 // A platform match is usable only alongside one visible, non-conflicting
 // card at the same time and a fresh owner check after the list loaded.
-func (d Site) managedReceipt(ctx context.Context, v social.View, in publication.Post, since time.Time, before []post, published string) (string, social.Result) {
+func (d Site) managedReceipt(ctx context.Context, v social.View, in VideoPost, since time.Time, before []post, published string) (string, social.Result) {
 	check := receiptCheck{in: in, since: since}
 	rows, res := d.readList(ctx, v, &check)
 	if res.Code != "" || check.ref == "" {
@@ -194,7 +188,7 @@ func (d Site) review(ctx context.Context, v social.View, old social.Result, veri
 	if err != nil {
 		return ""
 	}
-	post := publication.Post{Title: in.Title, Content: in.Content, Video: in.Video, VideoDigest: hash, Visibility: in.Visibility, Account: v.Account}
+	post := VideoPost{Title: in.Title, Content: in.Content, Video: in.Video, VideoDigest: hash, Visibility: in.Visibility, Account: v.Account}
 	proof := old.Data["review_digest"]
 	if d.WatchReceipt != nil && (proof == nil || proof == social.Digest(managedEvidence(post))) {
 		stamp, _ := old.Data["sent_at"].(string)
@@ -226,12 +220,12 @@ func (d Site) review(ctx context.Context, v social.View, old social.Result, veri
 	return ref
 }
 
-func managedEvidence(in publication.Post) []string {
+func managedEvidence(in VideoPost) []string {
 	return append(videoReceipt("", in), in.Account)
 }
 
 // Bind the editor receipt to the video and fields the user approved.
-func videoReceipt(ref string, post publication.Post) []string {
+func videoReceipt(ref string, post VideoPost) []string {
 	body := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(post.Content)
 	return []string{ref, post.VideoDigest, post.Title, body, post.Visibility}
 }

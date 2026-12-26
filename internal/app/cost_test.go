@@ -27,10 +27,20 @@ const (
 
 type costWorkload struct {
 	name, platform, asset, visibility string
-	review                            bool
+	review, handoff                   bool
+}
+
+func (w costWorkload) account() string {
+	if w.platform == "x" {
+		return "@offline"
+	}
+	return costAccount
 }
 
 var costWorkloads = []costWorkload{
+	{name: "x_text", platform: "x"},
+	{name: "x_review", platform: "x", review: true},
+	{name: "x_handoff", platform: "x", handoff: true},
 	{name: "xhs_image", platform: "xiaohongshu", asset: "image.png", visibility: "仅自己可见"},
 	{name: "xhs_video", platform: "xiaohongshu", asset: "video.mp4", visibility: "仅自己可见"},
 	{name: "wechat_video", platform: "wechat_channels", asset: "video.mp4", visibility: "公开可见"},
@@ -224,6 +234,9 @@ func (c *costConnection) call(s *costSample, tool string, args map[string]any) (
 }
 
 func (w costWorkload) inputs(root, phase string) map[string]any {
+	if w.platform == "x" {
+		return map[string]any{"content": costContent + " " + phase}
+	}
 	asset := filepath.Join(root, "media", w.asset)
 	fields := map[string]any{"title": "离线发布 " + phase, "content": costContent, "visibility": w.visibility}
 	if w.asset == "image.png" {
@@ -239,7 +252,7 @@ func (c *costConnection) inspect(s *costSample, w costWorkload, fields map[strin
 	if err != nil {
 		return err
 	}
-	if contract.Account != costAccount || contract.Data["writes_enabled"] != true || contract.Data["version"] != s.Version {
+	if contract.Account != w.account() || contract.Data["writes_enabled"] != true || contract.Data["version"] != s.Version {
 		return fmt.Errorf("incomplete runtime inspection for %s", w.platform)
 	}
 	schema, _ := contract.Data["args"].(map[string]any)
@@ -254,13 +267,45 @@ func (c *costConnection) inspect(s *costSample, w costWorkload, fields map[strin
 
 func (c *costConnection) run(s *costSample, w costWorkload, fields map[string]any) (string, error) {
 	res, err := c.call(s, "social_run", map[string]any{
-		"platform": w.platform, "action": "post.publish", "account": costAccount, "confirm": true, "args": fields,
+		"platform": w.platform, "action": "post.publish", "account": w.account(), "confirm": true, "args": fields,
 	})
+	if w.handoff {
+		grant, _ := res.Data["grant"].(string)
+		if res.Submission != "not_sent" || res.Next != "act" || grant == "" || res.Code != "page_changed" {
+			return "", fmt.Errorf("handoff not offered: %v", err)
+		}
+		for _, a := range []map[string]any{
+			{"action": "snapshot"},
+			{"action": "act", "ref": "1", "op": "type", "text": fields["content"]},
+			{"action": "submit", "ref": "2", "op": "click"},
+			{"action": "verify", "text": costStatus, "url": "https://x.com/offline"},
+		} {
+			a["platform"], a["grant"] = w.platform, grant
+			res, err = c.call(s, "social_browser", a)
+			if a["action"] == "submit" {
+				if res.Submission != "unknown" || res.Next != "verify_first" {
+					return "", fmt.Errorf("expected read-only review")
+				}
+			} else if err != nil {
+				return "", err
+			}
+		}
+		if res.Next != "deliver_then_repair" || res.Data["repair_path"] == nil {
+			return "", fmt.Errorf("missing repair evidence")
+		}
+	}
 	if res.ID == "" || res.Platform != w.platform {
 		return "", fmt.Errorf("expected fresh %s task: %+v (%v)", s.Phase, res, err)
 	}
+	receipt := costReceipt
+	if w.platform == "x" {
+		receipt = costStatus
+	}
 	if !w.review {
-		if err != nil || res.Submission != "verified" || res.Receipt != costReceipt || res.Account != costAccount {
+		if w.handoff {
+			receipt = "smart_96313224ccd82aec1b16c10fa840c137"
+		}
+		if err != nil || res.Submission != "verified" || res.Receipt != receipt || res.Account != w.account() {
 			return "", fmt.Errorf("expected verified publication: %+v (%v)", res, err)
 		}
 		return res.ID, nil
@@ -272,33 +317,24 @@ func (c *costConnection) run(s *costSample, w costWorkload, fields map[string]an
 	if old.Submission != "unknown" || old.Next != "verify_first" || old.Code != "verify_first" || old.ID != res.ID {
 		return "", fmt.Errorf("expected unknown task: %+v (%v)", old, err)
 	}
-	got, err := c.call(s, "social_task", map[string]any{"task_id": res.ID, "verify": map[string]any{
+	verify := map[string]any{
 		"title": fields["title"], "content": fields["content"], "video": fields["video"],
 		"visibility": fields["visibility"], "published": old.Data["started_at"],
-	}})
-	if err != nil || got.Submission != "verified" || got.ID != res.ID || got.Receipt != costReceipt {
+	}
+	if w.platform == "x" {
+		verify = map[string]any{"content": fields["content"], "id": costStatus}
+	}
+	got, err := c.call(s, "social_task", map[string]any{"task_id": res.ID, "verify": verify})
+	if err != nil || got.Submission != "verified" || got.ID != res.ID || got.Receipt != receipt {
 		return "", fmt.Errorf("review did not verify the original task: %+v (%v)", got, err)
 	}
 	return res.ID, nil
 }
 
-func runCostPair(t *testing.T, exe string, w costWorkload, round int, root string) []costSample {
+func startCostProcess(t *testing.T, exe string, w costWorkload, root string) (*costConnection, time.Time, func(int) (int, error)) {
 	t.Helper()
-	makeSample := func(phase string) costSample {
-		return costSample{Task: w.name, Phase: phase, Round: round}
-	}
-	first, known := makeSample("first"), makeSample("known")
-	// Never remove files in the caller's fixture directory.
-	media := filepath.Join(root, "media")
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.CopyFS(filepath.Join(root, "media"), os.DirFS(media)); err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestCostFixtureMCP$")
 	cmd.Dir = root
 	cmd.Env = []string{
@@ -316,10 +352,40 @@ func runCostPair(t *testing.T, exe string, w costWorkload, round int, root strin
 		t.Fatal(err)
 	}
 	c := costConnection{in: in, out: bufio.NewReader(out)}
-	start := time.Now()
+	started := time.Now()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	return &c, started, func(expected int) (int, error) {
+		_ = in.Close()
+		drained, drainErr := io.Copy(io.Discard, c.out)
+		waitErr := cmd.Wait()
+		raw, countErr := os.ReadFile(filepath.Join(root, "submissions"))
+		count, parseErr := strconv.Atoi(string(raw))
+		if drained != 0 || drainErr != nil || waitErr != nil || countErr != nil || parseErr != nil || count != expected {
+			return 0, fmt.Errorf("child teardown %v / %v, trailing bytes %d, submit count %q (expected %d): %s",
+				waitErr, drainErr, drained, raw, expected, stderr.String())
+		}
+		return count, nil
+	}
+}
+
+func runCostPair(t *testing.T, exe string, w costWorkload, round int, root string) []costSample {
+	t.Helper()
+	makeSample := func(phase string) costSample {
+		return costSample{Task: w.name, Phase: phase, Round: round}
+	}
+	first, known := makeSample("first"), makeSample("known")
+	// Never remove files in the caller's fixture directory.
+	media := filepath.Join(root, "media")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(filepath.Join(root, "media"), os.DirFS(media)); err != nil {
+		t.Fatal(err)
+	}
+	c, start, stop := startCostProcess(t, exe, w, root)
 	firstFields, knownFields := w.inputs(root, "first"), w.inputs(root, "known")
 	firstID, firstErr := func() (string, error) {
 		if err := c.discover(&first); err != nil {
@@ -347,14 +413,8 @@ func runCostPair(t *testing.T, exe string, w costWorkload, round int, root strin
 		}
 
 	}
-	_ = in.Close()
-	drained, drainErr := io.Copy(io.Discard, c.out)
-	waitErr := cmd.Wait()
-	raw, countErr := os.ReadFile(filepath.Join(root, "submissions"))
-	count, parseErr := strconv.Atoi(string(raw))
-	if drained != 0 || drainErr != nil || waitErr != nil || countErr != nil || parseErr != nil || count != 2 {
-		known.Failure = strings.TrimSpace(fmt.Sprintf("%s child teardown %v / %v, trailing bytes %d, submit count %q (expected 2): %s",
-			known.Failure, waitErr, drainErr, drained, raw, stderr.String()))
+	if count, err := stop(2); err != nil {
+		known.Failure = strings.TrimSpace(known.Failure + " " + err.Error())
 	} else {
 		known.Submissions = &count
 	}
@@ -389,9 +449,10 @@ func TestPublishCostMatrix(t *testing.T) {
 	}{
 		Notes: []string{
 			"Uses the five-tool MCP server, capability schema, task ledger, media snapshot and origin checks. Account identity, editor upload, platform click and observation are simulated. Neither Chrome nor account data is used.",
-			"All runs use the same synthetic PNG and MP4 bytes in separate directories, with the same zero artificial waiting between calls and no human waiting. Time excludes building binaries and generating media.",
+			"Media runs use the same synthetic PNG and MP4 bytes in separate directories, with the same zero artificial waiting between calls and no human waiting. Time excludes building binaries and generating media.",
 			"First includes process launch, initialize, initialized notification, tools/list and capability inspection. Known measures a distinct new intent in the same process.",
 			"Review workloads measure an unknown publication, task lookup and read-only review. Expected verify_first errors count as protocol traffic and do not fail a successful review.",
+			"X handoff simulates page controls and a receipt. The service owns the grant, submission journal and repair path.",
 			"Calls count request/response exchanges. Bytes include full newline-delimited stdio frames and notification bytes. Synthetic task inputs and outputs are stripped from the final report.",
 		},
 		Samples: all,
@@ -407,5 +468,44 @@ func TestPublishCostMatrix(t *testing.T) {
 		if sample.Failure != "" {
 			t.Errorf("%s/%s round %d: %s", sample.Task, sample.Phase, sample.Round, sample.Failure)
 		}
+	}
+}
+
+// Replace the stale editor in a fresh process. Only a distinct new intent
+// runs through the repaired path, and the delivered task stays read-only.
+func TestRepairAcrossProcesses(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	var original string
+	for round, name := range []string{"x_handoff", "x_text"} {
+		idx := slices.IndexFunc(costWorkloads, func(w costWorkload) bool { return w.name == name })
+		w := costWorkloads[idx]
+		c, start, stop := startCostProcess(t, exe, w, root)
+		func() {
+			defer func() {
+				if _, err := stop(1); err != nil {
+					t.Error(err)
+				}
+			}()
+			sample := costSample{Phase: name}
+			if err := c.discover(&sample); err != nil {
+				t.Fatal(err)
+			}
+			if original != "" {
+				r, err := c.call(&sample, "social_task", map[string]any{"task_id": original})
+				if err != nil || r.ID != original || r.Next != "deliver_then_repair" || r.Submission != "verified" || r.Data["repair_path"] == nil {
+					t.Fatal(r, err)
+				}
+			}
+			id, err := c.run(&sample, w, w.inputs(root, []string{"first", "known"}[round]))
+			if err != nil || id == original {
+				t.Fatal(id, err)
+			}
+			t.Log(name, time.Since(start))
+			original = id
+		}()
 	}
 }

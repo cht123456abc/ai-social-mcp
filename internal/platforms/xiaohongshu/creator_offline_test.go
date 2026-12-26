@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/cht123456abc/ai-social-mcp/internal/browser"
-	"github.com/cht123456abc/ai-social-mcp/internal/publication"
 	"github.com/cht123456abc/ai-social-mcp/internal/social"
 
 	"github.com/go-rod/rod"
@@ -384,7 +383,7 @@ func TestRodOfflineCreator(t *testing.T) {
 func TestNewManagedID(t *testing.T) {
 	start := time.Date(2026, 1, 2, 3, 4, 59, 0, time.Local)
 	end := start.Add(2 * time.Second)
-	in := publication.Post{Title: "笔记", Visibility: "仅自己可见"}
+	in := Post{Title: "笔记", Visibility: "仅自己可见"}
 	row := managedNote{ID: "new", Title: in.Title, Visibility: in.Visibility, Published: "2026-01-02 03:05"}
 	rows := map[string]managedNote{row.ID: row}
 	if newManagedID(nil, rows, in, start, end) != row.ID || newManagedID(rows, rows, in, start, end) != "" {

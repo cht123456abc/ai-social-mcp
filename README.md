@@ -1,5 +1,5 @@
 <p align="center"><img src="assets/logo.png" alt="AI Social MCP" width="88"></p>
-<h1 align="center">AI Social MCP · v3.12.0</h1>
+<h1 align="center">AI Social MCP · v3.13.0</h1>
 
 <p align="center">
   <strong>AI 原生的社媒矩阵自动化运营工具</strong><br>
