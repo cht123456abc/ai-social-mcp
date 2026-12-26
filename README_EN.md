@@ -3,78 +3,100 @@
 
 <p align="center">
   <strong>AI-native social media automation across accounts and platforms</strong><br>
-  Give your AI agent a campaign brief. It can tailor content to each audience,<br>
-  publish across channels and explore new sites as your network grows.
+  Manage your accounts in natural language. Let AI distribute content, gather information and handle routine tasks in workflows you design.
 </p>
 
-<p align="center">
-  <a href="https://github.com/cht123456abc/ai-social-mcp/actions/workflows/ci.yml"><img src="https://github.com/cht123456abc/ai-social-mcp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-2563eb" alt="Apache 2.0"></a>
-</p>
+<p align="center"><strong>AI-native · Lightweight · Self-improving · Extensible</strong></p>
 
 <p align="center">
   <a href="https://github.com/cht123456abc/ai-social-mcp/releases/latest">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#connect-platforms-and-accounts">Platforms and accounts</a> ·
   <a href="VISION.md">Project vision (中文)</a> ·
   <a href="README.md">中文</a>
 </p>
 
-## One campaign, a different job for each account
+## Key features
 
-Imagine launching a seasonal latte across a chain of coffee shops. Share the product description, tasting schedule and media with your AI agent, then explain what each account should cover.
+### AI-native
 
-> We’re launching the osmanthus latte this week. Use the product photos on our brand accounts and explain why we chose osmanthus. For each participating shop, use its own video and include the tasting time and address. Show me the drafts by account first.
+Run your social media accounts from the AI client you already use. Describe your goal and your agent plans the work, chooses the tools and carries out each task.
 
-Once you’ve reviewed the copy, follow up in the same conversation.
+Combine AI agents, scheduled tasks, knowledge bases and other MCP tools to automate your workflow from content creation to publishing across platforms.
 
-> Publish the versions I edited. Hold the Hangzhou post until the video is ready. Tell me which assets we still need.
+### Lightweight
 
-**You set the goal and decide what each account is for.** Your AI client uses the material you share to select media and write copy for each audience. AI Social MCP runs locally and gives your agent access to the right accounts so it can navigate sites, upload media and publish.
+One Go executable provides five MCP tools. It runs locally and starts the browser on demand.
 
-## Day-to-day work and new channels
+Built-in workflows handle routine operations directly, reducing context usage, reasoning costs and tool calls.
 
-- **Review recent content.** “Group this week’s posts by shop. Which locations haven’t mentioned the tasting yet?”
-- **Try a new channel.** “Here’s the homepage of a local community site. Help me connect.” Once signed in, ask “Can businesses promote tastings here? Find the rules and adapt our invitation.”
-- **Follow up on submissions.** “Check our last submission in the community dashboard. What do we need to add based on the editor’s feedback?”
+### Self-improving
 
-**Automate the weekly review.** If your AI client supports scheduled tasks, ask it to start the review every Monday. The client handles scheduling. Your agent uses AI Social MCP on your computer to access each account.
+- **Explore new tasks.** Your agent inspects the current page to find a way to complete an unfamiliar task.
+- **Repair workflows.** If a site redesign breaks a workflow, your agent can take over and use the steps that worked to repair it.
+- **Reuse what works.** With your consent, your agent can turn recurring tasks into built-in workflows.
 
-## Connect platforms and accounts
+Adding or repairing built-in workflows requires source access and development permissions.
 
-**Multiple accounts on one platform.** Ask your agent to “Connect the Douyin brand account as `douyin:brand`.” Then connect the Hangzhou shop as `douyin:hangzhou`. Each profile has its own login and publishing permissions.
+### Extensible
 
-**Add a platform.** Share the official homepage and sign in. Your agent can explore the site without a custom integration. Tasks such as looking up posts or submitting content depend on the site, the current page and your account permissions.
+Share a site’s official homepage and sign in to connect a new platform. You can start exploring without writing an integration.
 
-<details>
-<summary><strong>Built-in publishing workflows and supported formats</strong></summary>
+Manage accounts independently across platforms and add new sites and capabilities as your needs change.
 
-For these common tasks, the server runs the workflow directly so your agent can skip figuring out the page each time.
+## Use cases
 
-| Platform | Built-in publishing |
+| Task | What you can do |
 | --- | --- |
-| Xiaohongshu `xiaohongshu` | 1–18 images or one video. Supports topics, originality and AI disclosures. Public, only me or mutual followers. |
-| Douyin `douyin` | MP4 video. Public or only me. |
-| WeChat Channels `wechat_channels` | MP4 video, posted immediately to the public with location hidden. |
-| X `x` | One text post, published immediately to the account’s default audience. Up to 280 characters, subject to the editor’s limit. |
+| Content distribution | Tailor image, video and text posts to each platform and audience |
+| Multi-account management | Run different content strategies across accounts and platforms |
+| Research | Look up posts, browse content and gather public information |
+| Performance analysis | Collect data your accounts can access and use AI to organize and analyze it |
+| Recurring tasks | Schedule routine work through your AI client |
+| Custom workflows | Connect local files, knowledge bases and other tools |
 
-</details>
+Some tasks rely on your agent exploring the site or using external tools. What it can do depends on the page and your account permissions.
+
+## How it works
+
+```mermaid
+flowchart TD
+    A[Describe your goal] --> B[AI agent]
+    B --> C[AI Social MCP]
+    C --> D[Built-in workflows]
+    C --> E[Agent explores the site]
+    D --> F[Multiple platforms and accounts]
+    E --> F
+    E -.->|Extend and repair| D
+```
+
+Built-in workflows handle routine tasks efficiently. Your agent adapts to changes and explores unfamiliar tasks.
+
+## Platform support
+
+You can connect new platforms through their official websites. The following publishing workflows are built in.
+
+| Platform | Image posts | Video | Text only |
+| --- | :---: | :---: | :---: |
+| Xiaohongshu | ✓ | ✓ | — |
+| Douyin | — | ✓ | — |
+| WeChat Channels | — | ✓ | — |
+| X | — | — | ✓ |
+
+Your agent can also explore other platforms and tasks. You can add built-in support as needed.
 
 ## Quick start
 
+### 1. Download and install
+
 You need Chrome or Chromium and an MCP client that supports local stdio servers and structured results.
 
-### 1. Download and unpack
+Download the archive for your system from [GitHub Releases](https://github.com/cht123456abc/ai-social-mcp/releases/latest). Keep the extracted folder intact.
 
-Choose the archive for your system from [GitHub Releases](https://github.com/cht123456abc/ai-social-mcp/releases/latest). Keep the extracted folder intact.
+Available for macOS (Apple silicon and Intel), Windows x64 and Linux x64.
 
-| macOS (Apple silicon) | macOS (Intel) | Linux x64 | Windows x64 |
-| --- | --- | --- | --- |
-| `darwin_arm64` | `darwin_amd64` | `linux_amd64` | `windows_amd64` |
+### 2. Configure MCP
 
-### 2. Configure your MCP client
-
-If your client uses `mcpServers`, merge the following entry into its configuration. Replace both paths with absolute paths and add `.exe` to the executable name on Windows. Keep the data directory outside the extracted folder and reuse it across upgrades.
+If your client supports `mcpServers`, add the following configuration and replace both paths with absolute paths on your computer.
 
 ```json
 {
@@ -89,57 +111,47 @@ If your client uses `mcpServers`, merge the following entry into its configurati
 }
 ```
 
-If your client supports local project instructions, point it to [AGENTS.md](AGENTS.md) in the extracted folder.
+On Windows, add `.exe` to the executable name. Keep the data directory outside the extracted folder for easier upgrades.
 
-### 3. Sign in and try a read-only task
+### 3. Connect an account
 
-Reconnect the server and ask **“Connect my Xiaohongshu account.”** Sign in yourself, then close all browser windows opened for this connection. Once connected, try **“Show me my recent Xiaohongshu posts.”**
+Reconnect the MCP server and ask your agent to connect an account.
 
-### 4. Enable publishing when ready
+> Connect my Xiaohongshu account.
 
-Writes are off by default. Replace the `env` object above, update the path and profiles, then reconnect. This example enables writes for your default Xiaohongshu account and the Hangzhou shop on Douyin. The Douyin brand account stays read-only.
+You can also provide the homepage of a new platform.
+
+> Help me connect to this site. Its official homepage is https://example.com/
+
+Sign in through the browser, then close all windows opened for this connection.
+
+### 4. Enable writes
+
+Writes are off by default. To publish, add the profiles you need to `env`.
 
 ```json
 {
   "AI_SOCIAL_DATA_DIR": "/absolute/path/social-data",
-  "AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin:hangzhou"
+  "AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels,x"
 }
 ```
 
-An explicit request to publish authorizes that post. For a preview, say **“Draft the caption only. Don’t upload or publish anything.”** See [account settings (Chinese)](docs/configuration.md#账号和配置) for the scope of standing authorization and how to revoke it.
+Keep only the profiles that need write access. For additional accounts, use the full profile name, such as `douyin:work`. Reconnect the server after making changes.
 
-## How workflows grow with your accounts
-
-On a new community site, your agent can explore the dashboard to find the status of a submission. If you check often, you can turn that task into a built-in workflow so the agent can skip searching for the right page next time.
-
-```mermaid
-flowchart TD
-    A[Campaign brief and media] --> B[Agent plans by channel and account]
-    B -->|Routine task| C[Run built-in workflow]
-    B -->|New site or task| D[Explore the site]
-    C -->|Page changed and handoff allowed| D
-    C --> E[Summarize progress and next steps]
-    D --> E
-    D -.->|With your consent| F[Develop a reusable workflow]
-```
-
-**Keep routine work lightweight.** One Go executable provides five MCP tools and starts Chrome on demand. In [offline tests](https://github.com/cht123456abc/ai-social-mcp/blob/main/docs/operations.md) with all inputs supplied, each publishing task took one tool call. The tests covered image and video posts on Xiaohongshu and video posts on Douyin and WeChat Channels.
-
-**Turn recurring work into a built-in workflow.** For example, if your agent successfully checks three different submissions by exploring the site on the same profile within 30 days, the server suggests making that task a built-in workflow. You decide whether to develop it.
-
-**Adapt to site changes.** If a workflow breaks, your agent can try to take over on the current page. For a post, it must first confirm that nothing was submitted, the original authorization is valid and the tool allows the handoff. After reporting the outcome, the agent can use the steps that worked to repair the workflow and test it offline.
-
-Both installation options support exploration and handoff. Adding or repairing a built-in workflow requires source access and development permissions.
+See the [configuration guide (Chinese)](docs/configuration.md) for more options.
 
 ## Security and privacy
 
-- Each profile has its own browser session and write permissions. You handle sign-in, verification challenges and permission prompts.
-- Keep the local data directory private. It holds your browser profiles and task history. Your AI client receives tool results and any screenshots it requests.
-- Filling out a form can upload media or trigger autosave. If the connection drops after submission, your agent checks for the post without resubmitting it. See [security guidance (Chinese)](SECURITY.md).
+- Login sessions and task history stay on your computer.
+- Each account has a separate browser profile and its own write permissions.
+- You control sign-in, verification and authorization.
+- If the outcome of a submission is unclear, your agent checks without resubmitting.
+
+Your AI client receives tool results and any screenshots it requests. See the [security guide (Chinese)](SECURITY.md) for details.
 
 ## Development and contributions
 
-Install Go 1.27.5+ and build from source, then point your client’s `command` at the executable.
+Install Go 1.27.5+ and build from source.
 
 ```sh
 git clone https://github.com/cht123456abc/ai-social-mcp.git
@@ -147,4 +159,6 @@ cd ai-social-mcp
 go build -trimpath -buildvcs=false -ldflags="-s -w" -o bin/ai-social-mcp .
 ```
 
-[Add a capability (Chinese)](https://github.com/cht123456abc/ai-social-mcp/blob/main/docs/add-capability.md) · [Contributing (Chinese)](https://github.com/cht123456abc/ai-social-mcp/blob/main/CONTRIBUTING.md) · [Report an issue or suggest a platform](https://github.com/cht123456abc/ai-social-mcp/issues/new/choose) · [Release notes](https://github.com/cht123456abc/ai-social-mcp/releases) · [Apache 2.0](LICENSE)
+Contributions are welcome, including new platforms, capabilities and examples of automation workflows.
+
+[Extension guide (Chinese)](https://github.com/cht123456abc/ai-social-mcp/blob/main/docs/add-capability.md) · [Contributing (Chinese)](https://github.com/cht123456abc/ai-social-mcp/blob/main/CONTRIBUTING.md) · [Report an issue](https://github.com/cht123456abc/ai-social-mcp/issues) · [Apache 2.0](LICENSE)
