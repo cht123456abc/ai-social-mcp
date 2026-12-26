@@ -1,6 +1,6 @@
 package social
 
-const Version = "3.11.2"
+const Version = "3.12.0"
 
 type Scope struct {
 	Platform string `json:"platform"`
@@ -16,7 +16,7 @@ type ConnectArgs struct {
 type Authorization struct {
 	ResumeTask string   `json:"resume_task,omitempty"`
 	Account    string   `json:"account"`
-	Confirm    bool     `json:"confirm"`
+	Confirm    bool     `json:"confirm,omitempty"`
 	Values     []string `json:"values,omitempty"`
 	Files      []string `json:"files,omitempty"`
 }

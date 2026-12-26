@@ -21,9 +21,13 @@ func validSlot(slot string) bool {
 	return social.ValidName(name) && (!has || alias != "default" && social.ValidName(alias))
 }
 
-// Exact slots keep the permissions for "demo", "demo:work", and "demo_work" separate.
+// Only an explicit, standalone wildcard includes future accounts.
 func connectedWrites(getenv func(string) string, slot string) bool {
-	for _, allowed := range strings.Split(getenv("AI_SOCIAL_CONNECTED_WRITES"), ",") {
+	slots := strings.TrimSpace(getenv("AI_SOCIAL_CONNECTED_WRITES"))
+	if slots == "*" {
+		return validSlot(slot)
+	}
+	for _, allowed := range strings.Split(slots, ",") {
 		if strings.TrimSpace(allowed) == slot {
 			return true
 		}
@@ -139,5 +143,5 @@ func Run() error {
 	defer s.Close()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	return server(s).Run(ctx, &mcp.StdioTransport{})
+	return configuredServer(s, os.Getenv("AI_SOCIAL_AUTO_CONFIRM") == "1").Run(ctx, &mcp.StdioTransport{})
 }

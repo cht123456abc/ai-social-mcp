@@ -44,7 +44,7 @@ func TestV3Surface(t *testing.T) {
 	if !slices.Equal(names, []string{"social_browser", "social_connect", "social_inspect", "social_run", "social_task"}) {
 		t.Errorf("tools: %v", names)
 	}
-	want := []string{"douyin", "wechat_channels", "xiaohongshu"}
+	want := []string{"douyin", "wechat_channels", "x", "xiaohongshu"}
 	if got := s.Discover("", "").Data["platforms"].([]string); !slices.Equal(got, want) {
 		t.Errorf("platforms %v", got)
 	}
@@ -61,7 +61,45 @@ func TestV3Surface(t *testing.T) {
 			}
 		}
 	}
-	if r := s.Run(ctx, social.RunArgs{Scope: social.Scope{Platform: "x", Action: "post.publish"}}); r.Code != "unsupported" {
+	if r := s.Run(ctx, social.RunArgs{Scope: social.Scope{Platform: "unregistered", Action: "post.publish"}}); r.Code != "unsupported" {
 		t.Error(r)
+	}
+}
+
+func TestStandingAuthorization(t *testing.T) {
+	s, err := social.New(filepath.Join(t.TempDir(), "tasks.sqlite"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.Install(platforms.Registry()); err != nil {
+		t.Fatal(err)
+	}
+	env := mapEnv(map[string]string{"AI_SOCIAL_CONNECTED_WRITES": "*"})
+	if !connectedWrites(env, "x") || !connectedWrites(env, "future:work") || connectedWrites(env, "../bad") || connectedWrites(mapEnv(nil), "x") || connectedWrites(mapEnv(map[string]string{"AI_SOCIAL_CONNECTED_WRITES": "x,*"}), "future") {
+		t.Fatal("wildcard profile boundary")
+	}
+	for _, enabled := range []bool{false, true} {
+		srv := toolServer{service: s, autoConfirm: enabled}
+		for _, test := range []struct {
+			run, begin string
+			want       bool
+		}{
+			{`{}`, `{"authorize":{"account":"demo"}}`, enabled},
+			{`{"confirm":false}`, `{"authorize":{"confirm":false}}`, false},
+		} {
+			in := social.RunArgs{Scope: social.Scope{Platform: "x", Action: "post.publish"}}
+			begin := social.BrowserArgs{Action: "begin", Authorize: &social.Authorization{}}
+			srv.defaults(&in, []byte(test.run))
+			srv.defaults(&begin, []byte(test.begin))
+			if in.Confirm != test.want || begin.Authorize.Confirm != test.want {
+				t.Fatal("confirmation default")
+			}
+		}
+		read := social.RunArgs{Scope: social.Scope{Platform: "x", Action: "post.list"}}
+		srv.defaults(&read, []byte("{}"))
+		if read.Confirm {
+			t.Fatal("unexpected read confirmation")
+		}
 	}
 }

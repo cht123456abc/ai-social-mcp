@@ -1,8 +1,8 @@
 <p align="center"><img src="assets/logo.png" alt="AI Social MCP" width="88"></p>
 
-# AI Social MCP · v3.11.2
+# AI Social MCP · v3.12.0
 
-**Publish to Xiaohongshu, Douyin and WeChat Channels in one conversation. See which posts your AI could verify on each platform.**
+**Publish to Xiaohongshu, Douyin, WeChat Channels and X in one conversation. See which posts your AI could verify on each platform.**
 
 [Download](https://github.com/cht123456abc/ai-social-mcp/releases/latest) · [Quick start](https://github.com/cht123456abc/ai-social-mcp/blob/main/README_EN.md#quick-start) · [Project vision (Chinese)](VISION.md) · [中文](README.md)
 
@@ -44,6 +44,7 @@ Share a new site's official homepage, sign in and ask “What are this community
 | Xiaohongshu | 1–18 images or one video, with topics, originality and AI disclosures | Public, private or mutual followers |
 | Douyin | MP4 video | Public or private |
 | WeChat Channels | MP4 video, published immediately with location hidden | Public |
+| X | One text post, published immediately | Default account audience |
 
 **Keep accounts separate.** Give work and personal accounts separate browser profiles. Enable posting for work while keeping your personal account read-only.
 
@@ -68,7 +69,9 @@ Install Chrome or Chromium and use an MCP client that supports local stdio serve
 }
 ```
 
-**Enable writes when ready.** Writes are off by default. Add `"AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels"` to `env`, keep only the profiles you need and reconnect. Use the full name for a secondary profile, such as `douyin:work`. Asking to publish authorizes that post. Ask for a draft if you only want a preview.
+**Enable writes when ready.** Writes are off by default. Add `"AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels,x"` to `env`, keep only the profiles you need and reconnect. Use the full name for a secondary profile, such as `douyin:work`. Asking to publish authorizes that post. Ask for a draft if you only want a preview.
+
+For standing authorization, set `AI_SOCIAL_AUTO_CONFIRM` to `1` for the enabled profiles. Using `*` alone for `AI_SOCIAL_CONNECTED_WRITES` includes every current and future profile. Only enable these settings for trusted clients.
 
 If your client supports local instructions, point it to `AGENTS.md` in the unpacked folder.
 

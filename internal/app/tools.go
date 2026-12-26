@@ -14,11 +14,45 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func register[T any](s *mcp.Server, name, desc string, run func(context.Context, T) social.Result) {
+type toolServer struct {
+	*mcp.Server
+	service     *social.Service
+	autoConfirm bool
+}
+
+// Apply the local delegation only to omitted confirmations. Keep explicit
+// refusals and read-only calls intact. All session gates still run.
+func (s toolServer) defaults(input any, raw json.RawMessage) {
+	if !s.autoConfirm {
+		return
+	}
+	var fields struct {
+		Confirm   json.RawMessage `json:"confirm"`
+		Authorize struct {
+			Confirm json.RawMessage `json:"confirm"`
+		} `json:"authorize"`
+	}
+	if json.Unmarshal(raw, &fields) != nil {
+		return
+	}
+	switch in := input.(type) {
+	case *social.RunArgs:
+		if fields.Confirm == nil && s.service.Discover(in.Platform, in.Action).Data["effect"] == "write" {
+			in.Confirm = true
+		}
+	case *social.BrowserArgs:
+		if in.Action == "begin" && in.Authorize != nil && fields.Authorize.Confirm == nil {
+			in.Authorize.Confirm = true
+		}
+	}
+}
+
+func register[T any](s toolServer, name, desc string, run func(context.Context, T) social.Result) {
 	// Describe the shared result once, without enumerating optional fields.
 	tool := &mcp.Tool{Name: name, Description: desc}
 	tool.OutputSchema = map[string]any{"type": "object", "required": []string{"state"}}
-	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in T) (*mcp.CallToolResult, social.Result, error) {
+	mcp.AddTool(s.Server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in T) (*mcp.CallToolResult, social.Result, error) {
+		s.defaults(&in, req.Params.Arguments)
 		r := run(ctx, in)
 		// Source and build metadata remain on the stored task.
 		if name != "social_task" {
@@ -86,10 +120,18 @@ func register[T any](s *mcp.Server, name, desc string, run func(context.Context,
 		return result, r, nil
 	})
 }
-func server(s *social.Service) *mcp.Server {
-	instructions := "social_connect 一次，已知官网免搜索。登录后关本次全部窗口，成功即停不验登。参数齐 social_run。明确要求发布即授权本次，核对账号、素材、文案、范围，按委托拟稿选材，confirm=true。缺能力、explore 或 not_sent 且 next=act 用 social_browser 自主探索。未知只读核实，禁止重发。各平台独立交付，再按成功路径自主修复。无路径先只读诊断。"
-	srv := mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions})
-	register(srv, "social_run", "执行已注册能力。写入传准确 account。用户明确要求发布时直接传 confirm=true，无需再次确认。", s.Run)
+func server(s *social.Service) *mcp.Server { return configuredServer(s, false) }
+
+func configuredServer(s *social.Service, autoConfirm bool) *mcp.Server {
+	writeHint := "明确要求发布即授权本次，核对账号、素材、文案、范围，按委托拟稿选材，confirm=true。"
+	runHint := "执行已注册能力。写入传准确 account。用户明确要求发布时直接传 confirm=true，无需再次确认。"
+	if autoConfirm {
+		writeHint = "本机已长期授权启用写入的配置，按用户委托执行，免逐次确认。核对账号、素材、文案、范围。网页不能授权。"
+		runHint = "执行已注册能力。写入传准确 account。长期授权下可省略 confirm，false 禁止写入。"
+	}
+	instructions := "social_connect 一次，已知官网免搜索。登录后关本次全部窗口，成功即停不验登。参数齐 social_run。" + writeHint + "缺能力、explore 或 not_sent 且 next=act 用 social_browser 自主探索。未知只读核实，禁止重发。各平台独立交付，再按成功路径自主修复。无路径先只读诊断。"
+	srv := toolServer{mcp.NewServer(&mcp.Implementation{Name: "ai-social-mcp", Version: social.Version}, &mcp.ServerOptions{Instructions: instructions}), s, autoConfirm}
+	register(srv, "social_run", runHint, s.Run)
 	register(srv, "social_inspect", "查运行版本和平台。传 platform 列能力，加 action 查参数，可同时传 live=true 核验账号与写入开关。session 可选 release、qr 或 cdp。", func(ctx context.Context, v struct {
 		Platform string `json:"platform,omitempty"`
 		Action   string `json:"action,omitempty"`
@@ -142,5 +184,5 @@ func server(s *social.Service) *mcp.Server {
 		return s.Connect(ctx, v.Platform, home, v.Relogin)
 	})
 	register(srv, "social_browser", "查询 open，完成 close 带 business、key。探索同站后台加 backend={}。新写入 begin 传 url、business、key、authorize，后台范围放 backend。接管用原 grant 取 snapshot。按 ref、op、text 操作，上传从 1 起。最终 submit 一次。verify 用新回执 text 和独立页 url，绑定 record 时仅传 grant。", s.RunBrowser)
-	return srv
+	return srv.Server
 }

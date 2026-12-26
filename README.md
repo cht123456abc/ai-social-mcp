@@ -1,8 +1,8 @@
 <p align="center"><img src="assets/logo.png" alt="AI Social MCP" width="88"></p>
 
-# AI Social MCP · v3.11.2
+# AI Social MCP · v3.12.0
 
-**在一次对话里，让 AI 把作品发到小红书、抖音和微信视频号，逐个平台核实结果。**
+**在一次对话里，让 AI 把作品发到小红书、抖音、微信视频号和 X，逐个平台核实结果。**
 
 [下载发行版](https://github.com/cht123456abc/ai-social-mcp/releases/latest) · [快速开始](#快速开始) · [项目愿景](VISION.md) · [English](README_EN.md)
 
@@ -44,6 +44,7 @@ AI Social MCP 在你的电脑上运行。你只需说一次要求，AI 就会用
 | 小红书 | 1–18 张图片或单个视频，可加话题、原创和 AI 声明 | 公开、仅自己、仅互关好友 |
 | 抖音 | MP4 视频 | 公开、仅自己 |
 | 微信视频号 | MP4 视频，立即发表，不显示位置 | 公开 |
+| X | 单条纯文字，立即发布 | 账号默认受众 |
 
 **多账号分开用。** 工作号和个人号各有独立的浏览器配置。你可以只允许工作号发布，个人号保持只读。
 
@@ -68,7 +69,9 @@ AI Social MCP 在你的电脑上运行。你只需说一次要求，AI 就会用
 }
 ```
 
-**准备发布时再开启写入。** 默认关闭。在 `env` 中添加 `"AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels"`，仅保留需要的账号，重连后生效。副账号用完整名称，例如 `douyin:work`。明确说“发布”即授权当次操作，只想预览时请说“只拟稿”。
+**准备发布时再开启写入。** 默认关闭。在 `env` 中添加 `"AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels,x"`，仅保留需要的账号，重连后生效。副账号用完整名称，例如 `douyin:work`。明确说“发布”即授权当次操作，只想预览时请说“只拟稿”。
+
+如需长期授权，请查看[写入配置](docs/configuration.md#账号和配置)。
 
 如果客户端支持本地指令文件，可将解压目录里的 `AGENTS.md` 设为项目指令。
 
