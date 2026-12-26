@@ -1,60 +1,80 @@
 <p align="center"><img src="assets/logo.png" alt="AI Social MCP" width="88"></p>
+<h1 align="center">AI Social MCP · v3.12.0</h1>
 
-# AI Social MCP · v3.12.0
+<p align="center">
+  <strong>Turn your AI agent into a social media assistant.</strong><br>
+  Manage multiple accounts, publish across platforms and verify each post with a local MCP server.<br>
+  To connect a new site, share its homepage and sign in.
+</p>
 
-**Publish to Xiaohongshu, Douyin, WeChat Channels and X in one conversation. See which posts your AI could verify on each platform.**
+<p align="center">
+  <a href="https://github.com/cht123456abc/ai-social-mcp/actions/workflows/ci.yml"><img src="https://github.com/cht123456abc/ai-social-mcp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-2563eb" alt="Apache 2.0"></a>
+</p>
 
-[Download](https://github.com/cht123456abc/ai-social-mcp/releases/latest) · [Quick start](https://github.com/cht123456abc/ai-social-mcp/blob/main/README_EN.md#quick-start) · [Project vision (Chinese)](VISION.md) · [中文](README.md)
+<p align="center">
+  <a href="https://github.com/cht123456abc/ai-social-mcp/releases/latest">Download</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#built-in-publishing">Platforms</a> ·
+  <a href="VISION.md">Project vision (中文)</a> ·
+  <a href="README.md">中文</a>
+</p>
 
-> “Post this hiking video on all three platforms. Write a title for Xiaohongshu, add the weekend hiking topic and make it public. Keep the Douyin post private and publish publicly on WeChat Channels.”
+## One video, three platforms
 
-AI Social MCP runs on your computer. Describe the post once. Your AI uses the right account on each platform to upload the media, fill in the caption, set the audience and check the resulting post.
+> Post this hiking video on Xiaohongshu, Douyin and WeChat Channels. Write a title for Xiaohongshu and add the #WeekendHike topic. Keep the Douyin post private and make the other two public.
 
-**What if the connection drops after submission?** Suppose Xiaohongshu and Douyin are verified but WeChat Channels never returns a receipt. You get the first two results while the third stays unverified. Ask “Check that WeChat Channels post again.” Your AI uses the local task record to check without resubmitting.
+Your agent checks each account, uploads the video, sets the audience and checks the resulting posts. If the connection drops just after submission on WeChat Channels, the reply might look like this.
 
-## Choosing an MCP server
+| Platform | Post settings | Example result |
+| --- | --- | --- |
+| Xiaohongshu | Public · “A weekend hike above the clouds” · #WeekendHike | **Verified** |
+| Douyin | Only me | **Verified** |
+| WeChat Channels | Public · Location hidden | **Unverified**. Connection lost after submission. |
 
-| What you want to do | Where to start |
+Ask **“Check that WeChat Channels post again.”** Your agent uses the local task record to run a read-only check. If the evidence is still inconclusive, the post stays unverified and the agent won’t submit it again.
+
+## Why AI Social MCP?
+
+- **Lightweight.** One Go executable exposes five MCP tools and launches Chrome on demand. In [offline tests](https://github.com/cht123456abc/ai-social-mcp/blob/main/docs/operations.md) with all inputs supplied, each task took **one tool call** to publish and verify. The tests covered image and video posts on Xiaohongshu and video posts on Douyin and WeChat Channels.
+- **Workflows that improve over time.** When a site changes, your agent can pick up the task from the current page. The steps that worked can guide a repair. You can also choose to turn recurring tasks into built-in workflows.
+- **Extensible.** Connect a site without writing an integration. Your agent can try to find a submission form, check the rules or look up a submission. What it can do depends on the page and your account permissions.
+
+## More ways to use it
+
+| Task | Try asking |
 | --- | --- |
-| Publish the same media across platforms with different accounts and audiences | **AI Social MCP** runs locally and tracks each post through verification. Your AI can take over if a page changes. |
-| Schedule posts across channels on a shared calendar | [Postiz](https://docs.postiz.com/general/introduction) provides scheduling and content management. |
-| Search Xiaohongshu notes, read comments and join discussions | [xiaohongshu-mcp](https://github.com/xpzouying/xiaohongshu-mcp) offers tools specific to Xiaohongshu. |
-| Navigate websites, inspect page snapshots and fill in forms | [Playwright MCP](https://github.com/microsoft/playwright-mcp) provides general browser controls. |
+| Separate work and personal accounts | “Connect my work account on Douyin under the profile `douyin:work`.” |
+| Review your posts | “List the titles of my recent Xiaohongshu posts, newest first.” |
+| Publish a text post on X | “Post ‘See you at the trailhead at 8 on Saturday!’ from my work account on X.” |
+| Explore a new community | “Here’s the community homepage. Help me connect.” After signing in, ask “What are the photo requirements for submitting a trip report?” |
 
-## Three design principles
+## Built-in publishing
 
-### Lightweight
-
-One Go executable exposes five MCP tools and starts Chrome on demand. Built-in workflows spare your AI from reading and reasoning through each page. In [offline tests](https://github.com/cht123456abc/ai-social-mcp/blob/main/docs/operations.md), each of four workflows took **one tool call** to publish and verify with all inputs supplied. These covered image and video posts on Xiaohongshu and video posts on Douyin and WeChat Channels.
-
-### Self-improving
-
-**Repair existing workflows.** If a redesign breaks a workflow, your AI can take over once it confirms that nothing was submitted and the original authorization still holds. After reporting the result, an agent with source access and development permissions can repair the workflow using the steps that worked and test the fix on an isolated page.
-
-**Turn recurring tasks into features.** Say you often ask your AI to check the status of a submission. After three successful checks on different submissions within 30 days on the same account, the server suggests building in that workflow. An agent needs your consent, source access and development permissions to add it.
-
-### Extensible
-
-Share a new site's official homepage, sign in and ask “What are this community’s latest submission rules?” You can connect and explore without writing code. What works depends on the page and your account permissions. Developers can [add a platform package](https://github.com/cht123456abc/ai-social-mcp/blob/main/docs/add-capability.md) and reuse the existing account, authorization and task history features.
-
-## Built-in publishing support
+These workflows ship with the server. For other tasks, such as listing posts or exploring a new site, your agent can try working directly with the page.
 
 | Platform | Content | Audience |
 | --- | --- | --- |
-| Xiaohongshu | 1–18 images or one video, with topics, originality and AI disclosures | Public, private or mutual followers |
-| Douyin | MP4 video | Public or private |
-| WeChat Channels | MP4 video, published immediately with location hidden | Public |
-| X | One text post, published immediately | Default account audience |
-
-**Keep accounts separate.** Give work and personal accounts separate browser profiles. Enable posting for work while keeping your personal account read-only.
+| Xiaohongshu `xiaohongshu` | 1–18 images or one video. Supports topics, originality and AI disclosures. | Public, only me or mutual followers |
+| Douyin `douyin` | MP4 video | Public or only me |
+| WeChat Channels `wechat_channels` | MP4 video, posted immediately with location hidden | Public |
+| X `x` | One text post, published immediately. Up to 280 characters, subject to the editor’s limit. | Default account audience |
 
 ## Quick start
 
-Install Chrome or Chromium and use an MCP client that supports local stdio servers and structured results.
+You need Chrome or Chromium and an MCP client that supports local stdio servers and structured results.
 
-1. [Download and unpack](https://github.com/cht123456abc/ai-social-mcp/releases/latest) the archive for macOS (Apple silicon or Intel), Linux x64 or Windows x64. Keep the directory together.
-2. Add the JSON below to your client’s MCP configuration. Replace both paths with absolute paths. Use `.exe` on Windows. Keep the data directory outside the unpacked folder and reuse it across upgrades.
-3. Reconnect MCP and ask **“Connect my Xiaohongshu account.”** Sign in and close all windows opened for this connection. Try “Show me my recent notes.”
+### 1. Download and unpack
+
+Choose the archive for your system from [GitHub Releases](https://github.com/cht123456abc/ai-social-mcp/releases/latest). Keep the extracted folder intact.
+
+| macOS (Apple silicon) | macOS (Intel) | Linux x64 | Windows x64 |
+| --- | --- | --- | --- |
+| `darwin_arm64` | `darwin_amd64` | `linux_amd64` | `windows_amd64` |
+
+### 2. Configure your MCP client
+
+If your client uses `mcpServers`, merge the following entry into its configuration. Replace both paths with absolute paths and add `.exe` to the executable name on Windows. Keep the data directory outside the extracted folder and reuse it across upgrades.
 
 ```json
 {
@@ -69,17 +89,56 @@ Install Chrome or Chromium and use an MCP client that supports local stdio serve
 }
 ```
 
-**Enable writes when ready.** Writes are off by default. Add `"AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin,wechat_channels,x"` to `env`, keep only the profiles you need and reconnect. Use the full name for a secondary profile, such as `douyin:work`. Asking to publish authorizes that post. Ask for a draft if you only want a preview.
+If your client supports local project instructions, point it to [AGENTS.md](AGENTS.md) in the extracted folder.
 
-For standing authorization, set `AI_SOCIAL_AUTO_CONFIRM` to `1` for the enabled profiles. Using `*` alone for `AI_SOCIAL_CONNECTED_WRITES` includes every current and future profile. Only enable these settings for trusted clients.
+### 3. Sign in and try a read-only task
 
-If your client supports local instructions, point it to `AGENTS.md` in the unpacked folder.
+Reconnect the server and ask **“Connect my Xiaohongshu account.”** Sign in yourself, then close all browser windows opened for this connection. Once connected, try **“Show me my recent Xiaohongshu posts.”**
 
-## Run it locally
+### 4. Enable publishing when ready
 
-Keep the local data directory private. It holds your browser profiles and task history. Your AI client receives tool results and requested screenshots. Publishing uploads media to the destination platform.
+Writes are off by default. Replace the `env` object above, update the path and profiles, then reconnect. This example enables writes for your default Xiaohongshu account and your Douyin work account. Your default Douyin account stays read-only.
 
-Want to add a platform or improve an existing workflow? Install Go 1.27.5+ and build from source, then point the client at the resulting binary.
+```json
+{
+  "AI_SOCIAL_DATA_DIR": "/absolute/path/social-data",
+  "AI_SOCIAL_CONNECTED_WRITES": "xiaohongshu,douyin:work"
+}
+```
+
+An explicit request to publish authorizes that post. For a preview, say **“Draft the caption only. Don’t upload or publish anything.”** See [account settings (Chinese)](docs/configuration.md#账号和配置) for the scope of standing authorization and how to revoke it.
+
+## How it works
+
+```mermaid
+flowchart TD
+    A[Check account, target and permissions] --> B{Built-in workflow?}
+    B -->|Yes| C[Run workflow]
+    B -->|No| D[Agent explores the page]
+    C -->|Interrupted and handoff allowed| D
+    C --> E[Verify the outcome]
+    D --> E
+    E --> F[Report results and open items by platform]
+    F -.->|Successful handoff with developer access| G[Repair and test offline]
+```
+
+**Can the agent finish a post after a site redesign?**
+
+An agent can take over an interrupted post only if nothing was submitted, the original authorization is still valid and the tool allows the handoff. The agent reports the outcome first. With source access and development permissions, it can then repair the workflow and test the fix on an isolated page.
+
+**Can a recurring task become a built-in workflow?**
+
+If one profile completes three distinct tasks of the same kind through exploration in a rolling 30-day period, the server suggests a built-in workflow. For example, checking three different submissions counts. Checking one submission three times counts only once. Adding the workflow requires your consent, source access and development permissions.
+
+## Security and privacy
+
+- Each profile has its own browser session and write permissions. You handle sign-in, verification challenges and permission prompts.
+- Keep the local data directory private. It holds your browser profiles and task history. Your AI client receives tool results and any screenshots it requests.
+- Filling out a form can upload media or trigger autosave. The agent submits once and uses read-only checks if the outcome is unclear. See [security guidance (Chinese)](SECURITY.md).
+
+## Development and contributions
+
+Install Go 1.27.5+ and build from source, then point your client’s `command` at the executable.
 
 ```sh
 git clone https://github.com/cht123456abc/ai-social-mcp.git
@@ -87,4 +146,4 @@ cd ai-social-mcp
 go build -trimpath -buildvcs=false -ldflags="-s -w" -o bin/ai-social-mcp .
 ```
 
-[Release notes](https://github.com/cht123456abc/ai-social-mcp/releases) · [Report an issue or suggest a platform](https://github.com/cht123456abc/ai-social-mcp/issues/new/choose) · [Apache 2.0](LICENSE)
+[Add a capability (Chinese)](https://github.com/cht123456abc/ai-social-mcp/blob/main/docs/add-capability.md) · [Contributing (Chinese)](https://github.com/cht123456abc/ai-social-mcp/blob/main/CONTRIBUTING.md) · [Report an issue or suggest a platform](https://github.com/cht123456abc/ai-social-mcp/issues/new/choose) · [Release notes](https://github.com/cht123456abc/ai-social-mcp/releases) · [Apache 2.0](LICENSE)
